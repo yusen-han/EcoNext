@@ -1,0 +1,84 @@
+namespace EcoNext;
+
+public readonly record struct RegionSample(
+    double ElevationMeters,
+    double WaterSurfaceElevationMeters,
+    double WaterDepthMeters,
+    double Flow,
+    double Slope,
+    double RockHardness,
+    double RockSolubility,
+    double TalusAngleDegrees,
+    double StratigraphicCoordinate,
+    ushort BedrockMaterialId,
+    double SedimentGrainSizeMeters,
+    double PrecipitationMillimetersPerYear,
+    double TemperatureCelsius);
+
+internal sealed class TerrainRegionData
+{
+    private TerrainRegionData(RegionScaleContext context)
+    {
+        Coordinate = context.Coordinate;
+        Size = context.Grid.CoreSize;
+        Boundaries = context.Boundaries;
+        MassBalance = context.MassBalance;
+        var length = checked(Size * Size);
+        Elevation = Copy(context.Grid.Elevation, context.Grid);
+        WaterSurface = Copy(context.Grid.WaterSurface, context.Grid);
+        WaterDepth = Copy(context.Grid.WaterDepth, context.Grid);
+        Flow = Copy(context.Grid.Flow, context.Grid);
+        Hardness = Copy(context.Grid.Hardness, context.Grid);
+        Solubility = Copy(context.Grid.Solubility, context.Grid);
+        TalusAngle = Copy(context.Grid.TalusAngleDegrees, context.Grid);
+        StratigraphicCoordinate = Copy(context.Grid.StratigraphicCoordinate, context.Grid);
+        BedrockMaterialId = new ushort[length];
+        GrainSize = Copy(context.Grid.SedimentGrainSize, context.Grid);
+        Precipitation = Copy(context.Grid.Precipitation, context.Grid);
+        Temperature = Copy(context.Grid.Temperature, context.Grid);
+        for (var y = 0; y < Size; y++)
+        for (var x = 0; x < Size; x++)
+            BedrockMaterialId[x + y * Size] = context.Grid.BedrockMaterialId[context.Grid.CoreIndex(x, y)];
+    }
+
+    public RegionCoordinate Coordinate { get; }
+    public int Size { get; }
+    public RegionBoundaryState Boundaries { get; }
+    public RegionMassBalance MassBalance { get; }
+    public float[] Elevation { get; }
+    public float[] WaterSurface { get; }
+    public float[] WaterDepth { get; }
+    public float[] Flow { get; }
+    public float[] Hardness { get; }
+    public float[] Solubility { get; }
+    public float[] TalusAngle { get; }
+    public float[] StratigraphicCoordinate { get; }
+    public ushort[] BedrockMaterialId { get; }
+    public float[] GrainSize { get; }
+    public float[] Precipitation { get; }
+    public float[] Temperature { get; }
+
+    public static TerrainRegionData FromContext(RegionScaleContext context) => new(context);
+
+    public RegionSample SampleLocal(int x, int y)
+    {
+        var index = x + y * Size;
+        var left = Elevation[Math.Max(0, x - 1) + y * Size];
+        var right = Elevation[Math.Min(Size - 1, x + 1) + y * Size];
+        var down = Elevation[x + Math.Max(0, y - 1) * Size];
+        var up = Elevation[x + Math.Min(Size - 1, y + 1) * Size];
+        var slope = Math.Sqrt(Math.Pow(right - left, 2) + Math.Pow(up - down, 2)) * 0.5;
+        return new RegionSample(Elevation[index], WaterSurface[index], WaterDepth[index], Flow[index], slope,
+            Hardness[index], Solubility[index], TalusAngle[index], StratigraphicCoordinate[index],
+            BedrockMaterialId[index], GrainSize[index], Precipitation[index], Temperature[index]);
+    }
+
+    private static float[] Copy(float[] source, RegionGrid grid)
+    {
+        var result = new float[grid.CoreSize * grid.CoreSize];
+        for (var y = 0; y < grid.CoreSize; y++)
+        for (var x = 0; x < grid.CoreSize; x++)
+            result[x + y * grid.CoreSize] = source[grid.CoreIndex(x, y)];
+        return result;
+    }
+}

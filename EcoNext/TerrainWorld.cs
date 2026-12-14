@@ -1,0 +1,210 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
+using EcoNext.Internal;
+
+namespace EcoNext;
+
+public sealed class TerrainWorld : IDisposable
+{
+    private readonly ConcurrentDictionary<RegionCoordinate, Lazy<Task<TerrainRegionData>>> _regions = new();
+    private readonly ConcurrentDictionary<ChunkCoordinate, Lazy<Task<VoxelChunk>>> _chunks = new();
+    private readonly CancellationTokenSource _disposeCancellation = new();
+    private readonly CoarseDrainageModel _coarseDrainage = new();
+    private readonly IChunkStore _chunkStore;
+    private readonly IWorldStateStore _worldStateStore;
+    private bool _disposed;
+
+    private TerrainWorld(WorldDefinition definition, TerrainPipeline pipeline,
+        IChunkStore chunkStore, IWorldStateStore worldStateStore)
+    {
+        Definition = definition;
+        Pipeline = pipeline;
+        _chunkStore = chunkStore;
+        _worldStateStore = worldStateStore;
+        WorldContext = new WorldScaleContext(definition, pipeline.MacroTerrain, pipeline.Geology, pipeline.Climate,
+            pipeline.Atmosphere, pipeline.OceanCirculation, pipeline.Groundwater);
+        WorldContext.SetBoundaryProvider(GetRegionBoundaries);
+        Sampler = new RegionSampler(this);
+        foreach (var process in pipeline.WorldScaleProcesses)
+            process.Execute(WorldContext, _disposeCancellation.Token);
+    }
+
+    public WorldDefinition Definition { get; }
+    public RegionSampler Sampler { get; }
+    internal TerrainPipeline Pipeline { get; }
+    internal WorldScaleContext WorldContext { get; }
+
+    public static TerrainWorld Create(WorldSettings settings, TerrainPipeline? pipeline = null,
+        IChunkStore? chunkStore = null, IWorldStateStore? worldStateStore = null)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        settings.Validate();
+        pipeline ??= TerrainPipeline.CreateDefault();
+        var definition = new WorldDefinition(settings, pipeline.Fingerprint);
+        return new TerrainWorld(definition, pipeline, chunkStore ?? new MemoryChunkStore(),
+            worldStateStore ?? new MemoryWorldStateStore());
+    }
+
+    public async Task<VoxelChunk> GenerateChunkAsync(ChunkCoordinate coordinate,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        Definition.ValidateChunkCoordinate(coordinate);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_chunkStore.TryGet(Definition.ConfigurationFingerprint, coordinate, out var cached) && cached is not null)
+            return cached;
+
+        var lazy = _chunks.GetOrAdd(coordinate, key => new Lazy<Task<VoxelChunk>>(
+            () => Task.Run(() => BuildChunk(key), _disposeCancellation.Token),
+            LazyThreadSafetyMode.ExecutionAndPublication));
+        try
+        {
+            var chunk = await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+            _chunkStore.Store(Definition.ConfigurationFingerprint, chunk);
+            return chunk;
+        }
+        catch
+        {
+            _chunks.TryRemove(new KeyValuePair<ChunkCoordinate, Lazy<Task<VoxelChunk>>>(coordinate, lazy));
+            throw;
+        }
+    }
+
+    public async IAsyncEnumerable<VoxelChunk> StreamChunksAsync(IEnumerable<ChunkCoordinate> coordinates,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(coordinates);
+        var requested = coordinates.Distinct().ToArray();
+        foreach (var coordinate in requested) Definition.ValidateChunkCoordinate(coordinate);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCancellation.Token);
+        var channel = Channel.CreateUnbounded<VoxelChunk>(new UnboundedChannelOptions
+        {
+            SingleReader = true,
+            SingleWriter = false
+        });
+        var producer = Produce(requested, channel.Writer, linked.Token);
+        try
+        {
+            while (await channel.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                while (channel.Reader.TryRead(out var chunk)) yield return chunk;
+            }
+        }
+        finally
+        {
+            if (!producer.IsCompleted) linked.Cancel();
+            try
+            {
+                await producer.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (linked.IsCancellationRequested)
+            {
+            }
+        }
+    }
+
+    public void ClearVolatileCaches()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _chunks.Clear();
+        _regions.Clear();
+        _chunkStore.Clear(Definition.ConfigurationFingerprint);
+    }
+
+    private async Task Produce(IEnumerable<ChunkCoordinate> coordinates, ChannelWriter<VoxelChunk> writer,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var options = new ParallelOptions
+            {
+                CancellationToken = cancellationToken,
+                MaxDegreeOfParallelism = Definition.Settings.MaxConcurrentChunks
+            };
+            await Parallel.ForEachAsync(coordinates, options, async (coordinate, token) =>
+            {
+                var chunk = await GenerateChunkAsync(coordinate, token).ConfigureAwait(false);
+                await writer.WriteAsync(chunk, token).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+            writer.TryComplete();
+        }
+        catch (Exception exception)
+        {
+            writer.TryComplete(exception);
+        }
+    }
+
+    private VoxelChunk BuildChunk(ChunkCoordinate coordinate)
+    {
+        var context = new VoxelBuildContext(this, coordinate);
+        foreach (var process in Pipeline.VoxelScaleProcesses)
+        {
+            _disposeCancellation.Token.ThrowIfCancellationRequested();
+            process.Execute(context, _disposeCancellation.Token);
+        }
+        ValidateChunkData(context);
+        return context.BuildChunk();
+    }
+
+    private static void ValidateChunkData(VoxelBuildContext context)
+    {
+        for (var i = 0; i < context.Densities.Length; i++)
+        {
+            if (!float.IsFinite(context.Densities[i]))
+                throw new InvalidOperationException($"A non-finite density was generated for chunk {context.Coordinate}.");
+            if (!context.Palette.Contains(context.MaterialIds[i]))
+                throw new InvalidOperationException($"An unknown material ID was generated for chunk {context.Coordinate}.");
+        }
+    }
+
+    internal TerrainRegionData GetRegion(RegionCoordinate coordinate)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var lazy = _regions.GetOrAdd(coordinate, key => new Lazy<Task<TerrainRegionData>>(
+            () => Task.Run(() => BuildRegion(key), _disposeCancellation.Token),
+            LazyThreadSafetyMode.ExecutionAndPublication));
+        try
+        {
+            return lazy.Value.GetAwaiter().GetResult();
+        }
+        catch
+        {
+            _regions.TryRemove(new KeyValuePair<RegionCoordinate, Lazy<Task<TerrainRegionData>>>(coordinate, lazy));
+            throw;
+        }
+    }
+
+    private TerrainRegionData BuildRegion(RegionCoordinate coordinate)
+    {
+        var grid = new RegionGrid(coordinate, Definition.RegionSize, Definition.Settings.RegionHaloSize);
+        var context = new RegionScaleContext(WorldContext, coordinate, grid, GetRegionBoundaries(coordinate));
+        foreach (var process in Pipeline.RegionScaleProcesses)
+        {
+            _disposeCancellation.Token.ThrowIfCancellationRequested();
+            process.Execute(context, _disposeCancellation.Token);
+        }
+        var result = TerrainRegionData.FromContext(context);
+        context.Result = result;
+        return result;
+    }
+
+    private RegionBoundaryState GetRegionBoundaries(RegionCoordinate coordinate)
+    {
+        if (_worldStateStore.TryGetRegionBoundaries(Definition.ConfigurationFingerprint, coordinate, out var cached) &&
+            cached is not null)
+            return cached;
+        var computed = _coarseDrainage.Compute(coordinate, WorldContext);
+        _worldStateStore.StoreRegionBoundaries(Definition.ConfigurationFingerprint, computed);
+        return computed;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _disposeCancellation.Cancel();
+        _disposeCancellation.Dispose();
+    }
+}
