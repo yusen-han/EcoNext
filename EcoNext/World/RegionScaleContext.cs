@@ -27,6 +27,7 @@ public sealed class RegionGrid
         Flow = new float[length];
         GlacierThickness = new float[length];
         GlacierMelt = new float[length];
+        VolcanicThickness = new float[length];
     }
 
     public RegionCoordinate Coordinate { get; }
@@ -52,6 +53,8 @@ public sealed class RegionGrid
     public float[] GlacierThickness { get; }
     /// <summary>冰川年融水量（m/yr 水当量），作为下游径流补给。</summary>
     public float[] GlacierMelt { get; }
+    /// <summary>火山机构/熔岩台地相对基底的新增高程（米），0 表示非火山岩区。</summary>
+    public float[] VolcanicThickness { get; }
 
     public int Index(int x, int y)
     {

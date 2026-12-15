@@ -15,7 +15,20 @@ public readonly record struct MacroTerrainSample(
 public readonly record struct GeologySampleContext(
     WorldDefinition Definition,
     WorldPosition Position,
-    MacroTerrainSample MacroTerrain);
+    MacroTerrainSample MacroTerrain)
+{
+    /// <summary>同一位置的板块构造采样；未配置板块模型时为 null。</summary>
+    public TectonicSample? Tectonics { get; init; }
+}
+
+/// <summary>岩性大类。</summary>
+public enum LithologyClass
+{
+    IgneousIntrusive,
+    IgneousExtrusive,
+    Sedimentary,
+    Metamorphic
+}
 
 public readonly record struct GeologySample(
     double Hardness,
@@ -23,7 +36,33 @@ public readonly record struct GeologySample(
     double TalusAngleDegrees,
     double StratigraphicCoordinate,
     ushort BedrockMaterialId,
-    double SedimentGrainSizeMeters);
+    double SedimentGrainSizeMeters)
+{
+    /// <summary>岩性大类（侵入岩、喷出岩、沉积岩、变质岩）。</summary>
+    public LithologyClass Lithology { get; init; }
+}
+
+/// <summary>板块边界类型。</summary>
+public enum PlateBoundaryKind
+{
+    Interior,
+    Divergent,
+    Convergent,
+    Transform
+}
+
+public readonly record struct TectonicSample(
+    int PlateId,
+    PlateBoundaryKind BoundaryKind,
+    double BoundaryDistanceMeters,
+    double ConvergenceRate,
+    double ShearRate,
+    double OceanicCrustFraction,
+    double CrustalThicknessMeters,
+    double UpliftRateMetersPerYear,
+    double SubsidenceRateMetersPerYear,
+    double VolcanicActivity,
+    double SeismicActivity);
 
 public readonly record struct ClimateSampleContext(
     WorldDefinition Definition,

@@ -17,6 +17,8 @@ public readonly record struct RegionSample(
 {
     /// <summary>冰川冰厚度（米），0 表示无冰川。</summary>
     public double GlacierIceThicknessMeters { get; init; }
+    /// <summary>火山机构/熔岩台地厚度（米），0 表示非火山岩区。</summary>
+    public double VolcanicThicknessMeters { get; init; }
 }
 
 internal sealed class TerrainRegionData
@@ -33,6 +35,7 @@ internal sealed class TerrainRegionData
         WaterDepth = Copy(context.Grid.WaterDepth, context.Grid);
         Flow = Copy(context.Grid.Flow, context.Grid);
         GlacierThickness = Copy(context.Grid.GlacierThickness, context.Grid);
+        VolcanicThickness = Copy(context.Grid.VolcanicThickness, context.Grid);
         Hardness = Copy(context.Grid.Hardness, context.Grid);
         Solubility = Copy(context.Grid.Solubility, context.Grid);
         TalusAngle = Copy(context.Grid.TalusAngleDegrees, context.Grid);
@@ -55,6 +58,7 @@ internal sealed class TerrainRegionData
     public float[] WaterDepth { get; }
     public float[] Flow { get; }
     public float[] GlacierThickness { get; }
+    public float[] VolcanicThickness { get; }
     public float[] Hardness { get; }
     public float[] Solubility { get; }
     public float[] TalusAngle { get; }
@@ -78,7 +82,8 @@ internal sealed class TerrainRegionData
             Hardness[index], Solubility[index], TalusAngle[index], StratigraphicCoordinate[index],
             BedrockMaterialId[index], GrainSize[index], Precipitation[index], Temperature[index])
         {
-            GlacierIceThicknessMeters = GlacierThickness[index]
+            GlacierIceThicknessMeters = GlacierThickness[index],
+            VolcanicThicknessMeters = VolcanicThickness[index]
         };
     }
 

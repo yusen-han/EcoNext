@@ -43,7 +43,9 @@ public sealed class RegionSampler
             Bilerp(a.TemperatureCelsius, b.TemperatureCelsius, c.TemperatureCelsius, d.TemperatureCelsius, tx, ty))
         {
             GlacierIceThicknessMeters = Bilerp(a.GlacierIceThicknessMeters, b.GlacierIceThicknessMeters,
-                c.GlacierIceThicknessMeters, d.GlacierIceThicknessMeters, tx, ty)
+                c.GlacierIceThicknessMeters, d.GlacierIceThicknessMeters, tx, ty),
+            VolcanicThicknessMeters = Bilerp(a.VolcanicThicknessMeters, b.VolcanicThicknessMeters,
+                c.VolcanicThicknessMeters, d.VolcanicThicknessMeters, tx, ty)
         };
     }
 

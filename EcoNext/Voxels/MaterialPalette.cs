@@ -26,6 +26,10 @@ public static class VoxelMaterials
     public const ushort SaltWater = 12;
     public const ushort Clay = 13;
     public const ushort GrassSod = 14;
+    public const ushort Andesite = 15;
+    public const ushort Tuff = 16;
+    public const ushort Marble = 17;
+    public const ushort Gneiss = 18;
 }
 
 public sealed class MaterialPalette
@@ -68,6 +72,10 @@ public sealed class MaterialPalette
         new(VoxelMaterials.FreshWater, "Fresh water", 0, 0, 0, IsFluid: true),
         new(VoxelMaterials.SaltWater, "Salt water", 0, 0, 0, IsFluid: true),
         new(VoxelMaterials.Clay, "Clay", 0.1, 0.02, 24),
-        new(VoxelMaterials.GrassSod, "Grass sod", 0.14, 0.03, 31)
+        new(VoxelMaterials.GrassSod, "Grass sod", 0.14, 0.03, 31),
+        new(VoxelMaterials.Andesite, "Andesite", 0.8, 0.03, 39),
+        new(VoxelMaterials.Tuff, "Tuff", 0.3, 0.05, 32),
+        new(VoxelMaterials.Marble, "Marble", 0.62, 0.82, 39),
+        new(VoxelMaterials.Gneiss, "Gneiss", 0.88, 0.01, 41)
     ]);
 }

@@ -212,6 +212,12 @@ public static class TerrainTileBuilder
                     case MapLayer.Temperature:
                         value = (float)world.Sampler.Sample(globalX, globalY).TemperatureCelsius;
                         break;
+                    case MapLayer.Tectonics:
+                        value = (float)world.SampleTectonics(worldX, worldY).BoundaryDistanceMeters;
+                        break;
+                    case MapLayer.Volcanism:
+                        value = (float)world.SampleTectonics(worldX, worldY).VolcanicActivity;
+                        break;
                     case MapLayer.Evaporation:
                         value = (float)world.SampleClimate(worldX, worldY).EvaporationMillimetersPerYear;
                         break;
@@ -251,7 +257,10 @@ public static class TerrainTileBuilder
         for (var x = 0; x < size; x++)
         {
             var column = x + y * size;
-            var color = MapLayers.Colorize(layer, values[column]);
+            var color = layer == MapLayer.Tectonics
+                ? MapLayers.ColorizeTectonic(world.SampleTectonics(
+                    definition.GetWorldX((long)chunkX * size + x), definition.GetWorldY((long)chunkY * size + y)))
+                : MapLayers.Colorize(layer, values[column]);
             var brightness = 1f;
             if (heights is not null)
             {
@@ -344,6 +353,10 @@ public static class TerrainTileBuilder
         VoxelMaterials.SaltWater => Color.FromArgb(32, 74, 132),
         VoxelMaterials.Clay => Color.FromArgb(172, 116, 96),
         VoxelMaterials.GrassSod => Color.FromArgb(98, 142, 74),
+        VoxelMaterials.Andesite => Color.FromArgb(142, 108, 98),
+        VoxelMaterials.Tuff => Color.FromArgb(182, 164, 136),
+        VoxelMaterials.Marble => Color.FromArgb(222, 214, 206),
+        VoxelMaterials.Gneiss => Color.FromArgb(124, 114, 132),
         _ => Color.FromArgb(255, 0, 255)
     };
 }

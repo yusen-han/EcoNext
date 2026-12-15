@@ -1,0 +1,138 @@
+namespace EcoNext.Processes;
+
+/// <summary>
+/// 火山过程：在会聚俯冲带、张裂带与地幔柱热点上生成火山机构（层状火山、盾状火山、破火山口）
+/// 与熔岩台地，并写入火山岩性（玄武岩/安山岩/凝灰岩）及其力学性质。
+/// </summary>
+public sealed class VolcanicProcess : IVolcanicProcess
+{
+    public string Id => "terrain.volcanic.arcs";
+    public int Version => 1;
+    public IReadOnlyList<string> Dependencies { get; } = ["terrain.region.initialize"];
+    public IReadOnlyList<string> ProvidedFields { get; } = ["region.volcanism"];
+
+    private const double CenterSpacingMeters = 3000;
+    private const double MinimumActivity = 0.12;
+
+    public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
+    {
+        var grid = context.Grid;
+        var world = context.World;
+        var definition = world.Definition;
+        var settings = definition.Settings;
+        var seed = settings.Seed;
+        var minimum = settings.MinimumElevationMeters + settings.VerticalVoxelSizeMeters;
+        var maximum = settings.MaximumElevationMeters - settings.VerticalVoxelSizeMeters;
+
+        for (var y = 0; y < grid.Size; y++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var worldY = definition.GetWorldY(grid.GlobalSampleY(y));
+            for (var x = 0; x < grid.Size; x++)
+            {
+                var index = grid.Index(x, y);
+                var worldX = definition.GetWorldX(grid.GlobalSampleX(x));
+                var tectonic = world.SampleTectonics(worldX, worldY);
+                // 局部簇状调制：火山沿弧呈簇分布，而不是在整个火山省内均匀铺开。
+                var cluster = 0.5 + 0.5 * Noise.Fbm2(worldX / 4200, worldY / 4200, seed + 359, 3);
+                var activity = tectonic.VolcanicActivity * (0.35 + 0.65 * cluster);
+                if (activity < MinimumActivity) continue;
+
+                var relief = 0.0;
+                ushort rock = VoxelMaterials.Basalt;
+                var cellX = (long)Math.Floor(worldX / CenterSpacingMeters);
+                var cellY = (long)Math.Floor(worldY / CenterSpacingMeters);
+                // 邻近 3×3 网格单元内的火山中心，取最高者（避免中心叠加产生尖刺）。
+                for (var gy = cellY - 1; gy <= cellY + 1; gy++)
+                for (var gx = cellX - 1; gx <= cellX + 1; gx++)
+                {
+                    if (Noise.Hash01(gx, gy, 1, seed + 311) > 0.10 + 0.40 * activity) continue;
+                    var cx = (gx + 0.15 + Noise.Hash01(gx, gy, 2, seed + 313) * 0.7) * CenterSpacingMeters;
+                    var cy = (gy + 0.15 + Noise.Hash01(gx, gy, 3, seed + 317) * 0.7) * CenterSpacingMeters;
+                    var dx = worldX - cx;
+                    var dy = worldY - cy;
+                    var distance = Math.Sqrt(dx * dx + dy * dy);
+                    var kind = Noise.Hash01(gx, gy, 5, seed + 331);
+                    var radius = 260 + Noise.Hash01(gx, gy, 4, seed + 319) * 360;
+                    var height = (260 + Noise.Hash01(gx, gy, 6, seed + 337) * 380) * (0.55 + 0.45 * activity);
+                    var flankNoise = 0.92 + 0.16 * (0.5 + 0.5 * Noise.Fbm2(worldX / 260, worldY / 260, seed + 347, 3));
+
+                    double candidate = 0;
+                    ushort candidateRock;
+                    if (kind < 0.2)
+                    {
+                        // 盾状火山：宽缓低角度，玄武岩为主。
+                        radius *= 1.5;
+                        height *= 0.85;
+                        candidateRock = VoxelMaterials.Basalt;
+                        if (distance < radius)
+                        {
+                            var r = distance / radius;
+                            candidate = height * Math.Pow(1 - r, 2.0) * flankNoise;
+                        }
+                    }
+                    else
+                    {
+                        var r = distance / radius;
+                        if (r >= 1)
+                        {
+                            candidateRock = VoxelMaterials.Andesite;
+                            continue;
+                        }
+
+                        if (kind > 0.82)
+                        {
+                            // 破火山口：锥体中央塌陷，顶部为凝灰岩。
+                            candidateRock = VoxelMaterials.Tuff;
+                            candidate = height * Math.Pow(1 - r, 1.35);
+                            if (r < 0.34) candidate -= height * 0.55 * (1 - r / 0.34 * (r / 0.34));
+                        }
+                        else
+                        {
+                            // 层状火山：陡峭锥体 + 顶部火山口，内安山岩外凝灰岩。
+                            candidateRock = r < 0.55 ? VoxelMaterials.Andesite : VoxelMaterials.Tuff;
+                            candidate = height * Math.Pow(1 - r, 1.35);
+                            if (r < 0.16) candidate -= height * 0.18 * (1 - (r / 0.16) * (r / 0.16));
+                        }
+
+                        candidate *= flankNoise;
+                    }
+
+                    if (candidate > relief)
+                    {
+                        relief = candidate;
+                        rock = candidateRock;
+                    }
+                }
+
+                // 熔岩台地：高火山活动区的低起伏玄武岩被覆（平滑斑块，不铺满整个火山省）。
+                if (activity > 0.3)
+                {
+                    var patch = Noise.SmoothStep(-0.25, 0.25,
+                        Noise.Fbm2(worldX / 1500, worldY / 1500, seed + 353, 3));
+                    var lava = (activity - 0.3) * 32 * patch *
+                               (0.6 + 0.4 * Noise.Fbm2(worldX / 900, worldY / 900, seed + 349, 3));
+                    if (lava > relief)
+                    {
+                        relief = lava;
+                        rock = VoxelMaterials.Basalt;
+                    }
+                }
+
+                if (relief <= 3) continue;
+                var elevation = Math.Clamp(grid.Elevation[index] + relief, minimum, maximum);
+                var added = elevation - grid.Elevation[index];
+                if (added <= 0) continue;
+
+                grid.Elevation[index] = (float)elevation;
+                grid.VolcanicThickness[index] += (float)added;
+                grid.BedrockMaterialId[index] = rock;
+                var properties = Lithology.Of(rock);
+                grid.Hardness[index] = (float)properties.Hardness;
+                grid.Solubility[index] = (float)properties.Solubility;
+                grid.TalusAngleDegrees[index] = (float)properties.TalusAngleDegrees;
+                grid.SedimentGrainSize[index] = (float)Math.Max(grid.SedimentGrainSize[index], properties.GrainSizeMeters);
+            }
+        }
+    }
+}

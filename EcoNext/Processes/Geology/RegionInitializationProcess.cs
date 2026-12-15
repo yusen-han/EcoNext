@@ -21,7 +21,10 @@ public sealed class RegionInitializationProcess : IRegionScaleProcess
                 var worldX = definition.GetWorldX(grid.GlobalSampleX(x));
                 var macro = world.SampleMacro(worldX, worldY);
                 var position = new WorldPosition(worldX, worldY, macro.InitialElevationMeters);
-                var geology = world.Geology.Sample(new GeologySampleContext(definition, position, macro));
+                var geology = world.Geology.Sample(new GeologySampleContext(definition, position, macro)
+                {
+                    Tectonics = world.SampleTectonics(worldX, worldY)
+                });
                 var climate = world.SampleClimate(worldX, worldY, macro.InitialElevationMeters, macro);
                 grid.BaseElevation[index] = (float)macro.InitialElevationMeters;
                 grid.Elevation[index] = (float)macro.InitialElevationMeters;

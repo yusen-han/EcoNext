@@ -11,7 +11,8 @@ public sealed class WorldScaleContext
         IClimateModel climate,
         IAtmosphereModel? atmosphere,
         IOceanCirculationModel? oceanCirculation,
-        IGroundwaterModel? groundwater)
+        IGroundwaterModel? groundwater,
+        ITectonicModel? tectonics)
     {
         Definition = definition;
         MacroTerrain = macroTerrain;
@@ -20,6 +21,7 @@ public sealed class WorldScaleContext
         Atmosphere = atmosphere;
         OceanCirculation = oceanCirculation;
         Groundwater = groundwater;
+        Tectonics = tectonics;
     }
 
     public WorldDefinition Definition { get; }
@@ -29,9 +31,13 @@ public sealed class WorldScaleContext
     public IAtmosphereModel? Atmosphere { get; set; }
     public IOceanCirculationModel? OceanCirculation { get; set; }
     public IGroundwaterModel? Groundwater { get; set; }
+    public ITectonicModel? Tectonics { get; set; }
 
     public MacroTerrainSample SampleMacro(double worldX, double worldY) =>
         MacroTerrain.Sample(new WorldPosition(worldX, worldY, 0), Definition);
+
+    public TectonicSample SampleTectonics(double worldX, double worldY) =>
+        Tectonics?.Sample(new WorldPosition(worldX, worldY, 0), Definition) ?? default;
 
     public ClimateSample SampleClimate(double worldX, double worldY, double elevation, MacroTerrainSample macro)
     {

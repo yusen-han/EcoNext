@@ -30,6 +30,11 @@ public interface IGroundwaterModel : ITerrainProcess
     GroundwaterSample Sample(GroundwaterSampleContext context);
 }
 
+public interface ITectonicModel
+{
+    TectonicSample Sample(WorldPosition position, WorldDefinition definition);
+}
+
 public interface ITectonicProcess : IWorldScaleProcess;
 public interface IVolcanicProcess : IRegionScaleProcess;
 public interface IFluvialErosionProcess : IRegionScaleProcess;

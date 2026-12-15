@@ -14,7 +14,9 @@ public enum MapLayer
     Pressure,
     Humidity,
     Wind,
-    OceanCurrent
+    OceanCurrent,
+    Tectonics,
+    Volcanism
 }
 
 /// <summary>图层名称、图例与色带。</summary>
@@ -35,6 +37,8 @@ public static class MapLayers
         MapLayer.Humidity => "相对湿度",
         MapLayer.Wind => "近地面风",
         MapLayer.OceanCurrent => "洋流",
+        MapLayer.Tectonics => "板块构造",
+        MapLayer.Volcanism => "火山活动",
         _ => layer.ToString()
     };
 
@@ -51,6 +55,8 @@ public static class MapLayers
         MapLayer.Humidity => "%（棕=干燥，蓝=湿润）",
         MapLayer.Wind => "m/s（箭头为风向与风速）",
         MapLayer.OceanCurrent => "m/s（箭头为流向与流速）",
+        MapLayer.Tectonics => "亮=陆壳板块，暗=洋壳板块；红=会聚，绿=张裂，黄=转换边界",
+        MapLayer.Volcanism => "0–1（暗=无，橙红=俯冲弧/张裂/地幔柱热点）",
         _ => ""
     };
 
@@ -74,6 +80,8 @@ public static class MapLayers
             MapLayer.Humidity => $"{value * 100:0} %",
             MapLayer.Wind => $"{value:0.0} m/s",
             MapLayer.OceanCurrent => $"{value:0.00} m/s",
+            MapLayer.Tectonics => $"{value / 1000:0.0} km 至边界",
+            MapLayer.Volcanism => $"{value:0.00}",
             _ => $"{value:0.##}"
         };
     }
@@ -93,8 +101,50 @@ public static class MapLayers
             MapLayer.Humidity => Ramp(value, HumidityStops),
             MapLayer.Wind => Ramp(value, WindStops),
             MapLayer.OceanCurrent => Ramp(value, OceanCurrentStops),
+            MapLayer.Volcanism => Ramp(value, VolcanismStops),
             _ => Color.FromArgb(128, 128, 128)
         };
+    }
+
+    public static Color ColorizeTectonic(TectonicSample tectonic)
+    {
+        // 底色按板块 ID 着色：陆壳偏亮、洋壳偏暗；近边界处按边界类型叠加颜色。
+        var hue = (tectonic.PlateId & 0xffff) / 65536f;
+        var baseColor = Hsv(hue, 0.42f, 0.82f - 0.42f * (float)tectonic.OceanicCrustFraction);
+        var proximity = 1f - Math.Clamp((float)(tectonic.BoundaryDistanceMeters / 52000.0), 0f, 1f);
+        if (proximity <= 0.05f) return baseColor;
+        var edge = tectonic.BoundaryKind switch
+        {
+            PlateBoundaryKind.Convergent => Color.FromArgb(232, 70, 52),
+            PlateBoundaryKind.Divergent => Color.FromArgb(62, 196, 108),
+            PlateBoundaryKind.Transform => Color.FromArgb(242, 208, 72),
+            _ => baseColor
+        };
+        var blend = Math.Clamp(proximity * 1.35f, 0f, 1f);
+        return Color.FromArgb(
+            (int)(baseColor.R + (edge.R - baseColor.R) * blend),
+            (int)(baseColor.G + (edge.G - baseColor.G) * blend),
+            (int)(baseColor.B + (edge.B - baseColor.B) * blend));
+    }
+
+    private static Color Hsv(float hue, float saturation, float value)
+    {
+        var h = (hue - MathF.Floor(hue)) * 6f;
+        var sector = (int)h;
+        var f = h - sector;
+        var p = value * (1 - saturation);
+        var q = value * (1 - saturation * f);
+        var t = value * (1 - saturation * (1 - f));
+        var (r, g, b) = sector switch
+        {
+            0 => (value, t, p),
+            1 => (q, value, p),
+            2 => (p, value, t),
+            3 => (p, q, value),
+            4 => (t, p, value),
+            _ => (value, p, q)
+        };
+        return Color.FromArgb((int)(r * 255), (int)(g * 255), (int)(b * 255));
     }
 
     private static readonly (float Value, Color Color)[] ElevationStops =
@@ -170,6 +220,13 @@ public static class MapLayers
         (0.8f, Color.FromArgb(250, 225, 120)), (1.5f, Color.FromArgb(250, 120, 60))
     ];
 
+    private static readonly (float Value, Color Color)[] VolcanismStops =
+    [
+        (0, Color.FromArgb(22, 24, 34)), (0.15f, Color.FromArgb(52, 40, 96)),
+        (0.35f, Color.FromArgb(150, 50, 110)), (0.6f, Color.FromArgb(240, 100, 50)),
+        (0.85f, Color.FromArgb(255, 210, 90)), (1, Color.FromArgb(255, 255, 230))
+    ];
+
     private static Color Ramp(float value, (float Value, Color Color)[] stops)
     {
         if (value <= stops[0].Value) return stops[0].Color;
@@ -201,6 +258,10 @@ public static class OverviewSampler
                 var current = world.SampleOceanCurrent(worldX, worldY);
                 return MapLayers.Colorize(layer, current is { } c ? c.CurrentMetersPerSecond.Length() : float.NaN);
             }
+            case MapLayer.Tectonics:
+                return MapLayers.ColorizeTectonic(world.SampleTectonics(worldX, worldY));
+            case MapLayer.Volcanism:
+                return MapLayers.Colorize(layer, (float)world.SampleTectonics(worldX, worldY).VolcanicActivity);
             case MapLayer.Wind:
             {
                 var macro = world.SampleMacroTerrain(worldX, worldY);
@@ -249,6 +310,23 @@ public static class OverviewSampler
                 if (current is not { } c) return "—";
                 var v = c.CurrentMetersPerSecond;
                 return $"洋流 {v.Length():0.00} m/s ({v.X:0.00}, {v.Y:0.00}) 水温 {c.TemperatureCelsius:0.0} °C 盐度 {c.Salinity:0.0}";
+            }
+            case MapLayer.Tectonics:
+            {
+                var t = world.SampleTectonics(worldX, worldY);
+                var kind = t.BoundaryKind switch
+                {
+                    PlateBoundaryKind.Convergent => "会聚",
+                    PlateBoundaryKind.Divergent => "张裂",
+                    PlateBoundaryKind.Transform => "转换",
+                    _ => "板内"
+                };
+                return $"板块 #{t.PlateId} {kind} 距边界 {t.BoundaryDistanceMeters / 1000:0.0} km 抬升 {t.UpliftRateMetersPerYear * 1000:0.0} mm/yr";
+            }
+            case MapLayer.Volcanism:
+            {
+                var t = world.SampleTectonics(worldX, worldY);
+                return $"火山活动 {t.VolcanicActivity:0.00} 地震 {t.SeismicActivity:0.00} 抬升 {t.UpliftRateMetersPerYear * 1000:0.0} mm/yr";
             }
             case MapLayer.Wind:
             case MapLayer.Pressure:

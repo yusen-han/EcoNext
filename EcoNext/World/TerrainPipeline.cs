@@ -13,6 +13,7 @@ public sealed class TerrainPipeline
         IAtmosphereModel? atmosphere,
         IOceanCirculationModel? oceanCirculation,
         IGroundwaterModel? groundwater,
+        ITectonicModel? tectonics,
         MaterialPalette materialPalette,
         IEnumerable<IWorldScaleProcess> worldProcesses,
         IEnumerable<IRegionScaleProcess> regionProcesses,
@@ -24,6 +25,7 @@ public sealed class TerrainPipeline
         Atmosphere = atmosphere;
         OceanCirculation = oceanCirculation;
         Groundwater = groundwater;
+        Tectonics = tectonics;
         MaterialPalette = materialPalette;
         WorldScaleProcesses = worldProcesses.ToArray();
         RegionScaleProcesses = regionProcesses.ToArray();
@@ -38,6 +40,7 @@ public sealed class TerrainPipeline
     public IAtmosphereModel? Atmosphere { get; }
     public IOceanCirculationModel? OceanCirculation { get; }
     public IGroundwaterModel? Groundwater { get; }
+    public ITectonicModel? Tectonics { get; }
     public MaterialPalette MaterialPalette { get; }
     public IReadOnlyList<IWorldScaleProcess> WorldScaleProcesses { get; }
     public IReadOnlyList<IRegionScaleProcess> RegionScaleProcesses { get; }
@@ -73,6 +76,7 @@ public sealed class TerrainPipeline
         if (Atmosphere is not null) yield return Atmosphere;
         if (OceanCirculation is not null) yield return OceanCirculation;
         if (Groundwater is not null) yield return Groundwater;
+        if (Tectonics is ITerrainProcess tectonicProcess) yield return tectonicProcess;
         foreach (var process in WorldScaleProcesses) yield return process;
         foreach (var process in RegionScaleProcesses) yield return process;
         foreach (var process in VoxelScaleProcesses) yield return process;
@@ -91,12 +95,13 @@ public sealed class TerrainPipeline
 
 public sealed class TerrainPipelineBuilder
 {
-    private IMacroTerrainModel _macroTerrain = new ContinuousMacroTerrainModel();
+    private IMacroTerrainModel? _macroTerrain;
     private IGeologyModel _geology = new LayeredGeologyModel();
     private IClimateModel _climate = new AnalyticClimateModel();
     private IAtmosphereModel? _atmosphere;
     private IOceanCirculationModel? _oceanCirculation;
     private IGroundwaterModel? _groundwater;
+    private ITectonicModel? _tectonics;
     private MaterialPalette _materialPalette = MaterialPalette.Default;
     private readonly List<IWorldScaleProcess> _worldProcesses = [];
     private readonly List<IRegionScaleProcess> _regionProcesses = [];
@@ -105,9 +110,11 @@ public sealed class TerrainPipelineBuilder
     public static TerrainPipelineBuilder CreateDefault()
     {
         var builder = new TerrainPipelineBuilder();
+        builder.UseTectonicModel(new PlateTectonicsModel());
         builder.UseAtmosphereModel(new AnalyticAtmosphereModel());
         builder.UseOceanCirculationModel(new AnalyticOceanCirculationModel());
         builder.AddRegionScaleProcess(new RegionInitializationProcess());
+        builder.AddRegionScaleProcess(new VolcanicProcess());
         builder.AddRegionScaleProcess(new FluvialErosionProcess());
         builder.AddRegionScaleProcess(new MassWastingProcess());
         builder.AddRegionScaleProcess(new CoastalErosionProcess());
@@ -120,6 +127,7 @@ public sealed class TerrainPipelineBuilder
     }
 
     public TerrainPipelineBuilder UseMacroTerrainModel(IMacroTerrainModel model) { _macroTerrain = model ?? throw new ArgumentNullException(nameof(model)); return this; }
+    public TerrainPipelineBuilder UseTectonicModel(ITectonicModel? model) { _tectonics = model; return this; }
     public TerrainPipelineBuilder UseGeologyModel(IGeologyModel model) { _geology = model ?? throw new ArgumentNullException(nameof(model)); return this; }
     public TerrainPipelineBuilder UseClimateModel(IClimateModel model) { _climate = model ?? throw new ArgumentNullException(nameof(model)); return this; }
     public TerrainPipelineBuilder UseAtmosphereModel(IAtmosphereModel? model) { _atmosphere = model; return this; }
@@ -157,16 +165,18 @@ public sealed class TerrainPipelineBuilder
 
     public TerrainPipeline Build()
     {
-        var all = new List<ITerrainProcess> { _macroTerrain, _geology, _climate };
+        var macroTerrain = _macroTerrain ?? new ContinuousMacroTerrainModel(_tectonics);
+        var all = new List<ITerrainProcess> { macroTerrain, _geology, _climate };
         if (_atmosphere is not null) all.Add(_atmosphere);
         if (_oceanCirculation is not null) all.Add(_oceanCirculation);
         if (_groundwater is not null) all.Add(_groundwater);
+        if (_tectonics is ITerrainProcess tectonicProcess) all.Add(tectonicProcess);
         all.AddRange(_worldProcesses);
         all.AddRange(_regionProcesses);
         all.AddRange(_voxelProcesses);
         ValidateAndSort(all, out var order);
         return new TerrainPipeline(
-            _macroTerrain, _geology, _climate, _atmosphere, _oceanCirculation, _groundwater, _materialPalette,
+            macroTerrain, _geology, _climate, _atmosphere, _oceanCirculation, _groundwater, _tectonics, _materialPalette,
             _worldProcesses.OrderBy(p => order[p.Id]),
             _regionProcesses.OrderBy(p => order[p.Id]),
             _voxelProcesses.OrderBy(p => order[p.Id]));

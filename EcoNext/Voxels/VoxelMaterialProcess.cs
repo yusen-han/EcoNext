@@ -3,7 +3,7 @@ namespace EcoNext.Processes;
 public sealed class VoxelMaterialProcess : ISoilFormationProcess
 {
     public string Id => "terrain.voxel.material";
-    public int Version => 3;
+    public int Version => 4;
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.density"];
     public IReadOnlyList<string> ProvidedFields { get; } = ["voxel.material", "voxel.soil"];
 
@@ -22,6 +22,8 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess
                 var worldX = definition.GetWorldX(globalX);
                 var region = context.RegionSampler.Sample(globalX, globalY);
                 var macro = context.World.SampleMacro(worldX, worldY);
+                var tectonic = context.World.SampleTectonics(worldX, worldY);
+                var volcanicBase = region.ElevationMeters - region.VolcanicThicknessMeters;
                 var moisture = Noise.Clamp01(region.PrecipitationMillimetersPerYear /
                     Math.Max(300, 900 + Math.Max(0, region.TemperatureCelsius) * 55));
                 var deposition = Noise.SmoothStep(1.1, 0.04, region.Slope) *
@@ -44,7 +46,10 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess
                     }
 
                     var geology = context.World.Geology.Sample(new GeologySampleContext(definition,
-                        new WorldPosition(worldX, worldY, worldZ), macro));
+                        new WorldPosition(worldX, worldY, worldZ), macro)
+                    {
+                        Tectonics = tectonic
+                    });
                     var depth = region.ElevationMeters - worldZ;
                     var material = geology.BedrockMaterialId;
                     var iceTop = region.ElevationMeters + region.GlacierIceThicknessMeters;
@@ -54,6 +59,11 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess
                         material = worldZ > iceTop - settings.VerticalVoxelSizeMeters * 0.6
                             ? VoxelMaterials.Snow
                             : VoxelMaterials.Ice;
+                    }
+                    else if (region.VolcanicThicknessMeters > 0 && worldZ > volcanicBase - 0.01)
+                    {
+                        // 火山机构/熔岩台地：使用火山过程写入的火山岩。
+                        material = region.BedrockMaterialId;
                     }
                     else if (depth <= soilDepth)
                     {

@@ -23,7 +23,7 @@ public sealed class TerrainWorld : IDisposable
         _chunkStore = chunkStore;
         _worldStateStore = worldStateStore;
         WorldContext = new WorldScaleContext(definition, pipeline.MacroTerrain, pipeline.Geology, pipeline.Climate,
-            pipeline.Atmosphere, pipeline.OceanCirculation, pipeline.Groundwater);
+            pipeline.Atmosphere, pipeline.OceanCirculation, pipeline.Groundwater, pipeline.Tectonics);
         WorldContext.SetBoundaryProvider(GetRegionBoundaries);
         Sampler = new RegionSampler(this);
         foreach (var process in pipeline.WorldScaleProcesses)
@@ -44,6 +44,10 @@ public sealed class TerrainWorld : IDisposable
     /// <summary>采样指定世界坐标处的宏观地形（地壳厚度、抬升、初始高程等）。</summary>
     public MacroTerrainSample SampleMacroTerrain(double worldX, double worldY) =>
         WorldContext.SampleMacro(worldX, worldY);
+
+    /// <summary>采样指定世界坐标处的板块构造（板块 ID、边界类型、抬升沉降、火山与地震活动）。</summary>
+    public TectonicSample SampleTectonics(double worldX, double worldY) =>
+        WorldContext.SampleTectonics(worldX, worldY);
 
     /// <summary>按宏观初始高程采样指定世界坐标处的气候（气温、降水、蒸发、湿度、风等）。</summary>
     public ClimateSample SampleClimate(double worldX, double worldY)

@@ -23,6 +23,7 @@ public sealed class KarstChemicalWeatheringProcess : IChemicalWeatheringProcess
                 var worldX = definition.GetWorldX(globalX);
                 var region = context.RegionSampler.Sample(globalX, globalY);
                 var macro = context.World.SampleMacro(worldX, worldY);
+                var tectonic = context.World.SampleTectonics(worldX, worldY);
                 for (var z = 0; z < context.StorageSize; z++)
                 {
                     var index = context.StorageIndex(x, y, z);
@@ -32,7 +33,10 @@ public sealed class KarstChemicalWeatheringProcess : IChemicalWeatheringProcess
                     var minimumDepth = Math.Max(30, settings.VerticalVoxelSizeMeters * 4);
                     if (depth < minimumDepth || depth > 1400) continue;
                     var position = new WorldPosition(worldX, worldY, worldZ);
-                    var geology = context.World.Geology.Sample(new GeologySampleContext(definition, position, macro));
+                    var geology = context.World.Geology.Sample(new GeologySampleContext(definition, position, macro)
+                    {
+                        Tectonics = tectonic
+                    });
                     if (geology.Solubility < 0.2) continue;
                     var groundwater = context.World.Groundwater?.Sample(new GroundwaterSampleContext(
                         definition, position, region.ElevationMeters, geology.Solubility,

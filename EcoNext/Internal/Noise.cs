@@ -100,6 +100,66 @@ internal static class Noise
         return sum / normalization;
     }
 
+    public readonly record struct WorleySample(
+        double F1,
+        double F2,
+        long CellX,
+        long CellY,
+        long SecondCellX,
+        long SecondCellY,
+        double NearestX,
+        double NearestY,
+        double SecondX,
+        double SecondY);
+
+    /// <summary>
+    /// Worley（细胞）噪声，返回最近与次近特征点信息。按项目约定，仅板块构造系统允许调用本方法。
+    /// </summary>
+    public static WorleySample Worley2(double x, double y, int seed)
+    {
+        var x0 = (long)Math.Floor(x);
+        var y0 = (long)Math.Floor(y);
+        var f1 = double.MaxValue;
+        var f2 = double.MaxValue;
+        long c1x = x0, c1y = y0, c2x = x0, c2y = y0;
+        double p1x = 0, p1y = 0, p2x = 0, p2y = 0;
+        for (long dy = -1; dy <= 1; dy++)
+        for (long dx = -1; dx <= 1; dx++)
+        {
+            var gx = x0 + dx;
+            var gy = y0 + dy;
+            // 特征点在单元格内随机抖动（0.08..0.92），避免退化为规则网格。
+            var px = gx + 0.08 + Hash01(gx, gy, 1, seed) * 0.84;
+            var py = gy + 0.08 + Hash01(gx, gy, 2, seed) * 0.84;
+            var ddx = px - x;
+            var ddy = py - y;
+            var distanceSquared = ddx * ddx + ddy * ddy;
+            if (distanceSquared < f1)
+            {
+                f2 = f1;
+                c2x = c1x;
+                c2y = c1y;
+                p2x = p1x;
+                p2y = p1y;
+                f1 = distanceSquared;
+                c1x = gx;
+                c1y = gy;
+                p1x = px;
+                p1y = py;
+            }
+            else if (distanceSquared < f2)
+            {
+                f2 = distanceSquared;
+                c2x = gx;
+                c2y = gy;
+                p2x = px;
+                p2y = py;
+            }
+        }
+
+        return new WorleySample(Math.Sqrt(f1), Math.Sqrt(f2), c1x, c1y, c2x, c2y, p1x, p1y, p2x, p2y);
+    }
+
     public static double Hash01(long x, long y, long z, int seed)
     {
         var hash = Hash(x, y, z, seed);
