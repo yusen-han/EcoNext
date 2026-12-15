@@ -1,14 +1,21 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace EcoNext.Viewer;
 
-/// <summary>俯视正交投影地图控件：滚轮缩放、左键拖动平移，区块按需异步生成。</summary>
+/// <summary>俯视正交投影地图控件：滚轮缩放、左键拖动平移，区块/标量瓦片按需异步生成，低倍缩放时使用宏观概览。</summary>
 public sealed class TerrainMapControl : Control
 {
-    private const double MinScale = 1.0;
+    private const double MinScale = 0.0625;
     private const double MaxScale = 64.0;
+    private const double OverviewScaleThreshold = 1.0;
     private const int MaxPendingRequests = 12;
+    private const int MaxOverviewCells = 80000;
+    private const int VectorSpacing = 56;
 
     private readonly ConcurrentDictionary<(int X, int Y), TerrainTile> _tiles = new();
     private ConcurrentDictionary<(int X, int Y), byte> _pending = new();
@@ -16,10 +23,15 @@ public sealed class TerrainMapControl : Control
 
     private TerrainWorld? _world;
     private CancellationTokenSource? _session;
+    private CancellationTokenSource? _layerSession;
     private SemaphoreSlim? _gate;
     private int _chunkSize = 64;
     private int _defaultCenter = 64;
-    private int _verticalChunkCount;
+
+    private MapLayer _layer = MapLayer.SurfaceMaterial;
+    private OverviewImage? _overview;
+    private (MapLayer Layer, int X0, int Y0, int Cols, int Rows)? _overviewKey;
+    private CancellationTokenSource? _overviewCts;
 
     // 视口中心对应的全局采样坐标，以及每个采样占用的屏幕像素数。
     private double _centerX = 64;
@@ -41,24 +53,43 @@ public sealed class TerrainMapControl : Control
 
     public int Seed { get; private set; }
 
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public MapLayer Layer
+    {
+        get => _layer;
+        set
+        {
+            if (_layer == value) return;
+            _layer = value;
+            ResetLayerState();
+            Invalidate();
+            UpdateStatus();
+        }
+    }
+
     public void LoadWorld(int seed)
     {
         Seed = seed;
         _session?.Cancel();
+        _layerSession?.Cancel();
+        _overviewCts?.Cancel();
         var oldTiles = _tiles.Values.ToArray();
         _tiles.Clear();
         _pending = new ConcurrentDictionary<(int X, int Y), byte>();
         _failed = new ConcurrentDictionary<(int X, int Y), byte>();
         foreach (var tile in oldTiles) tile.Dispose();
+        _overview?.Dispose();
+        _overview = null;
+        _overviewKey = null;
         _world?.Dispose();
 
         var settings = new WorldSettings { Seed = seed };
         _world = TerrainWorld.Create(settings);
         _chunkSize = settings.ChunkSize;
-        _verticalChunkCount = _world.Definition.VerticalChunkCount;
         _defaultCenter = _world.Definition.RegionSize / 2;
         _gate = new SemaphoreSlim(Math.Max(1, Environment.ProcessorCount / 2));
         _session = new CancellationTokenSource();
+        _layerSession = CancellationTokenSource.CreateLinkedTokenSource(_session.Token);
 
         ResetView();
         UpdateStatus();
@@ -69,9 +100,13 @@ public sealed class TerrainMapControl : Control
         if (disposing)
         {
             _session?.Cancel();
+            _layerSession?.Cancel();
+            _overviewCts?.Cancel();
             _world?.Dispose();
             foreach (var tile in _tiles.Values) tile.Dispose();
             _tiles.Clear();
+            _overview?.Dispose();
+            _overview = null;
         }
 
         base.Dispose(disposing);
@@ -88,14 +123,37 @@ public sealed class TerrainMapControl : Control
 
     public void ZoomBy(double factor) => ZoomAt(new Point(Width / 2, Height / 2), factor);
 
+    public void PanBySamples(double deltaX, double deltaY)
+    {
+        _centerX += deltaX;
+        _centerY += deltaY;
+        Invalidate();
+        UpdateStatus();
+    }
+
+    private void ResetLayerState()
+    {
+        _layerSession?.Cancel();
+        _overviewCts?.Cancel();
+        _overview?.Dispose();
+        _overview = null;
+        _overviewKey = null;
+        _layerSession = _session is null ? null : CancellationTokenSource.CreateLinkedTokenSource(_session.Token);
+        var oldTiles = _tiles.Values.ToArray();
+        _tiles.Clear();
+        _pending = new ConcurrentDictionary<(int X, int Y), byte>();
+        _failed = new ConcurrentDictionary<(int X, int Y), byte>();
+        foreach (var tile in oldTiles) tile.Dispose();
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
         g.Clear(BackColor);
         var world = _world;
-        var session = _session;
-        if (world is null || session is null) return;
-        var cancellationToken = session.Token;
+        var layerSession = _layerSession;
+        if (world is null || layerSession is null) return;
+        var cancellationToken = layerSession.Token;
 
         var size = _chunkSize;
         var (left, top) = ScreenToSample(0, 0);
@@ -108,6 +166,19 @@ public sealed class TerrainMapControl : Control
         g.InterpolationMode = InterpolationMode.NearestNeighbor;
         g.PixelOffsetMode = PixelOffsetMode.Half;
 
+        if (_scale < OverviewScaleThreshold)
+            PaintOverview(g, world, cancellationToken, tileX0, tileX1, tileY0, tileY1);
+        else
+            PaintTiles(g, world, cancellationToken, tileX0, tileX1, tileY0, tileY1);
+
+        if (MapLayers.IsVector(_layer)) DrawVectors(g, world);
+    }
+
+    private void PaintTiles(Graphics g, TerrainWorld world, CancellationToken cancellationToken,
+        int tileX0, int tileX1, int tileY0, int tileY1)
+    {
+        var size = _chunkSize;
+        var layer = _layer;
         var missing = new List<(int X, int Y)>();
         for (var ty = tileY0; ty <= tileY1; ty++)
         for (var tx = tileX0; tx <= tileX1; tx++)
@@ -128,29 +199,123 @@ public sealed class TerrainMapControl : Control
             }
         }
 
-        if (missing.Count > 0)
+        if (missing.Count == 0) return;
+        var budget = MaxPendingRequests - _pending.Count;
+        if (budget <= 0) return;
+
+        var (left, top) = ScreenToSample(0, 0);
+        var (right, bottom) = ScreenToSample(Width, Height);
+        var viewCenterTileX = (left + right) * 0.5 / size;
+        var viewCenterTileY = (top + bottom) * 0.5 / size;
+        missing.Sort((a, b) =>
         {
-            var budget = MaxPendingRequests - _pending.Count;
-            if (budget > 0)
+            var da = (a.X + 0.5 - viewCenterTileX) * (a.X + 0.5 - viewCenterTileX) +
+                     (a.Y + 0.5 - viewCenterTileY) * (a.Y + 0.5 - viewCenterTileY);
+            var db = (b.X + 0.5 - viewCenterTileX) * (b.X + 0.5 - viewCenterTileX) +
+                     (b.Y + 0.5 - viewCenterTileY) * (b.Y + 0.5 - viewCenterTileY);
+            return da.CompareTo(db);
+        });
+        for (var i = 0; i < missing.Count && i < budget; i++)
+            RequestTile(world, layer, cancellationToken, missing[i].X, missing[i].Y);
+    }
+
+    private void PaintOverview(Graphics g, TerrainWorld world, CancellationToken cancellationToken,
+        int tileX0, int tileX1, int tileY0, int tileY1)
+    {
+        var size = _chunkSize;
+        var layer = _layer;
+        var cols = tileX1 - tileX0 + 1;
+        var rows = tileY1 - tileY0 + 1;
+
+        if (_overview is { } existing && existing.Layer == layer)
+        {
+            var origin = SampleToScreen(existing.CellX0 * (double)size, existing.CellY0 * (double)size);
+            var destLeft = (int)Math.Round(origin.X);
+            var destTop = (int)Math.Round(origin.Y);
+            var destRight = (int)Math.Round(origin.X + existing.Cols * size * _scale);
+            var destBottom = (int)Math.Round(origin.Y + existing.Rows * size * _scale);
+            g.DrawImage(existing.Bitmap, new Rectangle(destLeft, destTop, destRight - destLeft, destBottom - destTop),
+                0, 0, existing.Cols, existing.Rows, GraphicsUnit.Pixel);
+            if (tileX0 >= existing.CellX0 && tileY0 >= existing.CellY0 &&
+                tileX1 < existing.CellX0 + existing.Cols && tileY1 < existing.CellY0 + existing.Rows)
+                return;
+        }
+
+        var pad = 2;
+        var x0 = tileX0 - pad;
+        var y0 = tileY0 - pad;
+        var requestCols = cols + pad * 2;
+        var requestRows = rows + pad * 2;
+        if (requestCols * requestRows > MaxOverviewCells) return;
+        var key = (layer, x0, y0, requestCols, requestRows);
+        if (_overviewKey == key) return;
+        _overviewKey = key;
+        _overviewCts?.Cancel();
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _overviewCts = cts;
+        var token = cts.Token;
+        _ = Task.Run(() => RenderOverview(world, layer, x0, y0, requestCols, requestRows, size, token), CancellationToken.None);
+    }
+
+    private void RenderOverview(TerrainWorld world, MapLayer layer, int cellX0, int cellY0, int cols, int rows,
+        int cellSize, CancellationToken token)
+    {
+        try
+        {
+            var definition = world.Definition;
+            var pixels = new int[cols * rows];
+            for (var j = 0; j < rows; j++)
             {
-                var viewCenterTileX = (left + right) * 0.5 / size;
-                var viewCenterTileY = (top + bottom) * 0.5 / size;
-                missing.Sort((a, b) =>
+                token.ThrowIfCancellationRequested();
+                var worldY = definition.GetWorldY((long)(cellY0 + j) * cellSize + cellSize / 2);
+                for (var i = 0; i < cols; i++)
                 {
-                    var da = (a.X + 0.5 - viewCenterTileX) * (a.X + 0.5 - viewCenterTileX) +
-                             (a.Y + 0.5 - viewCenterTileY) * (a.Y + 0.5 - viewCenterTileY);
-                    var db = (b.X + 0.5 - viewCenterTileX) * (b.X + 0.5 - viewCenterTileX) +
-                             (b.Y + 0.5 - viewCenterTileY) * (b.Y + 0.5 - viewCenterTileY);
-                    return da.CompareTo(db);
-                });
-                for (var i = 0; i < missing.Count && i < budget; i++)
-                    RequestTile(world, cancellationToken, missing[i].X, missing[i].Y);
+                    var worldX = definition.GetWorldX((long)(cellX0 + i) * cellSize + cellSize / 2);
+                    var color = OverviewSampler.SampleColor(world, layer, worldX, worldY);
+                    pixels[i + j * cols] = color.R << 16 | color.G << 8 | color.B;
+                }
             }
+
+            token.ThrowIfCancellationRequested();
+            var bitmap = new Bitmap(cols, rows, PixelFormat.Format32bppRgb);
+            var data = bitmap.LockBits(new Rectangle(0, 0, cols, rows), ImageLockMode.WriteOnly,
+                PixelFormat.Format32bppRgb);
+            try
+            {
+                Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+            }
+            finally
+            {
+                bitmap.UnlockBits(data);
+            }
+
+            if (IsHandleCreated)
+                BeginInvoke(() =>
+                {
+                    if (token.IsCancellationRequested)
+                    {
+                        bitmap.Dispose();
+                        return;
+                    }
+
+                    _overview?.Dispose();
+                    _overview = new OverviewImage(layer, cellX0, cellY0, cols, rows, bitmap);
+                    Invalidate();
+                });
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"Overview failed: {exception}");
         }
     }
 
-    private void RequestTile(TerrainWorld world, CancellationToken cancellationToken, int chunkX, int chunkY)
+    private void RequestTile(TerrainWorld world, MapLayer layer, CancellationToken cancellationToken,
+        int chunkX, int chunkY)
     {
+        var tiles = _tiles;
         var pending = _pending;
         var failed = _failed;
         if (!pending.TryAdd((chunkX, chunkY), 0)) return;
@@ -163,7 +328,7 @@ public sealed class TerrainMapControl : Control
                 TerrainTile tile;
                 try
                 {
-                    tile = await TerrainTileBuilder.BuildAsync(world, chunkX, chunkY, cancellationToken)
+                    tile = await TerrainTileBuilder.BuildAsync(world, layer, chunkX, chunkY, cancellationToken)
                         .ConfigureAwait(false);
                 }
                 finally
@@ -177,12 +342,11 @@ public sealed class TerrainMapControl : Control
                     return;
                 }
 
-                _tiles[(chunkX, chunkY)] = tile;
+                tiles[(chunkX, chunkY)] = tile;
                 pending.TryRemove((chunkX, chunkY), out _);
                 if (cancellationToken.IsCancellationRequested)
                 {
-                    // 生成完成时世界已被替换：丢弃结果，避免旧瓦片留在新会话中。
-                    if (_tiles.TryRemove(new KeyValuePair<(int X, int Y), TerrainTile>((chunkX, chunkY), tile)))
+                    if (tiles.TryRemove(new KeyValuePair<(int X, int Y), TerrainTile>((chunkX, chunkY), tile)))
                         tile.Dispose();
                     return;
                 }
@@ -200,7 +364,7 @@ public sealed class TerrainMapControl : Control
                 pending.TryRemove((chunkX, chunkY), out _);
                 if (cancellationToken.IsCancellationRequested) return;
                 failed[(chunkX, chunkY)] = 0;
-                System.Diagnostics.Debug.WriteLine($"Tile ({chunkX}, {chunkY}) failed: {exception}");
+                Debug.WriteLine($"Tile ({chunkX}, {chunkY}) failed: {exception}");
                 if (IsHandleCreated)
                     BeginInvoke(() =>
                     {
@@ -208,6 +372,50 @@ public sealed class TerrainMapControl : Control
                     });
             }
         }, CancellationToken.None);
+    }
+
+    private void DrawVectors(Graphics g, TerrainWorld world)
+    {
+        var layer = _layer;
+        var scaleRef = layer == MapLayer.Wind ? 12.0 : 0.8;
+        using var pen = new Pen(Color.FromArgb(215, 255, 255, 255), 1.6f) { EndCap = LineCap.Round };
+        for (var screenY = VectorSpacing / 2; screenY < Height; screenY += VectorSpacing)
+        for (var screenX = VectorSpacing / 2; screenX < Width; screenX += VectorSpacing)
+        {
+            var (sampleX, sampleY) = ScreenToSample(screenX, screenY);
+            var worldX = world.Definition.GetWorldX((long)Math.Floor(sampleX));
+            var worldY = world.Definition.GetWorldY((long)Math.Floor(sampleY));
+            Vector2 vector;
+            if (layer == MapLayer.Wind)
+            {
+                var elevation = world.SampleMacroTerrain(worldX, worldY).InitialElevationMeters;
+                var air = world.SampleAtmosphere(worldX, worldY, elevation);
+                if (air is not { } a) continue;
+                vector = a.WindMetersPerSecond;
+            }
+            else
+            {
+                var current = world.SampleOceanCurrent(worldX, worldY);
+                if (current is not { } c) continue;
+                vector = c.CurrentMetersPerSecond;
+            }
+
+            var speed = vector.Length();
+            if (speed < 1e-4f) continue;
+            var length = (float)(Math.Min(1.0, speed / scaleRef) * 20.0 + 5.0);
+            var dx = vector.X / speed * length;
+            var dy = vector.Y / speed * length;
+            var x1 = screenX - dx * 0.5f;
+            var y1 = screenY - dy * 0.5f;
+            var x2 = screenX + dx * 0.5f;
+            var y2 = screenY + dy * 0.5f;
+            g.DrawLine(pen, x1, y1, x2, y2);
+            var head = 5.0;
+            var ux = dx / length;
+            var uy = dy / length;
+            g.DrawLine(pen, (float)x2, (float)y2, (float)(x2 - ux * head - uy * head * 0.6), (float)(y2 - uy * head + ux * head * 0.6));
+            g.DrawLine(pen, (float)x2, (float)y2, (float)(x2 - ux * head + uy * head * 0.6), (float)(y2 - uy * head - ux * head * 0.6));
+        }
     }
 
     private PointF SampleToScreen(double sampleX, double sampleY) => new(
@@ -312,8 +520,10 @@ public sealed class TerrainMapControl : Control
         if (world is null) return;
         var settings = world.Definition.Settings;
         var size = _chunkSize;
+        var layer = _layer;
+        var overview = _scale < OverviewScaleThreshold;
 
-        var parts = new List<string>();
+        var parts = new List<string> { MapLayers.DisplayName(layer) };
         if (_mousePosition is { } mouse)
         {
             var (sampleX, sampleY) = ScreenToSample(mouse.X, mouse.Y);
@@ -325,23 +535,39 @@ public sealed class TerrainMapControl : Control
             var localY = (int)(globalY - tileY * (long)size);
             parts.Add($"采样 ({globalX}, {globalY})");
             parts.Add($"世界 ({globalX * settings.HorizontalVoxelSizeMeters / 1000.0:0.00}, {globalY * settings.HorizontalVoxelSizeMeters / 1000.0:0.00}) km");
-            parts.Add($"区块 ({tileX}, {tileY}) 局部 ({localX}, {localY})");
 
-            if (_tiles.TryGetValue((tileX, tileY), out var tile))
+            if (overview)
+            {
+                parts.Add(OverviewSampler.FormatAnalytic(world, layer,
+                    globalX * settings.HorizontalVoxelSizeMeters, globalY * settings.HorizontalVoxelSizeMeters));
+            }
+            else if (MapLayers.IsVector(layer) || MapLayers.IsAnalyticTile(layer))
+            {
+                parts.Add(OverviewSampler.FormatAnalytic(world, layer,
+                    globalX * settings.HorizontalVoxelSizeMeters, globalY * settings.HorizontalVoxelSizeMeters));
+            }
+            else if (_tiles.TryGetValue((tileX, tileY), out var tile))
             {
                 var index = localX + localY * size;
-                var materialId = tile.TopMaterialIds[index];
-                if (materialId == VoxelMaterials.Air)
+                if (layer == MapLayer.SurfaceMaterial)
                 {
-                    parts.Add("无地形");
+                    var materialId = tile.TopMaterialIds![index];
+                    if (materialId == VoxelMaterials.Air)
+                    {
+                        parts.Add("无地形");
+                    }
+                    else
+                    {
+                        parts.Add($"材料 {MaterialPalette.Default.Get(materialId).Name}");
+                        var elevation = tile.GroundElevationMeters![index];
+                        parts.Add(float.IsNaN(elevation) ? "高程 —" : $"高程 {elevation:0} m");
+                        var depth = tile.WaterDepthMeters![index];
+                        if (depth > 0) parts.Add($"水深 {depth:0} m");
+                    }
                 }
                 else
                 {
-                    parts.Add($"材料 {MaterialPalette.Default.Get(materialId).Name}");
-                    var elevation = tile.GroundElevationMeters[index];
-                    parts.Add(float.IsNaN(elevation) ? "高程 —" : $"高程 {elevation:0} m");
-                    var depth = tile.WaterDepthMeters[index];
-                    if (depth > 0) parts.Add($"水深 {depth:0} m");
+                    parts.Add(MapLayers.FormatValue(layer, tile.Values[index]));
                 }
             }
             else if (_failed.ContainsKey((tileX, tileY)))
@@ -355,12 +581,41 @@ public sealed class TerrainMapControl : Control
         }
         else
         {
-            parts.Add("移动鼠标查看地形 · 滚轮缩放 · 左键拖动平移 · Home 重置视图");
+            parts.Add("移动鼠标查看数值 · 滚轮缩放 · 左键拖动平移 · Home 重置视图");
         }
 
-        parts.Add($"缩放 {_scale:0.##} px/体素");
-        parts.Add($"已加载 {_tiles.Count} 块 · 生成中 {_pending.Count}");
-        if (!_failed.IsEmpty) parts.Add($"失败 {_failed.Count} 块");
+        if (overview)
+        {
+            parts.Add($"宏观概览（缩放 {_scale:0.###} px/体素，放大到 ≥1 查看精细数据）");
+        }
+        else
+        {
+            parts.Add($"缩放 {_scale:0.##} px/体素");
+            parts.Add($"已加载 {_tiles.Count} 块 · 生成中 {_pending.Count}");
+            if (!_failed.IsEmpty) parts.Add($"失败 {_failed.Count} 块");
+        }
+
         StatusChanged?.Invoke(string.Join("  |  ", parts));
+    }
+
+    private sealed class OverviewImage : IDisposable
+    {
+        public OverviewImage(MapLayer layer, int cellX0, int cellY0, int cols, int rows, Bitmap bitmap)
+        {
+            Layer = layer;
+            CellX0 = cellX0;
+            CellY0 = cellY0;
+            Cols = cols;
+            Rows = rows;
+            Bitmap = bitmap;
+        }
+
+        public MapLayer Layer { get; }
+        public int CellX0 { get; }
+        public int CellY0 { get; }
+        public int Cols { get; }
+        public int Rows { get; }
+        public Bitmap Bitmap { get; }
+        public void Dispose() => Bitmap.Dispose();
     }
 }

@@ -40,6 +40,17 @@ public sealed class TerrainWorld : IDisposable
     /// <summary>采样指定世界坐标处的大气环流（气温、气压、湿度、近地面风）；未配置大气模型时返回 null。</summary>
     public AtmosphereSample? SampleAtmosphere(double worldX, double worldY, double elevation = 0) =>
         WorldContext.SampleAtmosphere(worldX, worldY, elevation);
+
+    /// <summary>采样指定世界坐标处的宏观地形（地壳厚度、抬升、初始高程等）。</summary>
+    public MacroTerrainSample SampleMacroTerrain(double worldX, double worldY) =>
+        WorldContext.SampleMacro(worldX, worldY);
+
+    /// <summary>按宏观初始高程采样指定世界坐标处的气候（气温、降水、蒸发、湿度、风等）。</summary>
+    public ClimateSample SampleClimate(double worldX, double worldY)
+    {
+        var macro = WorldContext.SampleMacro(worldX, worldY);
+        return WorldContext.SampleClimate(worldX, worldY, macro.InitialElevationMeters, macro);
+    }
     internal TerrainPipeline Pipeline { get; }
     internal WorldScaleContext WorldContext { get; }
 

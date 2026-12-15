@@ -4,16 +4,18 @@ using System.Runtime.InteropServices;
 
 namespace EcoNext.Viewer;
 
-/// <summary>俯视正交投影下的一块地形瓦片，对应一个区块列（同一 X/Y 的全部 Z 区块）。</summary>
+/// <summary>俯视正交投影下的一块地形瓦片，对应一个区块列（同一 X/Y 的全部 Z 区块）或同范围的标量场。</summary>
 public sealed class TerrainTile : IDisposable
 {
-    public TerrainTile(int chunkX, int chunkY, int size, Bitmap bitmap,
-        float[] groundElevationMeters, float[] waterDepthMeters, ushort[] topMaterialIds)
+    public TerrainTile(int chunkX, int chunkY, int size, MapLayer layer, Bitmap bitmap, float[] values,
+        float[]? groundElevationMeters = null, float[]? waterDepthMeters = null, ushort[]? topMaterialIds = null)
     {
         ChunkX = chunkX;
         ChunkY = chunkY;
         Size = size;
+        Layer = layer;
         Bitmap = bitmap;
+        Values = values;
         GroundElevationMeters = groundElevationMeters;
         WaterDepthMeters = waterDepthMeters;
         TopMaterialIds = topMaterialIds;
@@ -22,13 +24,16 @@ public sealed class TerrainTile : IDisposable
     public int ChunkX { get; }
     public int ChunkY { get; }
     public int Size { get; }
+    public MapLayer Layer { get; }
     public Bitmap Bitmap { get; }
-    /// <summary>每个采样列最高实体体素的顶面高程（米）；无实体时为 NaN。</summary>
-    public float[] GroundElevationMeters { get; }
-    /// <summary>每个采样列地表水深度（米），0 表示无地表水。</summary>
-    public float[] WaterDepthMeters { get; }
-    /// <summary>每个采样列最上方非空气体素的材料 ID，0 表示整列为空气。</summary>
-    public ushort[] TopMaterialIds { get; }
+    /// <summary>标量图层的逐采样值（材料图层中为 0）。</summary>
+    public float[] Values { get; }
+    /// <summary>每个采样列最高实体体素的顶面高程（米）；无实体时为 NaN（仅材料图层）。</summary>
+    public float[]? GroundElevationMeters { get; }
+    /// <summary>每个采样列地表水深度（米），0 表示无地表水（仅材料图层）。</summary>
+    public float[]? WaterDepthMeters { get; }
+    /// <summary>每个采样列最上方非空气体素的材料 ID，0 表示整列为空气（仅材料图层）。</summary>
+    public ushort[]? TopMaterialIds { get; }
 
     public void Dispose() => Bitmap.Dispose();
 }
@@ -40,7 +45,15 @@ public static class TerrainTileBuilder
     private const float LightY = -0.519f;
     private const float LightZ = 0.679f;
 
-    public static async Task<TerrainTile> BuildAsync(TerrainWorld world, int chunkX, int chunkY,
+    public static Task<TerrainTile> BuildAsync(TerrainWorld world, MapLayer layer, int chunkX, int chunkY,
+        CancellationToken cancellationToken)
+    {
+        if (layer == MapLayer.SurfaceMaterial)
+            return BuildMaterialAsync(world, chunkX, chunkY, cancellationToken);
+        return Task.Run(() => BuildScalar(world, layer, chunkX, chunkY, cancellationToken), cancellationToken);
+    }
+
+    private static async Task<TerrainTile> BuildMaterialAsync(TerrainWorld world, int chunkX, int chunkY,
         CancellationToken cancellationToken)
     {
         var definition = world.Definition;
@@ -152,8 +165,119 @@ public static class TerrainTileBuilder
             pixels[column] = Pack(color.R, color.G, color.B, brightness);
         }
 
-        var bitmap = new Bitmap(size, size, PixelFormat.Format32bppRgb);
-        var data = bitmap.LockBits(new Rectangle(0, 0, size, size), ImageLockMode.WriteOnly,
+        var bitmap = CreateBitmap(size, size, pixels);
+        return new TerrainTile(chunkX, chunkY, size, MapLayer.SurfaceMaterial, bitmap, [], groundElevation,
+            waterDepth, topIds);
+    }
+
+    private static TerrainTile BuildScalar(TerrainWorld world, MapLayer layer, int chunkX, int chunkY,
+        CancellationToken cancellationToken)
+    {
+        var definition = world.Definition;
+        var settings = definition.Settings;
+        var size = settings.ChunkSize;
+        var length = size * size;
+        var values = new float[length];
+        var heights = layer == MapLayer.Elevation ? new float[length] : null;
+
+        for (var y = 0; y < size; y++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var globalY = (long)chunkY * size + y;
+            var worldY = definition.GetWorldY(globalY);
+            for (var x = 0; x < size; x++)
+            {
+                var globalX = (long)chunkX * size + x;
+                var worldX = definition.GetWorldX(globalX);
+                var column = x + y * size;
+                float value;
+                switch (layer)
+                {
+                    case MapLayer.Elevation:
+                    {
+                        var sample = world.Sampler.Sample(globalX, globalY);
+                        value = (float)sample.ElevationMeters;
+                        heights![column] = value;
+                        break;
+                    }
+                    case MapLayer.WaterDepth:
+                        value = (float)world.Sampler.Sample(globalX, globalY).WaterDepthMeters;
+                        break;
+                    case MapLayer.Flow:
+                        value = (float)world.Sampler.Sample(globalX, globalY).Flow;
+                        break;
+                    case MapLayer.Precipitation:
+                        value = (float)world.Sampler.Sample(globalX, globalY).PrecipitationMillimetersPerYear;
+                        break;
+                    case MapLayer.Temperature:
+                        value = (float)world.Sampler.Sample(globalX, globalY).TemperatureCelsius;
+                        break;
+                    case MapLayer.Evaporation:
+                        value = (float)world.SampleClimate(worldX, worldY).EvaporationMillimetersPerYear;
+                        break;
+                    case MapLayer.OceanCurrent:
+                    {
+                        var current = world.SampleOceanCurrent(worldX, worldY);
+                        value = current is { } c ? c.CurrentMetersPerSecond.Length() : float.NaN;
+                        break;
+                    }
+                    default:
+                    {
+                        var elevation = world.SampleMacroTerrain(worldX, worldY).InitialElevationMeters;
+                        var air = world.SampleAtmosphere(worldX, worldY, elevation);
+                        if (air is not { } a)
+                        {
+                            value = float.NaN;
+                            break;
+                        }
+
+                        value = layer switch
+                        {
+                            MapLayer.Pressure => (float)a.PressurePascals,
+                            MapLayer.Humidity => (float)a.RelativeHumidity,
+                            MapLayer.Wind => a.WindMetersPerSecond.Length(),
+                            _ => float.NaN
+                        };
+                        break;
+                    }
+                }
+
+                values[column] = value;
+            }
+        }
+
+        var pixels = new int[length];
+        for (var y = 0; y < size; y++)
+        for (var x = 0; x < size; x++)
+        {
+            var column = x + y * size;
+            var color = MapLayers.Colorize(layer, values[column]);
+            var brightness = 1f;
+            if (heights is not null)
+            {
+                var center = heights[column];
+                var left = HeightAt(heights, x - 1, y, size, center);
+                var right = HeightAt(heights, x + 1, y, size, center);
+                var down = HeightAt(heights, x, y - 1, size, center);
+                var up = HeightAt(heights, x, y + 1, size, center);
+                var nx = -(right - left) * 0.5f;
+                var ny = -(up - down) * 0.5f;
+                var inverseLength = 1f / MathF.Sqrt(nx * nx + ny * ny + 1f);
+                var lambert = (nx * LightX + ny * LightY + LightZ) * inverseLength;
+                brightness = Math.Clamp(0.30f + lambert * 0.95f, 0.30f, 1.35f);
+            }
+
+            pixels[column] = Pack(color.R, color.G, color.B, brightness);
+        }
+
+        var bitmap = CreateBitmap(size, size, pixels);
+        return new TerrainTile(chunkX, chunkY, size, layer, bitmap, values);
+    }
+
+    private static Bitmap CreateBitmap(int width, int height, int[] pixels)
+    {
+        var bitmap = new Bitmap(width, height, PixelFormat.Format32bppRgb);
+        var data = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly,
             PixelFormat.Format32bppRgb);
         try
         {
@@ -164,7 +288,7 @@ public static class TerrainTileBuilder
             bitmap.UnlockBits(data);
         }
 
-        return new TerrainTile(chunkX, chunkY, size, bitmap, groundElevation, waterDepth, topIds);
+        return bitmap;
     }
 
     private static bool[] BuildFlags(MaterialPalette palette, Func<VoxelMaterialDefinition, bool> predicate)

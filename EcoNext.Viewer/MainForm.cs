@@ -28,6 +28,26 @@ public sealed class MainForm : Form
         var resetButton = new ToolStripButton("重置视图");
         resetButton.Click += (_, _) => _map.ResetView();
 
+        var layerBox = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Width = 140
+        };
+        foreach (var layer in MapLayers.All) layerBox.Items.Add(MapLayers.DisplayName(layer));
+        layerBox.SelectedIndex = 0;
+        var legendLabel = new ToolStripLabel(MapLayers.Legend(MapLayer.SurfaceMaterial))
+        {
+            ForeColor = SystemColors.GrayText
+        };
+        layerBox.SelectedIndexChanged += (_, _) =>
+        {
+            var layer = MapLayers.All[layerBox.SelectedIndex];
+            _map.Layer = layer;
+            legendLabel.Text = MapLayers.Legend(layer);
+            _map.Focus();
+        };
+
         var toolbar = new ToolStrip
         {
             GripStyle = ToolStripGripStyle.Hidden,
@@ -40,7 +60,10 @@ public sealed class MainForm : Form
         toolbar.Items.Add(new ToolStripSeparator());
         toolbar.Items.Add(resetButton);
         toolbar.Items.Add(new ToolStripSeparator());
-        toolbar.Items.Add(new ToolStripLabel("滚轮缩放 · 左键拖动平移 · Home 重置视图"));
+        toolbar.Items.Add(new ToolStripLabel("图层"));
+        toolbar.Items.Add(new ToolStripControlHost(layerBox) { AutoSize = false, Width = 148 });
+        toolbar.Items.Add(new ToolStripSeparator());
+        toolbar.Items.Add(legendLabel);
 
         _statusLabel = new ToolStripStatusLabel
         {
