@@ -18,7 +18,7 @@ EcoNext 是一个独立的 C# 地形生成库，目标框架为 `.NET 11`。它�
 ## 3. 硬性约束
 
 - 保持独立类库，不引入平台 API 或 UI 框架。
-- 不使用生物群系掩码、宏观地形标签掩码或 Worley 噪声驱动地形。
+- 不使用生物群系掩码或宏观地形标签掩码；Worley 噪声仅允许用于板块构造系统，不得直接用于驱动地形高度。
 - 不以“山地”“盆地”“森林”等离散标签直接切换高度或生成规则。
 - 海洋、大陆、山地、丘陵、盆地和高原由连续物理场共同形成。
 - 未加载区域不能被当作平地、空气或零水流区域。
@@ -154,7 +154,7 @@ await foreach (var chunk in world.StreamChunksAsync(
 - `StreamChunksAsync`：并行生成一批坐标并流式返回，重复坐标只输出一次。
 - `ClearVolatileCaches`：清除可重建数据，保留世界定义。
 - `Sampler`：读取全局高度、水面、流量、坡度和岩性采样。
-- `SampleMacroTerrain`、`SampleClimate`、`SampleAtmosphere`、`SampleOceanCurrent`：按世界坐标直接采样宏观地形、气候、大气与洋流，用于调试与外部可视化。
+- `SampleMacroTerrain`、`SampleTectonics`、`SampleClimate`、`SampleAtmosphere`、`SampleOceanCurrent`：按世界坐标直接采样宏观地形、板块构造、气候、大气与洋流，用于调试与外部可视化。
 
 水平坐标支持正负整数。垂直区块范围为 `0..VerticalChunkCount-1`；配置变更通过创建新世界会话表达。
 
