@@ -31,7 +31,11 @@ public readonly record struct ClimateSampleContext(
     double Time,
     double OceanicCrustFraction,
     double UpwindSlope,
-    double UpwindOceanicFraction);
+    double UpwindOceanicFraction)
+{
+    /// <summary>同一位置的大洋环流采样（海表温度、盐度、流速）；未配置洋流模型时为 null。</summary>
+    public OceanCurrentSample? Ocean { get; init; }
+}
 
 public readonly record struct ClimateSample(
     double TemperatureCelsius,

@@ -3,7 +3,7 @@ namespace EcoNext.Processes;
 public sealed class VoxelMaterialProcess : ISoilFormationProcess
 {
     public string Id => "terrain.voxel.material";
-    public int Version => 1;
+    public int Version => 2;
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.density"];
     public IReadOnlyList<string> ProvidedFields { get; } = ["voxel.material", "voxel.soil"];
 
@@ -25,7 +25,7 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess
                 var moisture = Noise.Clamp01(region.PrecipitationMillimetersPerYear /
                     Math.Max(300, 900 + Math.Max(0, region.TemperatureCelsius) * 55));
                 var deposition = Noise.SmoothStep(1.1, 0.04, region.Slope) *
-                                 Noise.SmoothStep(0.002, 0.08, region.Flow);
+                                 Noise.SmoothStep(1.0, 8.0, region.Flow);
                 var soilDepth = (0.7 + moisture * 5 + deposition * 3.5) *
                                 (1 - Noise.SmoothStep(0.35, 1.8, region.Slope));
                 for (var z = 0; z < context.StorageSize; z++)

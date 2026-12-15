@@ -41,14 +41,21 @@ public sealed class WorldScaleContext
         var upwindY = worldY - wind.Y * upwindDistance;
         var upwind = SampleMacro(upwindX, upwindY);
         var slope = (elevation - upwind.InitialElevationMeters) / upwindDistance;
+        var ocean = OceanCirculation?.Sample(new WorldPosition(worldX, worldY, Definition.Settings.SeaLevelMeters), 0, Definition);
         return Climate.Sample(new ClimateSampleContext(
             Definition,
             new WorldPosition(worldX, worldY, elevation),
             0,
             macro.OceanicCrustFraction,
             slope,
-            upwind.OceanicCrustFraction));
+            upwind.OceanicCrustFraction)
+        {
+            Ocean = ocean
+        });
     }
+
+    public OceanCurrentSample? SampleOceanCurrent(double worldX, double worldY, double time = 0) =>
+        OceanCirculation?.Sample(new WorldPosition(worldX, worldY, Definition.Settings.SeaLevelMeters), time, Definition);
 
     public RegionBoundaryState GetBoundaryState(RegionCoordinate coordinate) =>
         (_boundaryProvider ?? throw new InvalidOperationException("The world boundary provider is not initialized."))(coordinate);

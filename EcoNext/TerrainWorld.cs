@@ -32,6 +32,10 @@ public sealed class TerrainWorld : IDisposable
 
     public WorldDefinition Definition { get; }
     public RegionSampler Sampler { get; }
+
+    /// <summary>采样指定世界坐标处的大洋环流（海流、海表温度、盐度）；未配置洋流模型时返回 null。</summary>
+    public OceanCurrentSample? SampleOceanCurrent(double worldX, double worldY, double time = 0) =>
+        WorldContext.SampleOceanCurrent(worldX, worldY, time);
     internal TerrainPipeline Pipeline { get; }
     internal WorldScaleContext WorldContext { get; }
 

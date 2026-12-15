@@ -105,9 +105,11 @@ public sealed class TerrainPipelineBuilder
     public static TerrainPipelineBuilder CreateDefault()
     {
         var builder = new TerrainPipelineBuilder();
+        builder.UseOceanCirculationModel(new AnalyticOceanCirculationModel());
         builder.AddRegionScaleProcess(new RegionInitializationProcess());
         builder.AddRegionScaleProcess(new FluvialErosionProcess());
         builder.AddRegionScaleProcess(new MassWastingProcess());
+        builder.AddRegionScaleProcess(new CoastalErosionProcess());
         builder.AddRegionScaleProcess(new SurfaceHydrologyProcess());
         builder.AddVoxelScaleProcess(new VoxelDensityProcess());
         builder.AddVoxelScaleProcess(new VoxelMaterialProcess());

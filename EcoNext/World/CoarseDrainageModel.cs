@@ -31,8 +31,8 @@ internal sealed class CoarseDrainageModel
         var climateB = world.SampleClimate(bx, by, macroB.InitialElevationMeters, macroB);
         var difference = macroA.InitialElevationMeters - macroB.InitialElevationMeters;
         var sign = difference >= 0 ? 1 : -1;
-        var magnitude = 40 + Math.Min(6000, Math.Abs(difference) * 3.5 +
-            (climateA.PrecipitationMillimetersPerYear + climateB.PrecipitationMillimetersPerYear) * 0.08);
+        var magnitude = 500 + Math.Min(60000, Math.Abs(difference) * 8 +
+            (climateA.PrecipitationMillimetersPerYear + climateB.PrecipitationMillimetersPerYear) * 0.6);
         var water = sign * magnitude;
         var sediment = water * (0.000008 + (macroA.SedimentSupply + macroB.SedimentSupply) * 0.000006);
         var midpoint = world.SampleMacro((ax + bx) * 0.5, (ay + by) * 0.5);

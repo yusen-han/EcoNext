@@ -1,71 +1,95 @@
 namespace EcoNext.Processes;
 
+/// <summary>
+/// 区域尺度地表水文：优先队列填洼、D8 汇流累积、河网提取与河道刻蚀。
+/// 流量以“等效产流单元数”（1 单元 = 1000 mm/yr 降水覆盖一个像元的年产流量）写入 <see cref="RegionGrid.Flow"/>。
+/// </summary>
 public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
 {
     private static readonly int[] DirectionX = [1, 1, 0, -1, -1, -1, 0, 1];
     private static readonly int[] DirectionY = [0, 1, 1, 1, 0, -1, -1, -1];
+    private static readonly int[] NeighborX = [1, 0, -1, 0];
+    private static readonly int[] NeighborY = [0, 1, 0, -1];
+
+    private const float FillEpsilon = 0.0005f;
+    private const float RiverAreaThreshold = 160f;
+    private const float RiverWidthScale = 40f;
+    private const float LakeVoxels = 1.5f;
+    private const float MinimumWaterVoxels = 1.4f;
+    private const float RiverWaterVoxels = 1.15f;
 
     public string Id => "terrain.hydrology.surface";
-    public int Version => 1;
-    public IReadOnlyList<string> Dependencies { get; } = ["terrain.erosion.mass_wasting"];
-    public IReadOnlyList<string> ProvidedFields { get; } = ["region.drainage", "region.surface_water"];
+    public int Version => 2;
+    public IReadOnlyList<string> Dependencies { get; } =
+        ["terrain.erosion.mass_wasting", "terrain.coastal.marine"];
+    public IReadOnlyList<string> ProvidedFields { get; } =
+        ["region.drainage", "region.surface_water", "region.river_network"];
     public TerrainProcessCapabilities Capabilities { get; } = new() { RequiresNonLocalDrainage = true };
 
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
         var grid = context.Grid;
-        var size = grid.CoreSize;
+        var settings = context.World.Definition.Settings;
+        var size = grid.Size;
         var length = checked(size * size);
+        var seaLevel = (float)settings.SeaLevelMeters;
+        var horizontal = settings.HorizontalVoxelSizeMeters;
+        var vertical = (float)settings.VerticalVoxelSizeMeters;
+        var cellArea = (float)(horizontal * horizontal);
+        var minimumWaterDepth = MinimumWaterVoxels * vertical;
+        var riverWaterDepth = RiverWaterVoxels * vertical;
+        var lakeThreshold = LakeVoxels * vertical;
+
+        var elevation = new float[length];
+        for (var i = 0; i < length; i++) elevation[i] = grid.Elevation[i];
+
+        // 1. 优先队列填洼（含海平面），得到无洼地的汇流面与溢流父指针。
         var filled = new float[length];
         var parent = new int[length];
         var seen = new bool[length];
-        var flow = new float[length];
         var queue = new PriorityQueue<int, float>();
         Array.Fill(parent, -1);
-        var seaLevel = (float)context.World.Definition.Settings.SeaLevelMeters;
-
         for (var y = 0; y < size; y++)
         for (var x = 0; x < size; x++)
         {
+            if (x != 0 && y != 0 && x != size - 1 && y != size - 1) continue;
             var index = x + y * size;
-            var elevation = grid.Elevation[grid.CoreIndex(x, y)];
-            filled[index] = elevation;
-            flow[index] = Math.Max(0.00001f, grid.Precipitation[grid.CoreIndex(x, y)] * 0.000001f);
-            if (x == 0 || y == 0 || x == size - 1 || y == size - 1)
-            {
-                var surface = Math.Max(elevation, seaLevel);
-                filled[index] = surface;
-                seen[index] = true;
-                queue.Enqueue(index, surface);
-            }
+            var surface = Math.Max(elevation[index], seaLevel);
+            filled[index] = surface;
+            seen[index] = true;
+            queue.Enqueue(index, surface);
         }
-
-        AddIncoming(flow, size, context.Boundaries.West, 0);
-        AddIncoming(flow, size, context.Boundaries.East, 1);
-        AddIncoming(flow, size, context.Boundaries.South, 2);
-        AddIncoming(flow, size, context.Boundaries.North, 3);
 
         while (queue.TryDequeue(out var current, out _))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var x = current % size;
             var y = current / size;
-            for (var direction = 0; direction < 8; direction += 2)
+            for (var direction = 0; direction < 4; direction++)
             {
-                var nx = x + DirectionX[direction];
-                var ny = y + DirectionY[direction];
+                var nx = x + NeighborX[direction];
+                var ny = y + NeighborY[direction];
                 if ((uint)nx >= (uint)size || (uint)ny >= (uint)size) continue;
                 var next = nx + ny * size;
                 if (seen[next]) continue;
                 seen[next] = true;
-                var elevation = grid.Elevation[grid.CoreIndex(nx, ny)];
-                var surface = Math.Max(Math.Max(elevation, seaLevel), filled[current] + 0.0001f);
+                var surface = Math.Max(Math.Max(elevation[next], seaLevel), filled[current] + FillEpsilon);
                 filled[next] = surface;
                 parent[next] = current;
                 queue.Enqueue(next, surface);
             }
         }
 
+        // 2. 初始流量：降水产流（m³/yr）+ 邻区边界入流。
+        var discharge = new float[length];
+        for (var i = 0; i < length; i++)
+            discharge[i] = Math.Max(0.0001f, grid.Precipitation[i] * 0.001f) * cellArea;
+        AddIncoming(discharge, size, context.Boundaries.West, 0);
+        AddIncoming(discharge, size, context.Boundaries.East, 1);
+        AddIncoming(discharge, size, context.Boundaries.South, 2);
+        AddIncoming(discharge, size, context.Boundaries.North, 3);
+
+        // 3. 按汇流面从高到低累积：洼地/海洋沿溢流父指针，其余沿 D8 最陡下降。
         var order = new int[length];
         for (var i = 0; i < length; i++) order[i] = i;
         Array.Sort(order, (a, b) =>
@@ -74,35 +98,129 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
             return comparison != 0 ? comparison : a.CompareTo(b);
         });
 
-        var spacing = context.World.Definition.Settings.HorizontalVoxelSizeMeters;
-        foreach (var cell in order)
+        for (var i = 0; i < length; i++)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            if ((i & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
+            var cell = order[i];
             var x = cell % size;
             var y = cell / size;
-            var waterDepth = filled[cell] - grid.Elevation[grid.CoreIndex(x, y)];
-            if (waterDepth > 0.001 && parent[cell] >= 0)
+            if (IsStandingWater(elevation[cell], filled[cell], seaLevel, lakeThreshold) && parent[cell] >= 0)
             {
-                flow[parent[cell]] += flow[cell];
+                discharge[parent[cell]] += discharge[cell];
                 continue;
             }
-            RouteCell(grid, filled, flow, size, x, y, spacing);
+
+            var receiver = -1;
+            var lowest = filled[cell] - 1e-6f;
+            for (var direction = 0; direction < 8; direction++)
+            {
+                var nx = x + DirectionX[direction];
+                var ny = y + DirectionY[direction];
+                if ((uint)nx >= (uint)size || (uint)ny >= (uint)size) continue;
+                var next = nx + ny * size;
+                if (filled[next] < lowest)
+                {
+                    lowest = filled[next];
+                    receiver = next;
+                }
+            }
+
+            if (receiver >= 0) discharge[receiver] += discharge[cell];
+            else if (parent[cell] >= 0) discharge[parent[cell]] += discharge[cell];
         }
 
-        for (var y = 0; y < size; y++)
-        for (var x = 0; x < size; x++)
+        // 4. 河网提取：等效产流单元数超过阈值即形成河道，按流量确定河宽与河深并刻蚀河谷。
+        var carve = new float[length];
+        var riverSurface = new float[length];
+        Array.Fill(riverSurface, float.NegativeInfinity);
+        for (var cell = 0; cell < length; cell++)
         {
+            if ((cell & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
+            if (IsStandingWater(elevation[cell], filled[cell], seaLevel, lakeThreshold)) continue;
+            var areaCells = discharge[cell] / cellArea;
+            if (areaCells < RiverAreaThreshold) continue;
+
+            var x = cell % size;
+            var y = cell / size;
+            var width = Math.Clamp(0.35f * MathF.Sqrt(areaCells / RiverWidthScale), 1f, 5f);
+            var depth = Math.Clamp(0.5f + 0.16f * MathF.Sqrt(areaCells / RiverWidthScale),
+                MinimumWaterVoxels, 3.5f) * vertical;
+            var radius = width * 0.5f;
+            var reach = (int)MathF.Ceiling(radius + 0.75f);
+            var surface = filled[cell];
+            for (var dy = -reach; dy <= reach; dy++)
+            for (var dx = -reach; dx <= reach; dx++)
+            {
+                var nx = x + dx;
+                var ny = y + dy;
+                if (!grid.IsCore(nx, ny)) continue;
+                var distance = MathF.Sqrt(dx * dx + dy * dy);
+                float weight;
+                if (distance <= radius + 0.01f) weight = 1f;
+                else if (distance <= radius + 0.75f) weight = 0.5f;
+                else continue;
+
+                var target = nx + ny * size;
+                var amount = depth * weight;
+                if (amount > carve[target]) carve[target] = amount;
+                if (surface > riverSurface[target]) riverSurface[target] = surface;
+            }
+        }
+
+        // 5. 写回核心区：湖泊/浅海保证至少一个体素的水深，河道形成有水面的下切河槽。
+        var halo = grid.HaloSize;
+        for (var y = halo; y < halo + grid.CoreSize; y++)
+        for (var x = halo; x < halo + grid.CoreSize; x++)
+        {
+            var index = grid.Index(x, y);
             var local = x + y * size;
-            var index = grid.CoreIndex(x, y);
-            grid.Flow[index] = flow[local];
-            grid.WaterSurface[index] = filled[local];
-            grid.WaterDepth[index] = Math.Max(0, filled[local] - grid.Elevation[index]);
+            var original = elevation[local];
+            var standing = IsStandingWater(original, filled[local], seaLevel, lakeThreshold);
+            var standingDepth = filled[local] - original;
+            var newElevation = original;
+            var surface = original;
+
+            if (standing)
+            {
+                surface = filled[local];
+                if (standingDepth < minimumWaterDepth) newElevation = surface - minimumWaterDepth;
+            }
+
+            if (carve[local] > 0)
+            {
+                var carved = newElevation - carve[local];
+                if (standing)
+                {
+                    // 湖/海中的河槽：水面不低于原湖面。
+                    newElevation = carved;
+                    surface = Math.Max(surface, riverSurface[local]);
+                }
+                else if (riverSurface[local] - carved >= riverWaterDepth)
+                {
+                    newElevation = carved;
+                    surface = riverSurface[local];
+                }
+                else
+                {
+                    // 河岸过渡带：仅下切形成干谷，不产生水面。
+                    newElevation = carved;
+                    surface = carved;
+                }
+            }
+
+            grid.Elevation[index] = newElevation;
+            grid.WaterSurface[index] = Math.Max(surface, newElevation);
+            grid.WaterDepth[index] = Math.Max(0, grid.WaterSurface[index] - newElevation);
+            grid.Flow[index] = discharge[local] / cellArea;
         }
     }
 
-    private static void AddIncoming(float[] flow, int size, BoundaryFlux flux, int edge)
+    private static bool IsStandingWater(float elevation, float filled, float seaLevel, float lakeThreshold) =>
+        elevation < seaLevel || filled - elevation > lakeThreshold;
+
+    private static void AddIncoming(float[] discharge, int size, BoundaryFlux flux, int edge)
     {
-        var incoming = Math.Max(0, -flux.WaterFlow) * 0.00001;
+        var incoming = Math.Max(0, -flux.WaterFlow);
         if (incoming <= 0) return;
         var addition = (float)(incoming / size);
         for (var i = 0; i < size; i++)
@@ -114,39 +232,7 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
                 2 => i,
                 _ => (size - 1) * size + i
             };
-            flow[index] += addition;
+            discharge[index] += addition;
         }
     }
-
-    private static void RouteCell(RegionGrid grid, float[] filled, float[] flow,
-        int size, int x, int y, double spacing)
-    {
-        var cell = x + y * size;
-        var gradientX = (Value(filled, size, x + 1, y) - Value(filled, size, x - 1, y)) / (2 * spacing);
-        var gradientY = (Value(filled, size, x, y + 1) - Value(filled, size, x, y - 1)) / (2 * spacing);
-        if (Math.Abs(gradientX) + Math.Abs(gradientY) < 1e-12) return;
-        var angle = Math.Atan2(-gradientY, -gradientX);
-        if (angle < 0) angle += Math.Tau;
-        var sector = angle / (Math.Tau / 8);
-        var first = (int)Math.Floor(sector) % 8;
-        var fraction = sector - Math.Floor(sector);
-        RouteDirection(grid, filled, flow, size, x, y, first, 1 - fraction);
-        RouteDirection(grid, filled, flow, size, x, y, (first + 1) % 8, fraction);
-    }
-
-    private static void RouteDirection(RegionGrid grid, float[] filled, float[] flow,
-        int size, int x, int y, int direction, double weight)
-    {
-        if (weight <= 0) return;
-        var nx = x + DirectionX[direction];
-        var ny = y + DirectionY[direction];
-        if (nx < 0 || ny < 0 || nx >= size || ny >= size) return;
-        var cell = x + y * size;
-        var next = nx + ny * size;
-        if (filled[next] >= filled[cell] - 1e-7) return;
-        flow[next] += (float)(flow[cell] * weight);
-    }
-
-    private static float Value(float[] values, int size, int x, int y) =>
-        values[Math.Clamp(x, 0, size - 1) + Math.Clamp(y, 0, size - 1) * size];
 }

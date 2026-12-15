@@ -7,3 +7,6 @@ obj/
 
 # Local test artifacts
 *.log
+
+# Local assistant workspace data
+.workbuddy-ai/
