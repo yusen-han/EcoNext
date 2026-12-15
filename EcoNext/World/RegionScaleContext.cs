@@ -25,6 +25,8 @@ public sealed class RegionGrid
         WaterDepth = new float[length];
         WaterSurface = new float[length];
         Flow = new float[length];
+        GlacierThickness = new float[length];
+        GlacierMelt = new float[length];
     }
 
     public RegionCoordinate Coordinate { get; }
@@ -46,6 +48,10 @@ public sealed class RegionGrid
     public float[] WaterDepth { get; }
     public float[] WaterSurface { get; }
     public float[] Flow { get; }
+    /// <summary>冰川冰厚度（米），0 表示无冰川。</summary>
+    public float[] GlacierThickness { get; }
+    /// <summary>冰川年融水量（m/yr 水当量），作为下游径流补给。</summary>
+    public float[] GlacierMelt { get; }
 
     public int Index(int x, int y)
     {

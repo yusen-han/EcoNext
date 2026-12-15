@@ -3,7 +3,7 @@ namespace EcoNext.Processes;
 public sealed class VoxelMaterialProcess : ISoilFormationProcess
 {
     public string Id => "terrain.voxel.material";
-    public int Version => 2;
+    public int Version => 3;
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.density"];
     public IReadOnlyList<string> ProvidedFields { get; } = ["voxel.material", "voxel.soil"];
 
@@ -47,8 +47,18 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess
                         new WorldPosition(worldX, worldY, worldZ), macro));
                     var depth = region.ElevationMeters - worldZ;
                     var material = geology.BedrockMaterialId;
-                    if (depth <= soilDepth)
+                    var iceTop = region.ElevationMeters + region.GlacierIceThicknessMeters;
+                    if (region.GlacierIceThicknessMeters > 0 && worldZ > region.ElevationMeters + 0.01)
+                    {
+                        // 冰川冰体：顶部一层为雪，其下为冰。
+                        material = worldZ > iceTop - settings.VerticalVoxelSizeMeters * 0.6
+                            ? VoxelMaterials.Snow
+                            : VoxelMaterials.Ice;
+                    }
+                    else if (depth <= soilDepth)
+                    {
                         material = SelectSurfaceMaterial(region, settings.SeaLevelMeters, moisture, deposition);
+                    }
                     if (!context.Palette.Contains(material)) throw new InvalidOperationException($"Material ID {material} is not in the configured palette.");
                     context.MaterialIds[index] = material;
                 }

@@ -13,7 +13,11 @@ public readonly record struct RegionSample(
     ushort BedrockMaterialId,
     double SedimentGrainSizeMeters,
     double PrecipitationMillimetersPerYear,
-    double TemperatureCelsius);
+    double TemperatureCelsius)
+{
+    /// <summary>冰川冰厚度（米），0 表示无冰川。</summary>
+    public double GlacierIceThicknessMeters { get; init; }
+}
 
 internal sealed class TerrainRegionData
 {
@@ -28,6 +32,7 @@ internal sealed class TerrainRegionData
         WaterSurface = Copy(context.Grid.WaterSurface, context.Grid);
         WaterDepth = Copy(context.Grid.WaterDepth, context.Grid);
         Flow = Copy(context.Grid.Flow, context.Grid);
+        GlacierThickness = Copy(context.Grid.GlacierThickness, context.Grid);
         Hardness = Copy(context.Grid.Hardness, context.Grid);
         Solubility = Copy(context.Grid.Solubility, context.Grid);
         TalusAngle = Copy(context.Grid.TalusAngleDegrees, context.Grid);
@@ -49,6 +54,7 @@ internal sealed class TerrainRegionData
     public float[] WaterSurface { get; }
     public float[] WaterDepth { get; }
     public float[] Flow { get; }
+    public float[] GlacierThickness { get; }
     public float[] Hardness { get; }
     public float[] Solubility { get; }
     public float[] TalusAngle { get; }
@@ -70,7 +76,10 @@ internal sealed class TerrainRegionData
         var slope = Math.Sqrt(Math.Pow(right - left, 2) + Math.Pow(up - down, 2)) * 0.5;
         return new RegionSample(Elevation[index], WaterSurface[index], WaterDepth[index], Flow[index], slope,
             Hardness[index], Solubility[index], TalusAngle[index], StratigraphicCoordinate[index],
-            BedrockMaterialId[index], GrainSize[index], Precipitation[index], Temperature[index]);
+            BedrockMaterialId[index], GrainSize[index], Precipitation[index], Temperature[index])
+        {
+            GlacierIceThicknessMeters = GlacierThickness[index]
+        };
     }
 
     private static float[] Copy(float[] source, RegionGrid grid)

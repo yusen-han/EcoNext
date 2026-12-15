@@ -111,6 +111,7 @@ public sealed class TerrainPipelineBuilder
         builder.AddRegionScaleProcess(new FluvialErosionProcess());
         builder.AddRegionScaleProcess(new MassWastingProcess());
         builder.AddRegionScaleProcess(new CoastalErosionProcess());
+        builder.AddRegionScaleProcess(new GlacialErosionProcess());
         builder.AddRegionScaleProcess(new SurfaceHydrologyProcess());
         builder.AddVoxelScaleProcess(new VoxelDensityProcess());
         builder.AddVoxelScaleProcess(new VoxelMaterialProcess());

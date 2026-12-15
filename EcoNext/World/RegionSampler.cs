@@ -40,7 +40,11 @@ public sealed class RegionSampler
             tx < 0.5 ? (ty < 0.5 ? a.BedrockMaterialId : c.BedrockMaterialId) : (ty < 0.5 ? b.BedrockMaterialId : d.BedrockMaterialId),
             Bilerp(a.SedimentGrainSizeMeters, b.SedimentGrainSizeMeters, c.SedimentGrainSizeMeters, d.SedimentGrainSizeMeters, tx, ty),
             Bilerp(a.PrecipitationMillimetersPerYear, b.PrecipitationMillimetersPerYear, c.PrecipitationMillimetersPerYear, d.PrecipitationMillimetersPerYear, tx, ty),
-            Bilerp(a.TemperatureCelsius, b.TemperatureCelsius, c.TemperatureCelsius, d.TemperatureCelsius, tx, ty));
+            Bilerp(a.TemperatureCelsius, b.TemperatureCelsius, c.TemperatureCelsius, d.TemperatureCelsius, tx, ty))
+        {
+            GlacierIceThicknessMeters = Bilerp(a.GlacierIceThicknessMeters, b.GlacierIceThicknessMeters,
+                c.GlacierIceThicknessMeters, d.GlacierIceThicknessMeters, tx, ty)
+        };
     }
 
     private static double Bilerp(double a, double b, double c, double d, double tx, double ty) =>

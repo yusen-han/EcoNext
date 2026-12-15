@@ -3,7 +3,7 @@ namespace EcoNext.Processes;
 public sealed class VoxelDensityProcess : IVoxelScaleProcess
 {
     public string Id => "terrain.voxel.density";
-    public int Version => 1;
+    public int Version => 2;
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.hydrology.surface"];
     public IReadOnlyList<string> ProvidedFields { get; } = ["voxel.density"];
 
@@ -25,10 +25,14 @@ public sealed class VoxelDensityProcess : IVoxelScaleProcess
                 var exposed = Noise.SmoothStep(talusSlope * 0.7, talusSlope * 1.8, region.Slope);
                 var amplitude = settings.HorizontalVoxelSizeMeters * 0.22 * settings.SurfaceDetailStrength *
                                 exposed * (0.5 + region.RockHardness * 0.5);
+                // 冰川冰覆盖处顶面取基岩高程 + 冰厚，冰面比岩面平滑。
+                var iceThickness = region.GlacierIceThicknessMeters;
+                if (iceThickness > 0) amplitude *= 0.3;
+                var surfaceElevation = region.ElevationMeters + iceThickness;
                 for (var z = 0; z < context.StorageSize; z++)
                 {
                     var worldZ = context.WorldZ(z);
-                    var baseDensity = region.ElevationMeters - worldZ;
+                    var baseDensity = surfaceElevation - worldZ;
                     var attenuation = Math.Exp(-Math.Abs(baseDensity) / (settings.VerticalVoxelSizeMeters * 1.5));
                     var detail = Noise.Fbm3(worldX / (settings.HorizontalVoxelSizeMeters * 2.7),
                         worldY / (settings.HorizontalVoxelSizeMeters * 2.7),

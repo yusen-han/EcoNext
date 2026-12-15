@@ -59,10 +59,11 @@ namespace EcoNext.Processes
             var upwindUplift = Math.Max(0, context.UpwindSlope);
             var rainShadow = Math.Max(0, -context.UpwindSlope);
             var moistureSupply = Noise.Clamp01(humidityBase + maritime * 0.12);
-            // 非线性水汽供给 + 强迎风抬升与雨影，使湿润山地与背风干旱区形成显著降水差异。
+            // 非线性水汽供给 + 迎风抬升与雨影，使湿润山地与背风干旱区形成显著降水差异（抬升与雨影强度设上限）。
             var precipitation = settings.BasePrecipitationMillimeters *
                                 (0.10 + 1.5 * Math.Pow(moistureSupply, 1.5)) *
-                                (1 + upwindUplift * 10.0) * Math.Exp(-rainShadow * 7.0);
+                                (1 + Math.Min(3.0, upwindUplift * 8.0)) *
+                                Math.Exp(-Math.Min(1.6, rainShadow * 4.0));
             precipitation *= 1 + 0.14 * Math.Clamp(seaSurfaceAnomaly / 4, -1, 1) * maritime;
             precipitation = Math.Clamp(precipitation, 0, 3000);
             var evaporation = Math.Clamp((temperature + 12) * 34 * (0.65 + maritime * 0.45), 0, 2800);

@@ -20,9 +20,9 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
     private const float RiverWaterVoxels = 1.15f;
 
     public string Id => "terrain.hydrology.surface";
-    public int Version => 3;
+    public int Version => 4;
     public IReadOnlyList<string> Dependencies { get; } =
-        ["terrain.erosion.mass_wasting", "terrain.coastal.marine"];
+        ["terrain.erosion.mass_wasting", "terrain.coastal.marine", "terrain.glacial.ice"];
     public IReadOnlyList<string> ProvidedFields { get; } =
         ["region.drainage", "region.surface_water", "region.river_network"];
     public TerrainProcessCapabilities Capabilities { get; } = new() { RequiresNonLocalDrainage = true };
@@ -81,13 +81,14 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
             }
         }
 
-        // 2. 初始流量：有效径流（降水扣除蒸发损失，m/yr）× 像元面积（m²），并叠加邻区边界入流。
+        // 2. 初始流量：有效径流（降水扣除蒸发损失，m/yr）+ 冰川融水 × 像元面积（m²），并叠加邻区边界入流。
         //    干旱区降水不足以抵消蒸发，径流为零，不产生常流河与湖泊。
         var runoff = new float[length];
         var discharge = new float[length];
         for (var i = 0; i < length; i++)
         {
-            var runoffMeters = Math.Max(0f, grid.Precipitation[i] - EvaporationLossFactor * grid.Evaporation[i]) * 0.001f;
+            var runoffMeters = Math.Max(0f, grid.Precipitation[i] - EvaporationLossFactor * grid.Evaporation[i]) * 0.001f +
+                               Math.Max(0f, grid.GlacierMelt[i]);
             runoff[i] = runoffMeters;
             discharge[i] = runoffMeters * cellArea;
         }
