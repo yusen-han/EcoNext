@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="EcoNext/EcoNext.csproj" />
+  <Project Path="EcoNext.Viewer/EcoNext.Viewer.csproj" />
 </Solution>

@@ -1,0 +1,225 @@
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+namespace EcoNext.Viewer;
+
+/// <summary>俯视正交投影下的一块地形瓦片，对应一个区块列（同一 X/Y 的全部 Z 区块）。</summary>
+public sealed class TerrainTile : IDisposable
+{
+    public TerrainTile(int chunkX, int chunkY, int size, Bitmap bitmap,
+        float[] groundElevationMeters, float[] waterDepthMeters, ushort[] topMaterialIds)
+    {
+        ChunkX = chunkX;
+        ChunkY = chunkY;
+        Size = size;
+        Bitmap = bitmap;
+        GroundElevationMeters = groundElevationMeters;
+        WaterDepthMeters = waterDepthMeters;
+        TopMaterialIds = topMaterialIds;
+    }
+
+    public int ChunkX { get; }
+    public int ChunkY { get; }
+    public int Size { get; }
+    public Bitmap Bitmap { get; }
+    /// <summary>每个采样列最高实体体素的顶面高程（米）；无实体时为 NaN。</summary>
+    public float[] GroundElevationMeters { get; }
+    /// <summary>每个采样列地表水深度（米），0 表示无地表水。</summary>
+    public float[] WaterDepthMeters { get; }
+    /// <summary>每个采样列最上方非空气体素的材料 ID，0 表示整列为空气。</summary>
+    public ushort[] TopMaterialIds { get; }
+
+    public void Dispose() => Bitmap.Dispose();
+}
+
+public static class TerrainTileBuilder
+{
+    // 指向光源（西北上方）的单位向量。
+    private const float LightX = -0.519f;
+    private const float LightY = -0.519f;
+    private const float LightZ = 0.679f;
+
+    public static async Task<TerrainTile> BuildAsync(TerrainWorld world, int chunkX, int chunkY,
+        CancellationToken cancellationToken)
+    {
+        var definition = world.Definition;
+        var settings = definition.Settings;
+        var size = settings.ChunkSize;
+        var zCount = definition.VerticalChunkCount;
+
+        var chunks = new VoxelChunk[zCount];
+        for (var z = 0; z < zCount; z++)
+            chunks[z] = await world.GenerateChunkAsync(new ChunkCoordinate(chunkX, chunkY, z), cancellationToken)
+                .ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var palette = chunks[0].Palette;
+        var fluid = BuildFlags(palette, material => material.IsFluid);
+
+        var length = size * size;
+        var groundZ = new float[length];
+        Array.Fill(groundZ, float.NaN);
+        var waterVoxels = new float[length];
+        var topIds = new ushort[length];
+
+        // 自顶向下扫描每个采样列：最上方非空气体素决定外观，其下连续流体体素决定水深。
+        for (var y = 0; y < size; y++)
+        for (var x = 0; x < size; x++)
+        {
+            var topFound = false;
+            var groundFound = false;
+            ushort topId = 0;
+            var fluidCount = 0;
+            var groundIndex = 0;
+
+            for (var zc = zCount - 1; zc >= 0 && !groundFound; zc--)
+            {
+                var chunk = chunks[zc];
+                var materials = chunk.StorageMaterialIds.Span;
+                var storageSize = chunk.StorageSize;
+                var halo = chunk.HaloSize;
+                for (var z = size - 1; z >= 0; z--)
+                {
+                    var index = x + halo + storageSize * (y + halo + storageSize * (z + halo));
+                    var id = materials[index];
+                    if (id == VoxelMaterials.Air) continue;
+                    if (!topFound)
+                    {
+                        topFound = true;
+                        topId = id;
+                    }
+
+                    if (id < fluid.Length && fluid[id])
+                    {
+                        fluidCount++;
+                        continue;
+                    }
+
+                    groundFound = true;
+                    groundIndex = zc * size + z;
+                    break;
+                }
+            }
+
+            var column = x + y * size;
+            if (!topFound) continue;
+            topIds[column] = topId;
+            if (groundFound)
+            {
+                groundZ[column] = groundIndex;
+                waterVoxels[column] = fluidCount;
+            }
+        }
+
+        var pixels = new int[length];
+        var groundElevation = new float[length];
+        var waterDepth = new float[length];
+        for (var y = 0; y < size; y++)
+        for (var x = 0; x < size; x++)
+        {
+            var column = x + y * size;
+            var topId = topIds[column];
+            var hasGround = !float.IsNaN(groundZ[column]);
+            groundElevation[column] = hasGround
+                ? (float)(settings.MinimumElevationMeters + groundZ[column] * settings.VerticalVoxelSizeMeters)
+                : float.NaN;
+            waterDepth[column] = waterVoxels[column] * (float)settings.VerticalVoxelSizeMeters;
+
+            if (topId == VoxelMaterials.Air)
+            {
+                pixels[column] = 0;
+                continue;
+            }
+
+            if (fluid[topId])
+            {
+                pixels[column] = ShadeWater(topId, waterVoxels[column]);
+                continue;
+            }
+
+            var left = HeightAt(groundZ, x - 1, y, size, groundZ[column]);
+            var right = HeightAt(groundZ, x + 1, y, size, groundZ[column]);
+            var down = HeightAt(groundZ, x, y - 1, size, groundZ[column]);
+            var up = HeightAt(groundZ, x, y + 1, size, groundZ[column]);
+            var nx = -(right - left) * 0.5f;
+            var ny = -(up - down) * 0.5f;
+            var inverseLength = 1f / MathF.Sqrt(nx * nx + ny * ny + 1f);
+            var lambert = (nx * LightX + ny * LightY + LightZ) * inverseLength;
+            var brightness = Math.Clamp(0.30f + lambert * 0.95f, 0.30f, 1.35f);
+
+            var color = MaterialColor(topId);
+            pixels[column] = Pack(color.R, color.G, color.B, brightness);
+        }
+
+        var bitmap = new Bitmap(size, size, PixelFormat.Format32bppRgb);
+        var data = bitmap.LockBits(new Rectangle(0, 0, size, size), ImageLockMode.WriteOnly,
+            PixelFormat.Format32bppRgb);
+        try
+        {
+            Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+        }
+        finally
+        {
+            bitmap.UnlockBits(data);
+        }
+
+        return new TerrainTile(chunkX, chunkY, size, bitmap, groundElevation, waterDepth, topIds);
+    }
+
+    private static bool[] BuildFlags(MaterialPalette palette, Func<VoxelMaterialDefinition, bool> predicate)
+    {
+        var maxId = 0;
+        foreach (var material in palette.Materials) maxId = Math.Max(maxId, material.Id);
+        var flags = new bool[maxId + 1];
+        foreach (var material in palette.Materials) flags[material.Id] = predicate(material);
+        return flags;
+    }
+
+    private static float HeightAt(float[] heights, int x, int y, int size, float fallback)
+    {
+        if ((uint)x >= (uint)size || (uint)y >= (uint)size) return fallback;
+        var value = heights[x + y * size];
+        return float.IsNaN(value) ? fallback : value;
+    }
+
+    private static int ShadeWater(ushort materialId, float depthVoxels)
+    {
+        var fresh = materialId == VoxelMaterials.FreshWater;
+        var shallow = fresh ? (r: 104, g: 160, b: 198) : (r: 78, g: 130, b: 174);
+        var deep = fresh ? (r: 28, g: 76, b: 136) : (r: 16, g: 48, b: 100);
+        var t = Math.Clamp(depthVoxels / 10f, 0f, 1f);
+        return Pack(
+            (byte)(shallow.r + (deep.r - shallow.r) * t),
+            (byte)(shallow.g + (deep.g - shallow.g) * t),
+            (byte)(shallow.b + (deep.b - shallow.b) * t),
+            1f);
+    }
+
+    private static int Pack(byte r, byte g, byte b, float brightness)
+    {
+        var rr = (int)Math.Clamp(r * brightness, 0f, 255f);
+        var gg = (int)Math.Clamp(g * brightness, 0f, 255f);
+        var bb = (int)Math.Clamp(b * brightness, 0f, 255f);
+        return rr << 16 | gg << 8 | bb;
+    }
+
+    private static Color MaterialColor(ushort materialId) => materialId switch
+    {
+        VoxelMaterials.Granite => Color.FromArgb(152, 143, 136),
+        VoxelMaterials.Basalt => Color.FromArgb(84, 84, 94),
+        VoxelMaterials.Sandstone => Color.FromArgb(203, 172, 118),
+        VoxelMaterials.Limestone => Color.FromArgb(196, 190, 170),
+        VoxelMaterials.Shale => Color.FromArgb(112, 116, 122),
+        VoxelMaterials.Soil => Color.FromArgb(116, 84, 58),
+        VoxelMaterials.Sand => Color.FromArgb(224, 205, 152),
+        VoxelMaterials.Gravel => Color.FromArgb(156, 146, 132),
+        VoxelMaterials.Snow => Color.FromArgb(244, 248, 255),
+        VoxelMaterials.Ice => Color.FromArgb(198, 228, 244),
+        VoxelMaterials.FreshWater => Color.FromArgb(58, 110, 168),
+        VoxelMaterials.SaltWater => Color.FromArgb(32, 74, 132),
+        VoxelMaterials.Clay => Color.FromArgb(172, 116, 96),
+        VoxelMaterials.GrassSod => Color.FromArgb(98, 142, 74),
+        _ => Color.FromArgb(255, 0, 255)
+    };
+}
