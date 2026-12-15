@@ -21,6 +21,7 @@ public sealed class RegionGrid
         SedimentGrainSize = new float[length];
         Precipitation = new float[length];
         Temperature = new float[length];
+        Evaporation = new float[length];
         WaterDepth = new float[length];
         WaterSurface = new float[length];
         Flow = new float[length];
@@ -40,6 +41,8 @@ public sealed class RegionGrid
     public float[] SedimentGrainSize { get; }
     public float[] Precipitation { get; }
     public float[] Temperature { get; }
+    /// <summary>年潜在蒸发量（mm/yr）。</summary>
+    public float[] Evaporation { get; }
     public float[] WaterDepth { get; }
     public float[] WaterSurface { get; }
     public float[] Flow { get; }

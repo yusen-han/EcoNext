@@ -10,7 +10,7 @@ public sealed class CoastalErosionProcess : ICoastalProcess
     private const float OpennessThreshold = 0.08f;
 
     public string Id => "terrain.coastal.marine";
-    public int Version => 1;
+    public int Version => 2;
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.erosion.mass_wasting"];
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.coastal"];
     public TerrainProcessCapabilities Capabilities { get; } = new() { SupportsOceanCoupling = true };
@@ -67,9 +67,18 @@ public sealed class CoastalErosionProcess : ICoastalProcess
                     currentSpeed = current.CurrentMetersPerSecond.Length();
                 }
 
+                var windFactor = 1f;
+                if (world.Atmosphere is not null)
+                {
+                    var air = world.SampleAtmosphere(worldX, worldY, seaLevel);
+                    if (air is { } atmosphere)
+                        windFactor = 0.55f + 0.05f * Math.Min(14f, atmosphere.WindMetersPerSecond.Length());
+                }
+
                 var waveEnergy = (0.35f + Math.Min(1.5f, currentSpeed) * 0.9f) *
                                  (0.35f + openness) *
-                                 (0.6f + 0.6f * (float)macro.OceanicCrustFraction);
+                                 (0.6f + 0.6f * (float)macro.OceanicCrustFraction) *
+                                 windFactor;
                 var hardness = grid.Hardness[index];
                 var erodibility = 1f - 0.55f * hardness;
 

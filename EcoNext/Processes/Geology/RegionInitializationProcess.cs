@@ -33,6 +33,7 @@ public sealed class RegionInitializationProcess : IRegionScaleProcess
                 grid.SedimentGrainSize[index] = (float)geology.SedimentGrainSizeMeters;
                 grid.Precipitation[index] = (float)climate.PrecipitationMillimetersPerYear;
                 grid.Temperature[index] = (float)climate.TemperatureCelsius;
+                grid.Evaporation[index] = (float)climate.EvaporationMillimetersPerYear;
                 grid.WaterSurface[index] = (float)macro.InitialElevationMeters;
             }
         }

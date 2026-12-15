@@ -35,6 +35,9 @@ public readonly record struct ClimateSampleContext(
 {
     /// <summary>同一位置的大洋环流采样（海表温度、盐度、流速）；未配置洋流模型时为 null。</summary>
     public OceanCurrentSample? Ocean { get; init; }
+
+    /// <summary>同一位置的大气环流采样（气温、气压、湿度、近地面风）；未配置大气模型时为 null。</summary>
+    public AtmosphereSample? Atmosphere { get; init; }
 }
 
 public readonly record struct ClimateSample(

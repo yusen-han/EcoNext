@@ -36,6 +36,10 @@ public sealed class TerrainWorld : IDisposable
     /// <summary>采样指定世界坐标处的大洋环流（海流、海表温度、盐度）；未配置洋流模型时返回 null。</summary>
     public OceanCurrentSample? SampleOceanCurrent(double worldX, double worldY, double time = 0) =>
         WorldContext.SampleOceanCurrent(worldX, worldY, time);
+
+    /// <summary>采样指定世界坐标处的大气环流（气温、气压、湿度、近地面风）；未配置大气模型时返回 null。</summary>
+    public AtmosphereSample? SampleAtmosphere(double worldX, double worldY, double elevation = 0) =>
+        WorldContext.SampleAtmosphere(worldX, worldY, elevation);
     internal TerrainPipeline Pipeline { get; }
     internal WorldScaleContext WorldContext { get; }
 

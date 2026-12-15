@@ -105,6 +105,7 @@ public sealed class TerrainPipelineBuilder
     public static TerrainPipelineBuilder CreateDefault()
     {
         var builder = new TerrainPipelineBuilder();
+        builder.UseAtmosphereModel(new AnalyticAtmosphereModel());
         builder.UseOceanCirculationModel(new AnalyticOceanCirculationModel());
         builder.AddRegionScaleProcess(new RegionInitializationProcess());
         builder.AddRegionScaleProcess(new FluvialErosionProcess());

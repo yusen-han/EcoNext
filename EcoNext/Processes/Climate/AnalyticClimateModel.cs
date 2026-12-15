@@ -5,7 +5,7 @@ namespace EcoNext.Processes
     public sealed class AnalyticClimateModel : IClimateModel
     {
         public string Id => "terrain.climate.analytic";
-        public int Version => 2;
+        public int Version => 3;
         public IReadOnlyList<string> ProvidedFields { get; } = ["field.climate"];
         public TerrainProcessCapabilities Capabilities { get; } = new()
         {
@@ -34,25 +34,43 @@ namespace EcoNext.Processes
                 seaSurfaceAnomaly = Math.Clamp(ocean.TemperatureCelsius - zonalMean, -8, 8);
             }
 
-            var temperature = continentalTemperature * (1 - maritime * 0.22) +
-                              (4 + seaSurfaceAnomaly * 0.75) * maritime * 0.22;
-            var pressure = 101325 * Math.Exp(-Math.Max(-1000, p.Z - settings.SeaLevelMeters) / 8400);
+            double temperature;
+            double pressure;
+            double humidityBase;
+            double windSpeed;
+            if (context.Atmosphere is { } air)
+            {
+                // 大气环流模型提供气温、气压、湿度与近地面风；洋流距平叠加在海洋性气候上。
+                temperature = air.TemperatureCelsius + seaSurfaceAnomaly * 0.75 * maritime * 0.22;
+                pressure = air.PressurePascals;
+                humidityBase = air.RelativeHumidity;
+                windSpeed = air.WindMetersPerSecond.Length();
+            }
+            else
+            {
+                temperature = continentalTemperature * (1 - maritime * 0.22) + 4 * maritime * 0.22;
+                pressure = 101325 * Math.Exp(-Math.Max(-1000, p.Z - settings.SeaLevelMeters) / 8400);
+                var latitudeMoisture = Math.Clamp(0.55 + 0.45 * Math.Cos(latitude * Math.PI / 32), 0.15, 1.2);
+                humidityBase = Noise.Clamp01(0.2 + maritime * 0.45 + 0.35 * (latitudeMoisture - 0.55));
+                windSpeed = 5.5 + 2.5 * maritime + Noise.Fbm2(p.X / 45000, p.Y / 45000, settings.Seed + 97, 3) * 1.8;
+            }
+
             var wind = Vector2.Normalize(settings.PrevailingWind);
-            var windVariation = Noise.Fbm2(p.X / 45000, p.Y / 45000, settings.Seed + 97, 3);
-            var windSpeed = (float)(5.5 + 2.5 * maritime + windVariation * 1.8);
             var upwindUplift = Math.Max(0, context.UpwindSlope);
             var rainShadow = Math.Max(0, -context.UpwindSlope);
-            var latitudeMoisture = Math.Clamp(0.55 + 0.45 * Math.Cos(latitude * Math.PI / 32), 0.15, 1.2);
-            var precipitation = settings.BasePrecipitationMillimeters * latitudeMoisture *
-                                (0.42 + maritime * 0.7 + upwindUplift * 5.5) * Math.Exp(-rainShadow * 3.2);
+            var moistureSupply = Noise.Clamp01(humidityBase + maritime * 0.12);
+            // 非线性水汽供给 + 强迎风抬升与雨影，使湿润山地与背风干旱区形成显著降水差异。
+            var precipitation = settings.BasePrecipitationMillimeters *
+                                (0.10 + 1.5 * Math.Pow(moistureSupply, 1.5)) *
+                                (1 + upwindUplift * 10.0) * Math.Exp(-rainShadow * 7.0);
             precipitation *= 1 + 0.14 * Math.Clamp(seaSurfaceAnomaly / 4, -1, 1) * maritime;
-            precipitation = Math.Clamp(precipitation, 0, 4500);
+            precipitation = Math.Clamp(precipitation, 0, 3000);
             var evaporation = Math.Clamp((temperature + 12) * 34 * (0.65 + maritime * 0.45), 0, 2800);
-            var humidity = Noise.Clamp01(0.18 + maritime * 0.48 + (precipitation - evaporation) / 3500);
+            var humidity = Noise.Clamp01(humidityBase + (precipitation - evaporation) / 3500);
             var snowFraction = Noise.SmoothStep(3, -5, temperature);
             var snow = precipitation * snowFraction;
             var melt = Math.Max(0, temperature) * 38 * (1 - maritime * 0.15);
-            return new ClimateSample(temperature, pressure, humidity, wind * windSpeed,
+            return new ClimateSample(temperature, pressure, humidity, wind * (float)windSpeed,
                 precipitation, evaporation, snow, melt);
         }
     }

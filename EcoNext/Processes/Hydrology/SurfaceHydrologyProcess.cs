@@ -12,14 +12,15 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
     private static readonly int[] NeighborY = [0, 1, 0, -1];
 
     private const float FillEpsilon = 0.0005f;
-    private const float RiverAreaThreshold = 160f;
-    private const float RiverWidthScale = 40f;
+    private const float EvaporationLossFactor = 0.55f;
+    private const float MinimumRunoffMeters = 0.05f;
+    private const float RiverDischargeThreshold = 700000f;
     private const float LakeVoxels = 1.5f;
     private const float MinimumWaterVoxels = 1.4f;
     private const float RiverWaterVoxels = 1.15f;
 
     public string Id => "terrain.hydrology.surface";
-    public int Version => 2;
+    public int Version => 3;
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine"];
     public IReadOnlyList<string> ProvidedFields { get; } =
@@ -80,10 +81,16 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
             }
         }
 
-        // 2. 初始流量：降水产流（m³/yr）+ 邻区边界入流。
+        // 2. 初始流量：有效径流（降水扣除蒸发损失，m/yr）× 像元面积（m²），并叠加邻区边界入流。
+        //    干旱区降水不足以抵消蒸发，径流为零，不产生常流河与湖泊。
+        var runoff = new float[length];
         var discharge = new float[length];
         for (var i = 0; i < length; i++)
-            discharge[i] = Math.Max(0.0001f, grid.Precipitation[i] * 0.001f) * cellArea;
+        {
+            var runoffMeters = Math.Max(0f, grid.Precipitation[i] - EvaporationLossFactor * grid.Evaporation[i]) * 0.001f;
+            runoff[i] = runoffMeters;
+            discharge[i] = runoffMeters * cellArea;
+        }
         AddIncoming(discharge, size, context.Boundaries.West, 0);
         AddIncoming(discharge, size, context.Boundaries.East, 1);
         AddIncoming(discharge, size, context.Boundaries.South, 2);
@@ -104,7 +111,7 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
             var cell = order[i];
             var x = cell % size;
             var y = cell / size;
-            if (IsStandingWater(elevation[cell], filled[cell], seaLevel, lakeThreshold) && parent[cell] >= 0)
+            if (IsStandingWater(elevation[cell], filled[cell], seaLevel, lakeThreshold, runoff[cell]) && parent[cell] >= 0)
             {
                 discharge[parent[cell]] += discharge[cell];
                 continue;
@@ -136,14 +143,14 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
         for (var cell = 0; cell < length; cell++)
         {
             if ((cell & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
-            if (IsStandingWater(elevation[cell], filled[cell], seaLevel, lakeThreshold)) continue;
-            var areaCells = discharge[cell] / cellArea;
-            if (areaCells < RiverAreaThreshold) continue;
+            if (IsStandingWater(elevation[cell], filled[cell], seaLevel, lakeThreshold, runoff[cell])) continue;
+            var flowDischarge = discharge[cell];
+            if (flowDischarge < RiverDischargeThreshold) continue;
 
             var x = cell % size;
             var y = cell / size;
-            var width = Math.Clamp(0.35f * MathF.Sqrt(areaCells / RiverWidthScale), 1f, 5f);
-            var depth = Math.Clamp(0.5f + 0.16f * MathF.Sqrt(areaCells / RiverWidthScale),
+            var width = Math.Clamp(0.45f * MathF.Pow(flowDischarge / 100000f, 0.42f), 1f, 4.5f);
+            var depth = Math.Clamp(0.5f + 0.18f * MathF.Sqrt(flowDischarge / 300000f),
                 MinimumWaterVoxels, 3.5f) * vertical;
             var radius = width * 0.5f;
             var reach = (int)MathF.Ceiling(radius + 0.75f);
@@ -175,7 +182,7 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
             var index = grid.Index(x, y);
             var local = x + y * size;
             var original = elevation[local];
-            var standing = IsStandingWater(original, filled[local], seaLevel, lakeThreshold);
+            var standing = IsStandingWater(original, filled[local], seaLevel, lakeThreshold, runoff[local]);
             var standingDepth = filled[local] - original;
             var newElevation = original;
             var surface = original;
@@ -215,8 +222,10 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
         }
     }
 
-    private static bool IsStandingWater(float elevation, float filled, float seaLevel, float lakeThreshold) =>
-        elevation < seaLevel || filled - elevation > lakeThreshold;
+    private static bool IsStandingWater(float elevation, float filled, float seaLevel, float lakeThreshold,
+        float runoffMeters) =>
+        elevation < seaLevel ||
+        (filled - elevation > lakeThreshold && runoffMeters > MinimumRunoffMeters);
 
     private static void AddIncoming(float[] discharge, int size, BoundaryFlux flux, int edge)
     {

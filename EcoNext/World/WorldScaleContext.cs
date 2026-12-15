@@ -36,22 +36,39 @@ public sealed class WorldScaleContext
     public ClimateSample SampleClimate(double worldX, double worldY, double elevation, MacroTerrainSample macro)
     {
         var wind = Definition.Settings.PrevailingWind;
-        var upwindDistance = Math.Max(1000, Definition.Settings.HorizontalVoxelSizeMeters * 16);
+        // 迎风坡抬升降水与雨影取约 3 km 的上风距离，形成大陆尺度的干湿分异而非逐像元噪声。
+        var upwindDistance = Math.Max(2000, Definition.Settings.HorizontalVoxelSizeMeters * 96);
         var upwindX = worldX - wind.X * upwindDistance;
         var upwindY = worldY - wind.Y * upwindDistance;
         var upwind = SampleMacro(upwindX, upwindY);
         var slope = (elevation - upwind.InitialElevationMeters) / upwindDistance;
+        var position = new WorldPosition(worldX, worldY, elevation);
         var ocean = OceanCirculation?.Sample(new WorldPosition(worldX, worldY, Definition.Settings.SeaLevelMeters), 0, Definition);
-        return Climate.Sample(new ClimateSampleContext(
+        var context = new ClimateSampleContext(
             Definition,
-            new WorldPosition(worldX, worldY, elevation),
+            position,
             0,
             macro.OceanicCrustFraction,
             slope,
             upwind.OceanicCrustFraction)
         {
             Ocean = ocean
-        });
+        };
+        if (Atmosphere is not null) context = context with { Atmosphere = Atmosphere.Sample(context) };
+        return Climate.Sample(context);
+    }
+
+    public AtmosphereSample? SampleAtmosphere(double worldX, double worldY, double elevation = 0)
+    {
+        if (Atmosphere is null) return null;
+        var macro = SampleMacro(worldX, worldY);
+        var position = new WorldPosition(worldX, worldY, elevation);
+        var context = new ClimateSampleContext(Definition, position, 0, macro.OceanicCrustFraction, 0,
+            macro.OceanicCrustFraction)
+        {
+            Ocean = OceanCirculation?.Sample(new WorldPosition(worldX, worldY, Definition.Settings.SeaLevelMeters), 0, Definition)
+        };
+        return Atmosphere.Sample(context);
     }
 
     public OceanCurrentSample? SampleOceanCurrent(double worldX, double worldY, double time = 0) =>
