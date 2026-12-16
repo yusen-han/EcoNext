@@ -1,53 +1,111 @@
 namespace EcoNext;
 
+/// <summary>噪声工具：梯度噪声采用 Simplex 噪声（2D/3D），另含 Fbm、Ridged、Worley 与确定性哈希。</summary>
 internal static class Noise
 {
-    public static double Perlin2(double x, double y, int seed)
+    private const double F2 = 0.3660254037844386;      // (√3 − 1) / 2
+    private const double G2 = 0.21132486540518713;     // (3 − √3) / 6
+    private const double F3 = 0.3333333333333333;
+    private const double G3 = 0.16666666666666666;
+
+    private static readonly double[] Grad2X = [1, -1, 0, 0, 0.70710678, -0.70710678, 0.70710678, -0.70710678];
+    private static readonly double[] Grad2Y = [0, 0, 1, -1, 0.70710678, 0.70710678, -0.70710678, -0.70710678];
+    private static readonly double[] Grad3X = [1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0];
+    private static readonly double[] Grad3Y = [1, 1, -1, -1, 0, 0, 0, 0, 1, -1, 1, -1];
+    private static readonly double[] Grad3Z = [0, 0, 0, 0, 1, 1, -1, -1, 1, 1, -1, -1];
+
+    /// <summary>二维 Simplex 噪声，输出约 [-1, 1]。</summary>
+    public static double Simplex2(double x, double y, int seed)
     {
         var seedOffset = Mix((ulong)(uint)seed);
         x += (seedOffset & 0xffff) / 65536.0 * 512;
         y += ((seedOffset >> 16) & 0xffff) / 65536.0 * 512;
-        var x0 = (int)Math.Floor(x);
-        var y0 = (int)Math.Floor(y);
-        var tx = x - x0;
-        var ty = y - y0;
-        var u = Fade(tx);
-        var v = Fade(ty);
-        var n00 = Gradient2(Hash(x0, y0, seed), tx, ty);
-        var n10 = Gradient2(Hash(x0 + 1, y0, seed), tx - 1, ty);
-        var n01 = Gradient2(Hash(x0, y0 + 1, seed), tx, ty - 1);
-        var n11 = Gradient2(Hash(x0 + 1, y0 + 1, seed), tx - 1, ty - 1);
-        return Lerp(Lerp(n00, n10, u), Lerp(n01, n11, u), v) * 1.4142135623730951;
+
+        var s = (x + y) * F2;
+        var i = (long)Math.Floor(x + s);
+        var j = (long)Math.Floor(y + s);
+        var t = (i + j) * G2;
+        var x0 = x - (i - t);
+        var y0 = y - (j - t);
+        long i1, j1;
+        if (x0 > y0) { i1 = 1; j1 = 0; }
+        else { i1 = 0; j1 = 1; }
+
+        var x1 = x0 - i1 + G2;
+        var y1 = y0 - j1 + G2;
+        var x2 = x0 - 1 + 2 * G2;
+        var y2 = y0 - 1 + 2 * G2;
+
+        var n0 = Corner2(x0, y0, Hash(i, j, seed));
+        var n1 = Corner2(x1, y1, Hash(i + i1, j + j1, seed));
+        var n2 = Corner2(x2, y2, Hash(i + 1, j + 1, seed));
+        return 70.0 * (n0 + n1 + n2);
     }
 
-    public static double Perlin3(double x, double y, double z, int seed)
+    /// <summary>三维 Simplex 噪声，输出约 [-1, 1]。</summary>
+    public static double Simplex3(double x, double y, double z, int seed)
     {
         var seedOffset = Mix((ulong)(uint)seed);
         x += (seedOffset & 0x3ff) / 1024.0 * 256;
         y += ((seedOffset >> 10) & 0x3ff) / 1024.0 * 256;
         z += ((seedOffset >> 20) & 0x3ff) / 1024.0 * 256;
-        var x0 = (int)Math.Floor(x);
-        var y0 = (int)Math.Floor(y);
-        var z0 = (int)Math.Floor(z);
-        var tx = x - x0;
-        var ty = y - y0;
-        var tz = z - z0;
-        var u = Fade(tx);
-        var v = Fade(ty);
-        var w = Fade(tz);
-        var n000 = Gradient3(Hash(x0, y0, z0, seed), tx, ty, tz);
-        var n100 = Gradient3(Hash(x0 + 1, y0, z0, seed), tx - 1, ty, tz);
-        var n010 = Gradient3(Hash(x0, y0 + 1, z0, seed), tx, ty - 1, tz);
-        var n110 = Gradient3(Hash(x0 + 1, y0 + 1, z0, seed), tx - 1, ty - 1, tz);
-        var n001 = Gradient3(Hash(x0, y0, z0 + 1, seed), tx, ty, tz - 1);
-        var n101 = Gradient3(Hash(x0 + 1, y0, z0 + 1, seed), tx - 1, ty, tz - 1);
-        var n011 = Gradient3(Hash(x0, y0 + 1, z0 + 1, seed), tx, ty - 1, tz - 1);
-        var n111 = Gradient3(Hash(x0 + 1, y0 + 1, z0 + 1, seed), tx - 1, ty - 1, tz - 1);
-        var x00 = Lerp(n000, n100, u);
-        var x10 = Lerp(n010, n110, u);
-        var x01 = Lerp(n001, n101, u);
-        var x11 = Lerp(n011, n111, u);
-        return Lerp(Lerp(x00, x10, v), Lerp(x01, x11, v), w) * 1.1547005383792515;
+
+        var s = (x + y + z) * F3;
+        var i = (long)Math.Floor(x + s);
+        var j = (long)Math.Floor(y + s);
+        var k = (long)Math.Floor(z + s);
+        var t = (i + j + k) * G3;
+        var x0 = x - (i - t);
+        var y0 = y - (j - t);
+        var z0 = z - (k - t);
+
+        long i1, j1, k1, i2, j2, k2;
+        if (x0 >= y0)
+        {
+            if (y0 >= z0) { i1 = 1; j1 = 0; k1 = 0; i2 = 1; j2 = 1; k2 = 0; }
+            else if (x0 >= z0) { i1 = 1; j1 = 0; k1 = 0; i2 = 1; j2 = 0; k2 = 1; }
+            else { i1 = 0; j1 = 0; k1 = 1; i2 = 1; j2 = 0; k2 = 1; }
+        }
+        else
+        {
+            if (y0 < z0) { i1 = 0; j1 = 0; k1 = 1; i2 = 0; j2 = 1; k2 = 1; }
+            else if (x0 < z0) { i1 = 0; j1 = 1; k1 = 0; i2 = 0; j2 = 1; k2 = 1; }
+            else { i1 = 0; j1 = 1; k1 = 0; i2 = 1; j2 = 1; k2 = 0; }
+        }
+
+        var x1 = x0 - i1 + G3;
+        var y1 = y0 - j1 + G3;
+        var z1 = z0 - k1 + G3;
+        var x2 = x0 - i2 + 2 * G3;
+        var y2 = y0 - j2 + 2 * G3;
+        var z2 = z0 - k2 + 2 * G3;
+        var x3 = x0 - 1 + 3 * G3;
+        var y3 = y0 - 1 + 3 * G3;
+        var z3 = z0 - 1 + 3 * G3;
+
+        var n0 = Corner3(x0, y0, z0, Hash(i, j, k, seed));
+        var n1 = Corner3(x1, y1, z1, Hash(i + i1, j + j1, k + k1, seed));
+        var n2 = Corner3(x2, y2, z2, Hash(i + i2, j + j2, k + k2, seed));
+        var n3 = Corner3(x3, y3, z3, Hash(i + 1, j + 1, k + 1, seed));
+        return 32.0 * (n0 + n1 + n2 + n3);
+    }
+
+    private static double Corner2(double x, double y, uint hash)
+    {
+        var t = 0.5 - x * x - y * y;
+        if (t <= 0) return 0;
+        var index = (int)(hash & 7u);
+        t *= t;
+        return t * t * (Grad2X[index] * x + Grad2Y[index] * y);
+    }
+
+    private static double Corner3(double x, double y, double z, uint hash)
+    {
+        var t = 0.6 - x * x - y * y - z * z;
+        if (t <= 0) return 0;
+        var index = (int)(hash % 12u);
+        t *= t;
+        return t * t * (Grad3X[index] * x + Grad3Y[index] * y + Grad3Z[index] * z);
     }
 
     public static double Fbm2(double x, double y, int seed, int octaves = 5, double lacunarity = 2, double gain = 0.5)
@@ -57,7 +115,7 @@ internal static class Noise
         var normalization = 0.0;
         for (var i = 0; i < octaves; i++)
         {
-            sum += Perlin2(x, y, seed + i * 1013) * amplitude;
+            sum += Simplex2(x, y, seed + i * 1013) * amplitude;
             normalization += amplitude;
             x *= lacunarity;
             y *= lacunarity;
@@ -73,7 +131,7 @@ internal static class Noise
         var normalization = 0.0;
         for (var i = 0; i < octaves; i++)
         {
-            sum += Perlin3(x, y, z, seed + i * 1597) * amplitude;
+            sum += Simplex3(x, y, z, seed + i * 1597) * amplitude;
             normalization += amplitude;
             x *= 2.03;
             y *= 2.03;
@@ -90,7 +148,7 @@ internal static class Noise
         var normalization = 0.0;
         for (var i = 0; i < octaves; i++)
         {
-            var ridge = 1 - Math.Abs(Perlin2(x, y, seed + i * 877));
+            var ridge = 1 - Math.Abs(Simplex2(x, y, seed + i * 877));
             sum += ridge * ridge * amplitude;
             normalization += amplitude;
             x *= 2.07;
@@ -192,21 +250,6 @@ internal static class Noise
         }
     }
 
-    private static double Gradient2(uint hash, double x, double y)
-    {
-        var angle = (hash & 0xffffu) * (Math.Tau / 65536.0);
-        return Math.Cos(angle) * x + Math.Sin(angle) * y;
-    }
-
-    private static double Gradient3(uint hash, double x, double y, double z)
-    {
-        var h = hash & 15;
-        var u = h < 8 ? x : y;
-        var v = h < 4 ? y : h is 12 or 14 ? x : z;
-        return ((h & 1) == 0 ? u : -u) + ((h & 2) == 0 ? v : -v);
-    }
-
-    private static double Fade(double t) => t * t * t * (t * (t * 6 - 15) + 10);
     public static double Lerp(double a, double b, double t) => a + (b - a) * t;
     public static double Clamp01(double value) => Math.Clamp(value, 0, 1);
     public static double SmoothStep(double min, double max, double value) =>

@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="EcoNext/EcoNext.csproj" />
   <Project Path="EcoNext.Viewer/EcoNext.Viewer.csproj" />
+  <Project Path="EcoNext.Headless/EcoNext.Headless.csproj" />
 </Solution>

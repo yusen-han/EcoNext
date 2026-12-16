@@ -21,7 +21,7 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
     private static readonly int[] NeighborY = [0, 1, 0, -1];
 
     public string Id => "terrain.erosion.fluvial";
-    public int Version => 2;
+    public int Version => 4;
     public IReadOnlyList<string> Dependencies { get; } = [InitializationId];
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.fluvial_erosion", "region.sediment_transport"];
     public TerrainProcessCapabilities Capabilities { get; } = new() { RequiresNonLocalDrainage = true };
@@ -33,6 +33,7 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
         var size = grid.Size;
         var length = checked(size * size);
         var spacing = (float)settings.HorizontalVoxelSizeMeters;
+        var seaLevel = (float)settings.SeaLevelMeters;
         var cellArea = spacing * spacing;
         var iterations = GeologicalTime.Iterations(settings, 40, 160);
         var stepYears = (float)GeologicalTime.StepYears(settings, iterations);
@@ -66,15 +67,17 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
                                        Math.Pow(accumulation[cell], ExponentM);
                 var drop = target >= 0 ? filled[cell] - filled[target] : 0;
                 var slope = target >= 0 ? Math.Max(0, drop) / spacing : 0;
-                if (target >= 0 && slope > 1e-5f)
+                var actualDrop = target >= 0 ? elevation[cell] - elevation[target] : 0;
+                // 河流侵蚀与淤积只发生在陆地表面，水下地形由海岸/海洋过程控制。
+                if (target >= 0 && slope > 1e-5f && elevation[cell] > seaLevel)
                 {
                     var capacity = sedimentCapacity * Math.Pow(slope, ExponentN);
                     var incoming = flux[cell];
                     if (incoming > capacity)
                     {
-                        // 来沙超过输沙能力：淤积（Exner），受地形高差限制避免倒坡。
+                        // 来沙超过输沙能力：淤积（Exner），受实际地形高差限制避免倒坡。
                         var excess = incoming - capacity;
-                        var deposit = Math.Min(excess * stepYears / cellArea, Math.Max(0, drop) * 0.5);
+                        var deposit = Math.Min(excess * stepYears / cellArea, Math.Max(0, actualDrop) * 0.5);
                         if (deposit > 0)
                         {
                             elevation[cell] += (float)deposit;
@@ -82,11 +85,11 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
                             flux[cell] -= deposit * cellArea / Math.Max(1e-6, stepYears);
                         }
                     }
-                    else
+                    else if (actualDrop > 0.01f)
                     {
-                        // 水流功率侵蚀：E = K·A^m·S^n，单步受 Courant 限制。
+                        // 水流功率侵蚀：E = K·A^m·S^n，单步受实际下切高差的 Courant 限制，避免切穿接收点形成深坑。
                         var power = erodibility * Math.Pow(accumulation[cell], ExponentM) * Math.Pow(slope, ExponentN);
-                        var depth = Math.Min(power * stepYears, CourantLimit * Math.Max(0, drop));
+                        var depth = Math.Min(power * stepYears, CourantLimit * actualDrop);
                         var deficit = (capacity - incoming) * stepYears / cellArea;
                         depth = Math.Min(depth, Math.Max(0, deficit));
                         if (depth > 0)

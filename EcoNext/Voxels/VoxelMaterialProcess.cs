@@ -128,7 +128,7 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess
         {
             var material = candidates[i];
             // 连续三维噪声（横向 160 m、垂向约 110 m）使不同岩性形成连续穿插的岩相。
-            var n = Noise.Perlin2(worldX / 160.0 + material * 19.7,
+            var n = Noise.Simplex2(worldX / 160.0 + material * 19.7,
                 (worldY + worldZ * 0.7) / 160.0 - material * 11.3, seed + 613);
             var score = fractions[i] * (1.0 + 0.7 * n);
             if (score > bestScore)

@@ -16,13 +16,13 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
     private const float MinimumRunoffMeters = 0.05f;
     private const float RiverDischargeThreshold = 700000f;
     private const float LakeVoxels = 1.5f;
-    private const float MinimumWaterVoxels = 1.4f;
-    private const float RiverWaterVoxels = 1.15f;
+    private const float MinimumWaterVoxels = 1.0f;
+    private const float RiverWaterVoxels = 1.0f;
 
     private const float BaseflowReturnFraction = 0.6f;
 
     public string Id => "terrain.hydrology.surface";
-    public int Version => 5;
+    public int Version => 6;
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine", "terrain.glacial.ice", "terrain.groundwater.recharge"];
     public IReadOnlyList<string> ProvidedFields { get; } =
@@ -155,11 +155,14 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
 
             var x = cell % size;
             var y = cell / size;
-            var width = Math.Clamp(0.45f * MathF.Pow(flowDischarge / 100000f, 0.42f), 1f, 4.5f);
-            var depth = Math.Clamp(0.5f + 0.18f * MathF.Sqrt(flowDischarge / 300000f),
-                MinimumWaterVoxels, 3.5f) * vertical;
+            // 仅核心区的河道参与刻蚀，避免邻区 halo 河段单侧切割核心边界造成接缝。
+            if (!grid.IsCore(x, y)) continue;
+            var width = Math.Clamp(0.55f * MathF.Pow(flowDischarge / 100000f, 0.42f), 1.2f, 4.5f);
+            var depth = Math.Clamp(0.6f + 0.12f * MathF.Sqrt(flowDischarge / 300000f),
+                MinimumWaterVoxels, 2.8f) * vertical;
             var radius = width * 0.5f;
-            var reach = (int)MathF.Ceiling(radius + 0.75f);
+            var bank = 1.8f;
+            var reach = (int)MathF.Ceiling(radius + bank);
             var surface = filled[cell];
             for (var dy = -reach; dy <= reach; dy++)
             for (var dx = -reach; dx <= reach; dx++)
@@ -168,10 +171,9 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
                 var ny = y + dy;
                 if (!grid.IsCore(nx, ny)) continue;
                 var distance = MathF.Sqrt(dx * dx + dy * dy);
-                float weight;
-                if (distance <= radius + 0.01f) weight = 1f;
-                else if (distance <= radius + 0.75f) weight = 0.5f;
-                else continue;
+                // 平滑横断面：河槽中心满深度，河岸向外平滑衰减，避免 1 像素深坑与陡壁。
+                var weight = (float)Noise.SmoothStep(radius + bank, radius - 0.4f, distance);
+                if (weight <= 0.001f) continue;
 
                 var target = nx + ny * size;
                 var amount = depth * weight;

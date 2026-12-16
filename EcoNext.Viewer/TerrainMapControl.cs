@@ -239,8 +239,9 @@ public sealed class TerrainMapControl : Control
                 var origin = SampleToScreen(tx * (double)size, ty * (double)size);
                 var destLeft = (int)Math.Round(origin.X);
                 var destTop = (int)Math.Round(origin.Y);
-                var destRight = (int)Math.Round(origin.X + size * _scale);
-                var destBottom = (int)Math.Round(origin.Y + size * _scale);
+                // 右侧/底部多覆盖 1 像素，避免 DPI 缩放与最近邻采样在瓦片间留下背景缝隙。
+                var destRight = (int)Math.Round(origin.X + size * _scale) + 1;
+                var destBottom = (int)Math.Round(origin.Y + size * _scale) + 1;
                 g.DrawImage(tile.Bitmap, new Rectangle(destLeft, destTop, destRight - destLeft, destBottom - destTop),
                     0, 0, size, size, GraphicsUnit.Pixel);
             }

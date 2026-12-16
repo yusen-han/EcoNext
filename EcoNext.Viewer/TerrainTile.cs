@@ -131,6 +131,18 @@ public static class TerrainTileBuilder
             }
         }
 
+        // 连续高程场（含外圈 1 像素）用于跨瓦片一致的坡面光照，避免瓦片边缘法线回退产生网格接缝。
+        var shadeStride = size + 2;
+        var shadeHeights = new float[shadeStride * shadeStride];
+        for (var sy = 0; sy < shadeStride; sy++)
+        for (var sx = 0; sx < shadeStride; sx++)
+        {
+            var gx = (long)chunkX * size + sx - 1;
+            var gy = (long)chunkY * size + sy - 1;
+            shadeHeights[sx + sy * shadeStride] =
+                (float)(world.Sampler.Sample(gx, gy).ElevationMeters / settings.VerticalVoxelSizeMeters);
+        }
+
         var pixels = new int[length];
         var groundElevation = new float[length];
         var waterDepth = new float[length];
@@ -157,10 +169,11 @@ public static class TerrainTileBuilder
                 continue;
             }
 
-            var left = HeightAt(groundZ, x - 1, y, size, groundZ[column]);
-            var right = HeightAt(groundZ, x + 1, y, size, groundZ[column]);
-            var down = HeightAt(groundZ, x, y - 1, size, groundZ[column]);
-            var up = HeightAt(groundZ, x, y + 1, size, groundZ[column]);
+            var center = (x + 1) + (y + 1) * shadeStride;
+            var left = shadeHeights[center - 1];
+            var right = shadeHeights[center + 1];
+            var down = shadeHeights[center - shadeStride];
+            var up = shadeHeights[center + shadeStride];
             var nx = -(right - left) * 0.5f;
             var ny = -(up - down) * 0.5f;
             var inverseLength = 1f / MathF.Sqrt(nx * nx + ny * ny + 1f);
@@ -241,7 +254,20 @@ public static class TerrainTileBuilder
         var size = settings.ChunkSize;
         var length = size * size;
         var values = new float[length];
-        var heights = layer == MapLayer.Elevation ? new float[length] : null;
+        // 高程图层的光照使用含外圈 1 像素的连续高程场，跨瓦片边缘一致，避免网格接缝。
+        var elevationStride = size + 2;
+        float[]? elevationHeights = null;
+        if (layer == MapLayer.Elevation)
+        {
+            elevationHeights = new float[elevationStride * elevationStride];
+            for (var sy = 0; sy < elevationStride; sy++)
+            for (var sx = 0; sx < elevationStride; sx++)
+            {
+                var gx = (long)chunkX * size + sx - 1;
+                var gy = (long)chunkY * size + sy - 1;
+                elevationHeights[sx + sy * elevationStride] = (float)world.Sampler.Sample(gx, gy).ElevationMeters;
+            }
+        }
 
         for (var y = 0; y < size; y++)
         {
@@ -258,9 +284,7 @@ public static class TerrainTileBuilder
                 {
                     case MapLayer.Elevation:
                     {
-                        var sample = world.Sampler.Sample(globalX, globalY);
-                        value = (float)sample.ElevationMeters;
-                        heights![column] = value;
+                        value = elevationHeights![(x + 1) + (y + 1) * elevationStride];
                         break;
                     }
                     case MapLayer.WaterDepth:
@@ -325,13 +349,13 @@ public static class TerrainTileBuilder
                     definition.GetWorldX((long)chunkX * size + x), definition.GetWorldY((long)chunkY * size + y)))
                 : MapLayers.Colorize(layer, values[column]);
             var brightness = 1f;
-            if (heights is not null)
+            if (elevationHeights is not null)
             {
-                var center = heights[column];
-                var left = HeightAt(heights, x - 1, y, size, center);
-                var right = HeightAt(heights, x + 1, y, size, center);
-                var down = HeightAt(heights, x, y - 1, size, center);
-                var up = HeightAt(heights, x, y + 1, size, center);
+                var centerIndex = (x + 1) + (y + 1) * elevationStride;
+                var left = elevationHeights[centerIndex - 1];
+                var right = elevationHeights[centerIndex + 1];
+                var down = elevationHeights[centerIndex - elevationStride];
+                var up = elevationHeights[centerIndex + elevationStride];
                 var nx = -(right - left) * 0.5f;
                 var ny = -(up - down) * 0.5f;
                 var inverseLength = 1f / MathF.Sqrt(nx * nx + ny * ny + 1f);
