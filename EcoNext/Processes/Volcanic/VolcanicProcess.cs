@@ -7,12 +7,14 @@ namespace EcoNext.Processes;
 public sealed class VolcanicProcess : IVolcanicProcess
 {
     public string Id => "terrain.volcanic.arcs";
-    public int Version => 1;
+    public int Version => 2;
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.region.initialize"];
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.volcanism"];
 
     private const double CenterSpacingMeters = 3000;
     private const double MinimumActivity = 0.12;
+    private const double LavaDensity = 2600;
+    private const double Gravity = 9.81;
 
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
@@ -23,6 +25,8 @@ public sealed class VolcanicProcess : IVolcanicProcess
         var seed = settings.Seed;
         var minimum = settings.MinimumElevationMeters + settings.VerticalVoxelSizeMeters;
         var maximum = settings.MaximumElevationMeters - settings.VerticalVoxelSizeMeters;
+        // 火山机构生长时间：地质时间越长，喷发堆积体越成熟（高度随时间的 0.15 次幂增长）。
+        var timeFactor = Math.Pow(GeologicalTime.Scale(settings), 0.15);
 
         for (var y = 0; y < grid.Size; y++)
         {
@@ -54,7 +58,7 @@ public sealed class VolcanicProcess : IVolcanicProcess
                     var distance = Math.Sqrt(dx * dx + dy * dy);
                     var kind = Noise.Hash01(gx, gy, 5, seed + 331);
                     var radius = 260 + Noise.Hash01(gx, gy, 4, seed + 319) * 360;
-                    var height = (260 + Noise.Hash01(gx, gy, 6, seed + 337) * 380) * (0.55 + 0.45 * activity);
+                    var height = (260 + Noise.Hash01(gx, gy, 6, seed + 337) * 380) * (0.55 + 0.45 * activity) * timeFactor;
                     var flankNoise = 0.92 + 0.16 * (0.5 + 0.5 * Noise.Fbm2(worldX / 260, worldY / 260, seed + 347, 3));
 
                     double candidate = 0;
@@ -105,11 +109,16 @@ public sealed class VolcanicProcess : IVolcanicProcess
                     }
                 }
 
-                // 熔岩台地：高火山活动区的低起伏玄武岩被覆（平滑斑块，不铺满整个火山省）。
+                // 熔岩台地：高火山活动区的低起伏玄武岩被覆；熔岩流长度由宾汉屈服强度
+                // L = ρ·g·h²/(2·τy) 给出，控制熔岩台地的空间尺度（平滑斑块，不铺满整个火山省）。
                 if (activity > 0.3)
                 {
+                    var flowThickness = 1 + 3 * (activity - 0.3);
+                    var yieldStrength = 800 + 1200 * (1 - activity);
+                    var runout = LavaDensity * Gravity * flowThickness * flowThickness / (2 * yieldStrength);
+                    var patchScale = Math.Clamp(runout * 3, 400, 2500);
                     var patch = Noise.SmoothStep(-0.25, 0.25,
-                        Noise.Fbm2(worldX / 1500, worldY / 1500, seed + 353, 3));
+                        Noise.Fbm2(worldX / patchScale, worldY / patchScale, seed + 353, 3));
                     var lava = (activity - 0.3) * 32 * patch *
                                (0.6 + 0.4 * Noise.Fbm2(worldX / 900, worldY / 900, seed + 349, 3));
                     if (lava > relief)

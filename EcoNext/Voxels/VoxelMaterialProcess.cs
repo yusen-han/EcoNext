@@ -10,7 +10,7 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess
     ];
 
     public string Id => "terrain.voxel.material";
-    public int Version => 5;
+    public int Version => 6;
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.density"];
     public IReadOnlyList<string> ProvidedFields { get; } = ["voxel.material", "voxel.soil"];
 
@@ -38,8 +38,14 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess
                     Math.Max(300, 900 + Math.Max(0, region.TemperatureCelsius) * 55));
                 var deposition = Noise.SmoothStep(1.1, 0.04, region.Slope) *
                                  Noise.SmoothStep(1.0, 8.0, region.Flow);
-                var soilDepth = (0.7 + moisture * 5 + deposition * 3.5 + region.WindDepositMeters * 0.5) *
-                                (1 - Noise.SmoothStep(0.35, 1.8, region.Slope));
+                // 成土速率函数（Heimsath 稳态土壤厚度）：h = (1/k)·ln(1 + k·P0/(ρ_s·E))，
+                // 成土速率 P0 随湿度与岩性渗透性增大，侵蚀速率 E 由坡度与水流强度估计。
+                var soilProduction = 4e-4 * (0.2 + 0.8 * moisture) * (0.4 + 0.6 * region.Permeability);
+                var erosionRate = 1e-5 * region.Slope * (1 + 0.5 * Math.Sqrt(Math.Max(0, region.Flow) / 1e5));
+                const double soilDecayK = 3.3; // 1/m，成土速率随深度指数衰减的特征深度约 0.3 m
+                var soilDepth = Math.Min(6.0, Math.Log(1 + soilDecayK * soilProduction / Math.Max(1e-6, erosionRate)) / soilDecayK) +
+                                deposition * 0.8 + region.WindDepositMeters * 0.5;
+                soilDepth *= 1 - Noise.SmoothStep(0.35, 1.8, region.Slope);
                 for (var z = 0; z < context.StorageSize; z++)
                 {
                     var worldZ = context.WorldZ(z);

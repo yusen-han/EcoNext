@@ -1,11 +1,27 @@
 namespace EcoNext.Processes;
 
+/// <summary>
+/// 水力侵蚀与泥沙输运：优先队列填洼后按 D8 最陡下降汇流，采用河流功率模型 E = K·A^m·S^n 侵蚀，
+/// 并以输沙能力 Qc = Kc·A^m·S^n 控制淤积（Exner 质量守恒）：上游来沙超过能力时淤积、不足时侵蚀，
+/// 细沙按悬浮比例输出区外。侵蚀系数 K 随岩性硬度降低，时间步长由地质时间与迭代次数决定。
+/// </summary>
 public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTransportProcess
 {
     private const string InitializationId = "terrain.region.initialize";
+    private const double ExponentM = 0.5;
+    private const double ExponentN = 1.0;
+    private const double BaseErodibility = 2.2e-6;      // m^(0.5)/yr，河流功率侵蚀系数
+    private const double TransportCoefficient = 0.25;    // 输沙能力系数
+    private const double SuspendedFraction = 0.12;       // 悬移输出比例
+    private const double CourantLimit = 0.45;            // 单步侵蚀不超过到接收点高差的 45%
+
+    private static readonly int[] DirectionX = [1, 1, 0, -1, -1, -1, 0, 1];
+    private static readonly int[] DirectionY = [0, 1, 1, 1, 0, -1, -1, -1];
+    private static readonly int[] NeighborX = [1, 0, -1, 0];
+    private static readonly int[] NeighborY = [0, 1, 0, -1];
 
     public string Id => "terrain.erosion.fluvial";
-    public int Version => 1;
+    public int Version => 2;
     public IReadOnlyList<string> Dependencies { get; } = [InitializationId];
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.fluvial_erosion", "region.sediment_transport"];
     public TerrainProcessCapabilities Capabilities { get; } = new() { RequiresNonLocalDrainage = true };
@@ -14,133 +30,170 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
     {
         var settings = context.World.Definition.Settings;
         var grid = context.Grid;
-        var dropletCount = checked(grid.CoreSize * grid.CoreSize * settings.ErosionIterations);
-        double eroded = 0;
-        double deposited = 0;
-        double exported = 0;
-        double suspended = 0;
-        var seed = settings.Seed ^ (context.Coordinate.X * 73856093) ^ (context.Coordinate.Y * 19349663);
+        var size = grid.Size;
+        var length = checked(size * size);
+        var spacing = (float)settings.HorizontalVoxelSizeMeters;
+        var cellArea = spacing * spacing;
+        var iterations = GeologicalTime.Iterations(settings, 40, 160);
+        var stepYears = (float)GeologicalTime.StepYears(settings, iterations);
 
-        for (var drop = 0; drop < dropletCount; drop++)
+        var elevation = new float[length];
+        Array.Copy(grid.Elevation, elevation, length);
+        var filled = new float[length];
+        var receiver = new int[length];
+        var order = new int[length];
+        var accumulation = new double[length];
+        var flux = new double[length];
+
+        double eroded = 0, deposited = 0, exported = 0, suspended = 0;
+
+        for (var iteration = 0; iteration < iterations; iteration++)
         {
-            if ((drop & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
-            var x = grid.HaloSize + Noise.Hash01(context.Coordinate.X, context.Coordinate.Y, drop * 2, seed) * (grid.CoreSize - 1);
-            var y = grid.HaloSize + Noise.Hash01(context.Coordinate.X, context.Coordinate.Y, drop * 2 + 1, seed) * (grid.CoreSize - 1);
-            var directionX = 0.0;
-            var directionY = 0.0;
-            var speed = 1.0;
-            var water = 1.0;
-            var sediment = 0.0;
+            cancellationToken.ThrowIfCancellationRequested();
+            FillDepressions(elevation, filled, size, cancellationToken);
+            ComputeReceivers(filled, receiver, size);
+            BuildOrder(filled, order, size);
+            ComputeAccumulation(accumulation, order, receiver, cellArea);
+            Array.Clear(flux);
 
-            for (var lifetime = 0; lifetime < settings.DropletLifetime; lifetime++)
+            for (var i = 0; i < length; i++)
             {
-                var cellX = (int)Math.Floor(x);
-                var cellY = (int)Math.Floor(y);
-                if (cellX < 0 || cellY < 0 || cellX >= grid.Size - 1 || cellY >= grid.Size - 1)
+                var cell = order[i];
+                var target = receiver[cell];
+                var hardness = grid.Hardness[cell];
+                var erodibility = BaseErodibility * (1 - 0.78 * hardness);
+                var sedimentCapacity = TransportCoefficient * (1 - 0.7 * hardness) *
+                                       Math.Pow(accumulation[cell], ExponentM);
+                var drop = target >= 0 ? filled[cell] - filled[target] : 0;
+                var slope = target >= 0 ? Math.Max(0, drop) / spacing : 0;
+                if (target >= 0 && slope > 1e-5f)
                 {
-                    exported += sediment;
-                    sediment = 0;
-                    break;
+                    var capacity = sedimentCapacity * Math.Pow(slope, ExponentN);
+                    var incoming = flux[cell];
+                    if (incoming > capacity)
+                    {
+                        // 来沙超过输沙能力：淤积（Exner），受地形高差限制避免倒坡。
+                        var excess = incoming - capacity;
+                        var deposit = Math.Min(excess * stepYears / cellArea, Math.Max(0, drop) * 0.5);
+                        if (deposit > 0)
+                        {
+                            elevation[cell] += (float)deposit;
+                            deposited += deposit * cellArea;
+                            flux[cell] -= deposit * cellArea / Math.Max(1e-6, stepYears);
+                        }
+                    }
+                    else
+                    {
+                        // 水流功率侵蚀：E = K·A^m·S^n，单步受 Courant 限制。
+                        var power = erodibility * Math.Pow(accumulation[cell], ExponentM) * Math.Pow(slope, ExponentN);
+                        var depth = Math.Min(power * stepYears, CourantLimit * Math.Max(0, drop));
+                        var deficit = (capacity - incoming) * stepYears / cellArea;
+                        depth = Math.Min(depth, Math.Max(0, deficit));
+                        if (depth > 0)
+                        {
+                            elevation[cell] -= (float)depth;
+                            eroded += depth * cellArea;
+                            flux[cell] += depth * cellArea / Math.Max(1e-6, stepYears);
+                        }
+                    }
                 }
 
-                var sample = Sample(grid.Elevation, grid.Size, x, y, cellX, cellY);
-                var gradientX = SampleGradient(grid.Elevation, grid.Size, x, y, cellX, cellY, true);
-                var gradientY = SampleGradient(grid.Elevation, grid.Size, x, y, cellX, cellY, false);
-                directionX = directionX * 0.65 - gradientX * 0.35;
-                directionY = directionY * 0.65 - gradientY * 0.35;
-                var directionLength = Math.Sqrt(directionX * directionX + directionY * directionY);
-                if (directionLength < 1e-8)
+                if (target >= 0)
                 {
-                    var angle = Noise.Hash01(drop, lifetime, context.Coordinate.X, seed) * Math.Tau;
-                    directionX = Math.Cos(angle);
-                    directionY = Math.Sin(angle);
+                    var outgoing = flux[cell] * (1 - SuspendedFraction);
+                    suspended += flux[cell] * SuspendedFraction * stepYears;
+                    flux[target] += outgoing;
                 }
                 else
                 {
-                    directionX /= directionLength;
-                    directionY /= directionLength;
-                }
-
-                var nextX = x + directionX;
-                var nextY = y + directionY;
-                if (nextX < 0 || nextY < 0 || nextX >= grid.Size - 1 || nextY >= grid.Size - 1)
-                {
-                    exported += sediment;
-                    sediment = 0;
-                    break;
-                }
-
-                var nextCellX = (int)nextX;
-                var nextCellY = (int)nextY;
-                var next = Sample(grid.Elevation, grid.Size, nextX, nextY, nextCellX, nextCellY);
-                var heightDifference = next - sample;
-                var capacity = Math.Max(0.002, -heightDifference) * speed * water * 0.18;
-                if (heightDifference > 0 || sediment > capacity)
-                {
-                    var amount = heightDifference > 0
-                        ? Math.Min(heightDifference, sediment)
-                        : (sediment - capacity) * 0.3;
-                    amount = Math.Max(0, Math.Min(amount, sediment));
-                    AddHeight(grid.Elevation, grid.Size, x, y, cellX, cellY, amount);
-                    sediment -= amount;
-                    deposited += amount;
-                }
-                else
-                {
-                    var hardness = Sample(grid.Hardness, grid.Size, x, y, cellX, cellY);
-                    var amount = Math.Min(0.22, ((capacity - sediment) * 0.22 + 0.002) * (1 - hardness * 0.78));
-                    amount = Math.Max(0, amount);
-                    AddHeight(grid.Elevation, grid.Size, x, y, cellX, cellY, -amount);
-                    sediment += amount;
-                    eroded += amount;
-                }
-
-                speed = Math.Sqrt(Math.Max(0.01, speed * speed - heightDifference * 0.18));
-                water *= 0.986;
-                x = nextX;
-                y = nextY;
-                if (water < 0.015)
-                {
-                    AddHeight(grid.Elevation, grid.Size, x, y, (int)x, (int)y, sediment);
-                    deposited += sediment;
-                    sediment = 0;
-                    break;
+                    exported += flux[cell] * stepYears;
                 }
             }
-            suspended += sediment;
         }
+
+        for (var i = 0; i < length; i++) grid.Elevation[i] = elevation[i];
         var residual = eroded - deposited - exported - suspended;
         context.MassBalance = new RegionMassBalance(eroded, deposited, exported, suspended, 0, residual);
     }
 
-    private static double Sample(float[] values, int size, double x, double y, int cellX, int cellY)
+    private static void FillDepressions(float[] elevation, float[] filled, int size, CancellationToken cancellationToken)
     {
-        var tx = x - cellX;
-        var ty = y - cellY;
-        var i = cellX + cellY * size;
-        return Noise.Lerp(Noise.Lerp(values[i], values[i + 1], tx),
-            Noise.Lerp(values[i + size], values[i + size + 1], tx), ty);
+        var length = filled.Length;
+        var seen = new bool[length];
+        var queue = new PriorityQueue<int, float>();
+        for (var y = 0; y < size; y++)
+        for (var x = 0; x < size; x++)
+        {
+            if (x != 0 && y != 0 && x != size - 1 && y != size - 1) continue;
+            var index = x + y * size;
+            filled[index] = elevation[index];
+            seen[index] = true;
+            queue.Enqueue(index, filled[index]);
+        }
+
+        while (queue.TryDequeue(out var current, out _))
+        {
+            if ((current & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
+            var x = current % size;
+            var y = current / size;
+            for (var direction = 0; direction < 4; direction++)
+            {
+                var nx = x + NeighborX[direction];
+                var ny = y + NeighborY[direction];
+                if ((uint)nx >= (uint)size || (uint)ny >= (uint)size) continue;
+                var next = nx + ny * size;
+                if (seen[next]) continue;
+                seen[next] = true;
+                filled[next] = Math.Max(elevation[next], filled[current] + 1e-4f);
+                queue.Enqueue(next, filled[next]);
+            }
+        }
     }
 
-    private static double SampleGradient(float[] values, int size, double x, double y, int cellX, int cellY, bool xAxis)
+    private static void ComputeReceivers(float[] filled, int[] receiver, int size)
     {
-        var tx = x - cellX;
-        var ty = y - cellY;
-        var i = cellX + cellY * size;
-        if (xAxis)
-            return Noise.Lerp(values[i + 1] - values[i], values[i + size + 1] - values[i + size], ty);
-        return Noise.Lerp(values[i + size] - values[i], values[i + size + 1] - values[i + 1], tx);
+        for (var y = 0; y < size; y++)
+        for (var x = 0; x < size; x++)
+        {
+            var cell = x + y * size;
+            var best = -1;
+            var lowest = filled[cell] - 1e-6f;
+            for (var direction = 0; direction < 8; direction++)
+            {
+                var nx = x + DirectionX[direction];
+                var ny = y + DirectionY[direction];
+                if ((uint)nx >= (uint)size || (uint)ny >= (uint)size) continue;
+                var next = nx + ny * size;
+                if (filled[next] < lowest)
+                {
+                    lowest = filled[next];
+                    best = next;
+                }
+            }
+
+            receiver[cell] = best;
+        }
     }
 
-    private static void AddHeight(float[] values, int size, double x, double y, int cellX, int cellY, double amount)
+    private static void BuildOrder(float[] filled, int[] order, int size)
     {
-        if (amount == 0) return;
-        var tx = x - cellX;
-        var ty = y - cellY;
-        var i = cellX + cellY * size;
-        values[i] += (float)(amount * (1 - tx) * (1 - ty));
-        values[i + 1] += (float)(amount * tx * (1 - ty));
-        values[i + size] += (float)(amount * (1 - tx) * ty);
-        values[i + size + 1] += (float)(amount * tx * ty);
+        var length = order.Length;
+        for (var i = 0; i < length; i++) order[i] = i;
+        Array.Sort(order, (a, b) =>
+        {
+            var comparison = filled[b].CompareTo(filled[a]);
+            return comparison != 0 ? comparison : a.CompareTo(b);
+        });
+    }
+
+    private static void ComputeAccumulation(double[] accumulation, int[] order, int[] receiver, double cellArea)
+    {
+        for (var i = 0; i < accumulation.Length; i++) accumulation[i] = cellArea;
+        for (var i = 0; i < order.Length; i++)
+        {
+            var cell = order[i];
+            var target = receiver[cell];
+            if (target >= 0) accumulation[target] += accumulation[cell];
+        }
     }
 }

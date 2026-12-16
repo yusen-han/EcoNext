@@ -5,7 +5,7 @@ namespace EcoNext.Processes
     public sealed class AnalyticClimateModel : IClimateModel
     {
         public string Id => "terrain.climate.analytic";
-        public int Version => 3;
+        public int Version => 4;
         public IReadOnlyList<string> ProvidedFields { get; } = ["field.climate"];
         public TerrainProcessCapabilities Capabilities { get; } = new()
         {
@@ -58,7 +58,12 @@ namespace EcoNext.Processes
             var wind = Vector2.Normalize(settings.PrevailingWind);
             var upwindUplift = Math.Max(0, context.UpwindSlope);
             var rainShadow = Math.Max(0, -context.UpwindSlope);
-            var moistureSupply = Noise.Clamp01(humidityBase + maritime * 0.12);
+            // Clausius-Clapeyron 饱和水汽压 → 比湿，水汽通量 ∝ 风速 × 比湿 × 相对湿度。
+            var saturationVaporPressure = 611.2 * Math.Exp(17.67 * temperature / (temperature + 243.5));
+            var saturationSpecificHumidity = 0.622 * saturationVaporPressure /
+                                             Math.Max(1000, pressure - 0.378 * saturationVaporPressure);
+            var moistureSupply = Noise.Clamp01(humidityBase * Math.Min(1.4, saturationSpecificHumidity / 0.02) +
+                                                maritime * 0.12);
             // 非线性水汽供给 + 迎风抬升与雨影，使湿润山地与背风干旱区形成显著降水差异（抬升与雨影强度设上限）。
             var precipitation = settings.BasePrecipitationMillimeters *
                                 (0.10 + 1.5 * Math.Pow(moistureSupply, 1.5)) *
@@ -66,11 +71,20 @@ namespace EcoNext.Processes
                                 Math.Exp(-Math.Min(1.6, rainShadow * 4.0));
             precipitation *= 1 + 0.14 * Math.Clamp(seaSurfaceAnomaly / 4, -1, 1) * maritime;
             precipitation = Math.Clamp(precipitation, 0, 3000);
-            var evaporation = Math.Clamp((temperature + 12) * 34 * (0.65 + maritime * 0.45), 0, 2800);
+
+            // Hargreaves 潜在蒸发：PET = 0.0023·Ra_mm·(T+17.8)·√(Tmax-Tmin)，Ra 由纬度天文辐射估算。
+            var latitudeRadians = latitude * Math.PI / 180;
+            var extraterrestrialRadiation = Math.Max(5, 30 * Math.Cos(latitudeRadians) + 10); // MJ/(m²·day)
+            var diurnalRange = Math.Clamp(12 - 5 * maritime + 5 * (1 - moistureSupply), 4, 18);
+            var evaporation = 0.0023 * (0.408 * extraterrestrialRadiation) * Math.Max(0, temperature + 17.8) *
+                              Math.Sqrt(diurnalRange) * 365;
+            evaporation = Math.Clamp(evaporation, 0, 2800);
             var humidity = Noise.Clamp01(humidityBase + (precipitation - evaporation) / 3500);
             var snowFraction = Noise.SmoothStep(3, -5, temperature);
             var snow = precipitation * snowFraction;
-            var melt = Math.Max(0, temperature) * 38 * (1 - maritime * 0.15);
+            // 度日融雪模型：融雪系数 2.5 mm/(°C·day)，受积雪量约束。
+            var degreeDayMelt = 2.5 * 365 * Math.Max(0, temperature) * (1 - maritime * 0.15);
+            var melt = Math.Min(degreeDayMelt, snow * 4 + 100);
             return new ClimateSample(temperature, pressure, humidity, wind * (float)windSpeed,
                 precipitation, evaporation, snow, melt);
         }

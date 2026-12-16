@@ -23,6 +23,8 @@ public sealed record WorldSettings
     public double SurfaceDetailStrength { get; init; } = 0.5;
     public Vector2 PrevailingWind { get; init; } = Vector2.Normalize(new Vector2(0.8f, 0.6f));
     public double BasePrecipitationMillimeters { get; init; } = 1000;
+    /// <summary>地质演化时间（年）：作为各过程推演次数、侵蚀/沉积/溶蚀等强度的参考，不表示短期天气变化。</summary>
+    public double GeologicalTimeYears { get; init; } = 1_000_000;
     public int MaxConcurrentChunks { get; init; } = Math.Max(1, Environment.ProcessorCount / 2);
 
     public void Validate()
@@ -58,6 +60,8 @@ public sealed record WorldSettings
         if (!double.IsFinite(BasePrecipitationMillimeters) || BasePrecipitationMillimeters < 0 ||
             BasePrecipitationMillimeters > 10000)
             throw new ArgumentOutOfRangeException(nameof(BasePrecipitationMillimeters));
+        if (!double.IsFinite(GeologicalTimeYears) || GeologicalTimeYears < 0 || GeologicalTimeYears > 1_000_000_000)
+            throw new ArgumentOutOfRangeException(nameof(GeologicalTimeYears));
         if (MaxConcurrentChunks < 1 || MaxConcurrentChunks > 256)
             throw new ArgumentOutOfRangeException(nameof(MaxConcurrentChunks));
 
@@ -79,7 +83,8 @@ public sealed record WorldSettings
             SurfaceDetailStrength.ToString("R", CultureInfo.InvariantCulture),
             PrevailingWind.X.ToString("R", CultureInfo.InvariantCulture),
             PrevailingWind.Y.ToString("R", CultureInfo.InvariantCulture),
-            BasePrecipitationMillimeters.ToString("R", CultureInfo.InvariantCulture));
+            BasePrecipitationMillimeters.ToString("R", CultureInfo.InvariantCulture),
+            GeologicalTimeYears.ToString("R", CultureInfo.InvariantCulture));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 }

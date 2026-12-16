@@ -1,24 +1,51 @@
 namespace EcoNext.Processes;
 
+/// <summary>
+/// 重力地貌过程：坡面扩散（线性扩散方程 ∂h/∂t = D∇²h，扩散系数随岩性硬度与渗透性变化）
+/// 与临界坡角滑塌（超过岩性安息角即向低处搬运）联合演化，迭代次数与时间步由地质时间决定。
+/// </summary>
 public sealed class MassWastingProcess : IMassWastingProcess
 {
+    private const double BaseDiffusivity = 0.006; // m²/yr，坡面扩散系数基准
+
     public string Id => "terrain.erosion.mass_wasting";
-    public int Version => 1;
+    public int Version => 2;
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.erosion.fluvial"];
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.mass_wasting"];
 
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
         var grid = context.Grid;
-        var spacing = context.World.Definition.Settings.HorizontalVoxelSizeMeters;
-        var iterations = context.World.Definition.Settings.MassWastingIterations;
+        var settings = context.World.Definition.Settings;
+        var spacing = settings.HorizontalVoxelSizeMeters;
+        var iterations = GeologicalTime.Iterations(settings, 40, 160);
+        var stepYears = GeologicalTime.StepYears(settings, iterations);
         var delta = new float[grid.Elevation.Length];
+        var size = grid.Size;
+
         for (var iteration = 0; iteration < iterations; iteration++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            // 1) 坡面扩散：D 随硬度降低、随渗透性增大；显式扩散 Courant 数 r = D·Δt/Δx² ≤ 0.2。
             Array.Clear(delta);
-            for (var y = 1; y < grid.Size - 1; y++)
-            for (var x = 1; x < grid.Size - 1; x++)
+            for (var y = 1; y < size - 1; y++)
+            for (var x = 1; x < size - 1; x++)
+            {
+                var index = grid.Index(x, y);
+                var diffusivity = BaseDiffusivity * (1 - 0.5 * grid.Hardness[index]) *
+                                  (0.5 + grid.Permeability[index]);
+                var rate = (float)Math.Min(0.2, diffusivity * stepYears / (spacing * spacing));
+                var laplacian = grid.Elevation[index - 1] + grid.Elevation[index + 1] +
+                                grid.Elevation[index - size] + grid.Elevation[index + size] -
+                                4 * grid.Elevation[index];
+                delta[index] += laplacian * rate;
+            }
+            for (var i = 0; i < delta.Length; i++) grid.Elevation[i] += delta[i];
+
+            // 2) 临界坡角滑塌：超过安息角的部分向低处搬运（在扩散后的地形上独立更新，避免算子叠加失稳）。
+            Array.Clear(delta);
+            for (var y = 1; y < size - 1; y++)
+            for (var x = 1; x < size - 1; x++)
             {
                 var index = grid.Index(x, y);
                 Transfer(grid, delta, index, grid.Index(x + 1, y), spacing);
@@ -26,6 +53,7 @@ public sealed class MassWastingProcess : IMassWastingProcess
             }
             for (var i = 0; i < delta.Length; i++) grid.Elevation[i] += delta[i];
         }
+
         ApplyBoundaryBlend(context);
     }
 
