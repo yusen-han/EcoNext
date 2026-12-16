@@ -16,7 +16,8 @@ public enum MapLayer
     Wind,
     OceanCurrent,
     Tectonics,
-    Volcanism
+    Volcanism,
+    UndergroundDensity
 }
 
 /// <summary>图层名称、图例与色带。</summary>
@@ -39,6 +40,7 @@ public static class MapLayers
         MapLayer.OceanCurrent => "洋流",
         MapLayer.Tectonics => "板块构造",
         MapLayer.Volcanism => "火山活动",
+        MapLayer.UndergroundDensity => "地下密度",
         _ => layer.ToString()
     };
 
@@ -57,6 +59,7 @@ public static class MapLayers
         MapLayer.OceanCurrent => "m/s（箭头为流向与流速）",
         MapLayer.Tectonics => "亮=陆壳板块，暗=洋壳板块；红=会聚，绿=张裂，黄=转换边界",
         MapLayer.Volcanism => "0–1（暗=无，橙红=俯冲弧/张裂/地幔柱热点）",
+        MapLayer.UndergroundDensity => "所选高度区间内非空气、非水固体体素占比（蓝=低，红=高）",
         _ => ""
     };
 
@@ -82,6 +85,7 @@ public static class MapLayers
             MapLayer.OceanCurrent => $"{value:0.00} m/s",
             MapLayer.Tectonics => $"{value / 1000:0.0} km 至边界",
             MapLayer.Volcanism => $"{value:0.00}",
+            MapLayer.UndergroundDensity => $"{value * 100:0.0}%",
             _ => $"{value:0.##}"
         };
     }
@@ -102,6 +106,7 @@ public static class MapLayers
             MapLayer.Wind => Ramp(value, WindStops),
             MapLayer.OceanCurrent => Ramp(value, OceanCurrentStops),
             MapLayer.Volcanism => Ramp(value, VolcanismStops),
+            MapLayer.UndergroundDensity => Ramp(value, DensityStops),
             _ => Color.FromArgb(128, 128, 128)
         };
     }
@@ -227,6 +232,14 @@ public static class MapLayers
         (0.85f, Color.FromArgb(255, 210, 90)), (1, Color.FromArgb(255, 255, 230))
     ];
 
+    private static readonly (float Value, Color Color)[] DensityStops =
+    [
+        (0, Color.FromArgb(16, 20, 32)), (0.15f, Color.FromArgb(24, 62, 112)),
+        (0.35f, Color.FromArgb(30, 132, 148)), (0.55f, Color.FromArgb(72, 176, 96)),
+        (0.75f, Color.FromArgb(226, 196, 64)), (0.9f, Color.FromArgb(236, 118, 42)),
+        (1, Color.FromArgb(214, 46, 38))
+    ];
+
     private static Color Ramp(float value, (float Value, Color Color)[] stops)
     {
         if (value <= stops[0].Value) return stops[0].Color;
@@ -249,10 +262,16 @@ public static class MapLayers
 /// <summary>低倍缩放下的宏观概览采样：直接用解析模型（宏观地形、气候、大气、洋流）取色，无需构建模拟区。</summary>
 public static class OverviewSampler
 {
-    public static Color SampleColor(TerrainWorld world, MapLayer layer, double worldX, double worldY)
+    public static Color SampleColor(TerrainWorld world, MapLayer layer, double worldX, double worldY,
+        double densityMinZ = -2048, double densityMaxZ = 4096)
     {
         switch (layer)
         {
+            case MapLayer.UndergroundDensity:
+            {
+                var surface = world.SampleMacroTerrain(worldX, worldY).InitialElevationMeters;
+                return MapLayers.Colorize(layer, (float)DensityFraction(surface, densityMinZ, densityMaxZ));
+            }
             case MapLayer.OceanCurrent:
             {
                 var current = world.SampleOceanCurrent(worldX, worldY);
@@ -300,10 +319,24 @@ public static class OverviewSampler
         }
     }
 
-    public static string FormatAnalytic(TerrainWorld world, MapLayer layer, double worldX, double worldY)
+    private static double DensityFraction(double surfaceElevation, double minZ, double maxZ)
+    {
+        var range = maxZ - minZ;
+        if (range <= 1e-6) return surfaceElevation >= maxZ ? 1 : 0;
+        return Math.Clamp((surfaceElevation - minZ) / range, 0, 1);
+    }
+
+    public static string FormatAnalytic(TerrainWorld world, MapLayer layer, double worldX, double worldY,
+        double densityMinZ = -2048, double densityMaxZ = 4096)
     {
         switch (layer)
         {
+            case MapLayer.UndergroundDensity:
+            {
+                var surface = world.SampleMacroTerrain(worldX, worldY).InitialElevationMeters;
+                var fraction = DensityFraction(surface, densityMinZ, densityMaxZ);
+                return $"地下密度约 {fraction * 100:0}%（{densityMinZ:0}~{densityMaxZ:0} m，概览按宏观高程估计）";
+            }
             case MapLayer.OceanCurrent:
             {
                 var current = world.SampleOceanCurrent(worldX, worldY);

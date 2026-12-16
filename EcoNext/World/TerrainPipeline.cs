@@ -113,12 +113,15 @@ public sealed class TerrainPipelineBuilder
         builder.UseTectonicModel(new PlateTectonicsModel());
         builder.UseAtmosphereModel(new AnalyticAtmosphereModel());
         builder.UseOceanCirculationModel(new AnalyticOceanCirculationModel());
+        builder.UseGroundwaterModel(new AnalyticGroundwaterModel());
         builder.AddRegionScaleProcess(new RegionInitializationProcess());
         builder.AddRegionScaleProcess(new VolcanicProcess());
         builder.AddRegionScaleProcess(new FluvialErosionProcess());
         builder.AddRegionScaleProcess(new MassWastingProcess());
         builder.AddRegionScaleProcess(new CoastalErosionProcess());
         builder.AddRegionScaleProcess(new GlacialErosionProcess());
+        builder.AddRegionScaleProcess(new AeolianErosionProcess());
+        builder.AddRegionScaleProcess(new GroundwaterProcess());
         builder.AddRegionScaleProcess(new SurfaceHydrologyProcess());
         builder.AddVoxelScaleProcess(new VoxelDensityProcess());
         builder.AddVoxelScaleProcess(new VoxelMaterialProcess());

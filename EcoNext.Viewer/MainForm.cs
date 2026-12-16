@@ -65,6 +65,41 @@ public sealed class MainForm : Form
         toolbar.Items.Add(new ToolStripSeparator());
         toolbar.Items.Add(legendLabel);
 
+        var detailBar = new ToolStrip
+        {
+            GripStyle = ToolStripGripStyle.Hidden,
+            Padding = new Padding(8, 2, 8, 2),
+            RenderMode = ToolStripRenderMode.System
+        };
+        var sectionLabel = new ToolStripLabel("截面 4096 m");
+        var sectionSlider = CreateSlider(-2048, 4096, 4096);
+        sectionSlider.ValueChanged += (_, _) =>
+        {
+            _map.SectionHeightMeters = sectionSlider.Value;
+            sectionLabel.Text = $"截面 {sectionSlider.Value} m";
+        };
+        var densityMinLabel = new ToolStripLabel("区间下限 -200 m");
+        var densityMinSlider = CreateSlider(-2048, 4096, -200);
+        densityMinSlider.ValueChanged += (_, _) =>
+        {
+            _map.DensityMinZ = densityMinSlider.Value;
+            densityMinLabel.Text = $"区间下限 {densityMinSlider.Value} m";
+        };
+        var densityMaxLabel = new ToolStripLabel("上限 100 m");
+        var densityMaxSlider = CreateSlider(-2048, 4096, 100);
+        densityMaxSlider.ValueChanged += (_, _) =>
+        {
+            _map.DensityMaxZ = densityMaxSlider.Value;
+            densityMaxLabel.Text = $"上限 {densityMaxSlider.Value} m";
+        };
+        detailBar.Items.Add(sectionLabel);
+        detailBar.Items.Add(new ToolStripControlHost(sectionSlider) { AutoSize = false, Width = 200 });
+        detailBar.Items.Add(new ToolStripSeparator());
+        detailBar.Items.Add(densityMinLabel);
+        detailBar.Items.Add(new ToolStripControlHost(densityMinSlider) { AutoSize = false, Width = 180 });
+        detailBar.Items.Add(densityMaxLabel);
+        detailBar.Items.Add(new ToolStripControlHost(densityMaxSlider) { AutoSize = false, Width = 180 });
+
         _statusLabel = new ToolStripStatusLabel
         {
             Spring = true,
@@ -77,6 +112,7 @@ public sealed class MainForm : Form
         _map.StatusChanged += text => _statusLabel.Text = text;
 
         Controls.Add(_map);
+        Controls.Add(detailBar);
         Controls.Add(toolbar);
         Controls.Add(statusBar);
 
@@ -86,4 +122,17 @@ public sealed class MainForm : Form
             _map.Focus();
         };
     }
+
+    private static TrackBar CreateSlider(int minimum, int maximum, int value) => new()
+    {
+        Minimum = minimum,
+        Maximum = maximum,
+        Value = Math.Clamp(value, minimum, maximum),
+        TickFrequency = 1024,
+        SmallChange = 32,
+        LargeChange = 512,
+        TickStyle = TickStyle.None,
+        AutoSize = false,
+        Height = 24
+    };
 }

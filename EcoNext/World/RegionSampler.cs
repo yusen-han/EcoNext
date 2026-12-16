@@ -45,7 +45,15 @@ public sealed class RegionSampler
             GlacierIceThicknessMeters = Bilerp(a.GlacierIceThicknessMeters, b.GlacierIceThicknessMeters,
                 c.GlacierIceThicknessMeters, d.GlacierIceThicknessMeters, tx, ty),
             VolcanicThicknessMeters = Bilerp(a.VolcanicThicknessMeters, b.VolcanicThicknessMeters,
-                c.VolcanicThicknessMeters, d.VolcanicThicknessMeters, tx, ty)
+                c.VolcanicThicknessMeters, d.VolcanicThicknessMeters, tx, ty),
+            EvaporationMillimetersPerYear = Bilerp(a.EvaporationMillimetersPerYear, b.EvaporationMillimetersPerYear,
+                c.EvaporationMillimetersPerYear, d.EvaporationMillimetersPerYear, tx, ty),
+            Permeability = Bilerp(a.Permeability, b.Permeability, c.Permeability, d.Permeability, tx, ty),
+            WaterTableElevationMeters = Bilerp(a.WaterTableElevationMeters, b.WaterTableElevationMeters,
+                c.WaterTableElevationMeters, d.WaterTableElevationMeters, tx, ty),
+            InfiltrationMillimetersPerYear = Bilerp(a.InfiltrationMillimetersPerYear, b.InfiltrationMillimetersPerYear,
+                c.InfiltrationMillimetersPerYear, d.InfiltrationMillimetersPerYear, tx, ty),
+            WindDepositMeters = Bilerp(a.WindDepositMeters, b.WindDepositMeters, c.WindDepositMeters, d.WindDepositMeters, tx, ty)
         };
     }
 

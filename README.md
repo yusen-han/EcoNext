@@ -8,10 +8,10 @@ EcoNext 是一个独立的 C# 程序化地形生成库（`.NET 11`），以确�
 
 - **板块构造**：基于 Worley 细胞的岩石圈板块（Worley 噪声仅用于板块系统），判定会聚 / 张裂 / 转换边界与地幔柱热点，输出地壳性质、抬升沉降、火山与地震活动。
 - **宏观地形**：连续分形场决定陆洋分布与海岸线，并抑制近海平面高频起伏以保持陆地连续；板块构造仅作为地下应力、造山与火山活动的数据指导，经噪声平滑混合后调制造山与沉降强度，不直接作用于地形边界。
-- **岩性分型**：结合板块背景、埋深与褶皱地层划分侵入岩、喷出岩、沉积岩、变质岩四类，输出硬度、溶解度、安息角与沉积粒径。
+- **岩性分型**：由降水/蒸发、海陆位置、气温、火山、构造抬升、埋深与沉积供给平滑加权九种岩性的连续占比，无离散硬边界；同一位置可混合多种岩性，力学、溶蚀、粒径与渗透性按占比加权。
 - **火山过程**：生成层状火山、盾状火山、破火山口与熔岩台地，写入火山岩性。
 - **气候与大气**：解析式三圈大气环流（气压带、风带、湿度带）与洋流模型，气候模型叠加迎风坡抬升与雨影，输出降水、蒸发、气温、积雪与融雪。
-- **侵蚀、沉积与水文**：水力侵蚀、重力滑塌、海岸波浪侵蚀、冰川侵蚀与冰碛、D8 汇流河网与湖泊；河流宽度与深度随流量变化。
+- **侵蚀、沉积与水文**：水力侵蚀、重力滑塌、海岸波浪侵蚀、冰川侵蚀与冰碛、风成侵蚀与风积、地下水入渗与基流、D8 汇流河网与湖泊；河流宽度与深度随流量变化。地貌由这些物理过程作用于不同岩性差异而涌现，不使用地貌枚举。
 - **三维体素**：`64³` 区块核心 + 1 格 halo，逐体素密度与材料（花岗岩、玄武岩、安山岩、凝灰岩、砂岩、石灰岩、页岩、大理岩、片麻岩、土壤、沙、砾石、雪、冰、淡水、咸水、黏土、草皮等）。
 - **流式生成与缓存**：固定世界坐标的模拟区与输出区块分离，支持正负坐标动态扩展、并行流式生成、确定性缓存键与可替换存储接口。
 - **图形化查看器**：正上方正交投影，支持缩放、平移、种子切换、13 个调试图层与低倍宏观概览。
@@ -92,7 +92,8 @@ dotnet run --project EcoNext.Viewer -c Release
 
 - 滚轮以鼠标位置为锚点缩放（`0.0625–64 px/体素`），左键拖动平移，`Home` 重置视图。
 - 缩放低于 `1 px/体素` 时自动切换为宏观概览，可查看数百公里范围。
-- 工具栏可切换图层：地表材料、高程、水深、河网流量、降水、气温、潜在蒸发、气压、相对湿度、近地面风、洋流、板块构造、火山活动。
+- 工具栏可切换图层：地表材料、高程、水深、河网流量、降水、气温、潜在蒸发、气压、相对湿度、近地面风、洋流、板块构造、火山活动、地下密度。
+- 第二行滑块：地表材料支持“从截面向下扫描”（截面高度）；地下密度可设置统计高度区间（如 `-200~100 m`），以非空气、非水固体体素占比着色。
 - 状态栏显示采样坐标、世界坐标、当前图层数值与加载进度。
 
 ## 默认管线
@@ -103,11 +104,12 @@ dotnet run --project EcoNext.Viewer -c Release
 | --- | --- | --- |
 | 板块构造 | `PlateTectonicsModel` | `ITectonicModel` / `ITectonicProcess` |
 | 宏观地形 | `ContinuousMacroTerrainModel` | `IMacroTerrainModel`，消费板块采样 |
-| 地质岩性 | `LayeredGeologyModel` | `IGeologyModel`，四类岩性分型 |
+| 地质岩性 | `LayeredGeologyModel` | `IGeologyModel`，连续岩性占比分型 |
 | 气候 | `AnalyticClimateModel` | `IClimateModel`，消费大气与洋流 |
 | 大气 | `AnalyticAtmosphereModel` | `IAtmosphereModel` |
 | 洋流 | `AnalyticOceanCirculationModel` | `IOceanCirculationModel` |
-| 区域过程 | `RegionInitializationProcess` → `VolcanicProcess` → `FluvialErosionProcess` → `MassWastingProcess` → `CoastalErosionProcess` → `GlacialErosionProcess` → `SurfaceHydrologyProcess` | 区域网格初始化、火山、侵蚀、水文 |
+| 地下水 | `AnalyticGroundwaterModel` + `GroundwaterProcess` | `IGroundwaterModel`，入渗补给与地下水位 |
+| 区域过程 | `RegionInitializationProcess` → `VolcanicProcess` → `FluvialErosionProcess` → `MassWastingProcess` → `CoastalErosionProcess` → `GlacialErosionProcess` → `AeolianErosionProcess` → `GroundwaterProcess` → `SurfaceHydrologyProcess` | 区域网格初始化、火山、侵蚀、风成、地下水、水文 |
 | 体素过程 | `VoxelDensityProcess` → `VoxelMaterialProcess` → `KarstChemicalWeatheringProcess` | 密度、材料与土壤、岩溶洞穴 |
 
 默认配置：种子 `5`，区块核心 `64³` + halo `1`，体素尺寸 `32 m`，模拟区 `2×2` 区块 + 区域 halo `16`，垂直范围 `-2048..4096 m`，海平面 `0 m`。
@@ -134,7 +136,7 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 - 水文与沉积：`ISurfaceHydrologyModel`、`IGroundwaterModel`、`ISedimentTransportProcess`、`ISoilFormationProcess`
 - 数据存储：`IChunkStore`、`IWorldStateStore`
 
-`TerrainPipeline.Contracts` 报告各契约是否已有注册实现；风成与地下水过程当前保留扩展入口。
+`TerrainPipeline.Contracts` 报告各契约是否已有注册实现；默认管线已为所有已定义契约提供实现。
 
 ## 文档
 

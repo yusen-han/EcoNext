@@ -19,10 +19,12 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
     private const float MinimumWaterVoxels = 1.4f;
     private const float RiverWaterVoxels = 1.15f;
 
+    private const float BaseflowReturnFraction = 0.6f;
+
     public string Id => "terrain.hydrology.surface";
-    public int Version => 4;
+    public int Version => 5;
     public IReadOnlyList<string> Dependencies { get; } =
-        ["terrain.erosion.mass_wasting", "terrain.coastal.marine", "terrain.glacial.ice"];
+        ["terrain.erosion.mass_wasting", "terrain.coastal.marine", "terrain.glacial.ice", "terrain.groundwater.recharge"];
     public IReadOnlyList<string> ProvidedFields { get; } =
         ["region.drainage", "region.surface_water", "region.river_network"];
     public TerrainProcessCapabilities Capabilities { get; } = new() { RequiresNonLocalDrainage = true };
@@ -81,14 +83,17 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
             }
         }
 
-        // 2. 初始流量：有效径流（降水扣除蒸发损失，m/yr）+ 冰川融水 × 像元面积（m²），并叠加邻区边界入流。
-        //    干旱区降水不足以抵消蒸发，径流为零，不产生常流河与湖泊。
+        // 2. 初始流量：地表有效径流扣除地下水入渗后形成快速径流，入渗部分按基流比例缓慢回归河道，
+        //    并叠加冰川融水与邻区边界入流。干旱区降水不足以抵消蒸发，径流为零，不产生常流河与湖泊。
         var runoff = new float[length];
         var discharge = new float[length];
         for (var i = 0; i < length; i++)
         {
-            var runoffMeters = Math.Max(0f, grid.Precipitation[i] - EvaporationLossFactor * grid.Evaporation[i]) * 0.001f +
-                               Math.Max(0f, grid.GlacierMelt[i]);
+            var surfaceWater = Math.Max(0f, grid.Precipitation[i] - EvaporationLossFactor * grid.Evaporation[i]) * 0.001f;
+            var melt = Math.Max(0f, grid.GlacierMelt[i]);
+            var infiltration = Math.Min(surfaceWater + melt, Math.Max(0f, grid.Infiltration[i]));
+            var baseflow = infiltration * BaseflowReturnFraction;
+            var runoffMeters = Math.Max(0f, surfaceWater + melt - infiltration) + baseflow;
             runoff[i] = runoffMeters;
             discharge[i] = runoffMeters * cellArea;
         }

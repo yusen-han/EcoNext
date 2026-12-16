@@ -19,6 +19,9 @@ public readonly record struct GeologySampleContext(
 {
     /// <summary>同一位置的板块构造采样；未配置板块模型时为 null。</summary>
     public TectonicSample? Tectonics { get; init; }
+
+    /// <summary>同一位置的区域气候采样（气温、降水、蒸发等）；未提供时为 null。</summary>
+    public ClimateSample? Climate { get; init; }
 }
 
 /// <summary>岩性大类。</summary>
@@ -30,6 +33,50 @@ public enum LithologyClass
     Metamorphic
 }
 
+/// <summary>同一位置多种岩性的占比（各分量之和为 1）。</summary>
+public readonly record struct LithologyMix(
+    double Granite,
+    double Basalt,
+    double Andesite,
+    double Tuff,
+    double Sandstone,
+    double Limestone,
+    double Shale,
+    double Marble,
+    double Gneiss)
+{
+    public double Get(ushort materialId) => materialId switch
+    {
+        VoxelMaterials.Granite => Granite,
+        VoxelMaterials.Basalt => Basalt,
+        VoxelMaterials.Andesite => Andesite,
+        VoxelMaterials.Tuff => Tuff,
+        VoxelMaterials.Sandstone => Sandstone,
+        VoxelMaterials.Limestone => Limestone,
+        VoxelMaterials.Shale => Shale,
+        VoxelMaterials.Marble => Marble,
+        VoxelMaterials.Gneiss => Gneiss,
+        _ => 0
+    };
+
+    public double Total => Granite + Basalt + Andesite + Tuff + Sandstone + Limestone + Shale + Marble + Gneiss;
+
+    public ushort DominantMaterialId()
+    {
+        var best = VoxelMaterials.Granite;
+        var bestValue = Granite;
+        if (Basalt > bestValue) { best = VoxelMaterials.Basalt; bestValue = Basalt; }
+        if (Andesite > bestValue) { best = VoxelMaterials.Andesite; bestValue = Andesite; }
+        if (Tuff > bestValue) { best = VoxelMaterials.Tuff; bestValue = Tuff; }
+        if (Sandstone > bestValue) { best = VoxelMaterials.Sandstone; bestValue = Sandstone; }
+        if (Limestone > bestValue) { best = VoxelMaterials.Limestone; bestValue = Limestone; }
+        if (Shale > bestValue) { best = VoxelMaterials.Shale; bestValue = Shale; }
+        if (Marble > bestValue) { best = VoxelMaterials.Marble; bestValue = Marble; }
+        if (Gneiss > bestValue) { best = VoxelMaterials.Gneiss; }
+        return best;
+    }
+}
+
 public readonly record struct GeologySample(
     double Hardness,
     double Solubility,
@@ -38,8 +85,14 @@ public readonly record struct GeologySample(
     ushort BedrockMaterialId,
     double SedimentGrainSizeMeters)
 {
-    /// <summary>岩性大类（侵入岩、喷出岩、沉积岩、变质岩）。</summary>
+    /// <summary>岩性大类（侵入岩、喷出岩、沉积岩、变质岩），取占比最大的岩性。</summary>
     public LithologyClass Lithology { get; init; }
+
+    /// <summary>该位置各岩性的连续占比；未提供时仅以 <see cref="BedrockMaterialId"/> 表达。</summary>
+    public LithologyMix LithologyMix { get; init; }
+
+    /// <summary>渗透性（0..1），用于地下水入渗与流动。</summary>
+    public double Permeability { get; init; }
 }
 
 /// <summary>板块边界类型。</summary>

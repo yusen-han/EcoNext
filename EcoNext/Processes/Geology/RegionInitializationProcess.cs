@@ -21,11 +21,12 @@ public sealed class RegionInitializationProcess : IRegionScaleProcess
                 var worldX = definition.GetWorldX(grid.GlobalSampleX(x));
                 var macro = world.SampleMacro(worldX, worldY);
                 var position = new WorldPosition(worldX, worldY, macro.InitialElevationMeters);
+                var climate = world.SampleClimate(worldX, worldY, macro.InitialElevationMeters, macro);
                 var geology = world.Geology.Sample(new GeologySampleContext(definition, position, macro)
                 {
-                    Tectonics = world.SampleTectonics(worldX, worldY)
+                    Tectonics = world.SampleTectonics(worldX, worldY),
+                    Climate = climate
                 });
-                var climate = world.SampleClimate(worldX, worldY, macro.InitialElevationMeters, macro);
                 grid.BaseElevation[index] = (float)macro.InitialElevationMeters;
                 grid.Elevation[index] = (float)macro.InitialElevationMeters;
                 grid.Hardness[index] = (float)geology.Hardness;
@@ -37,6 +38,8 @@ public sealed class RegionInitializationProcess : IRegionScaleProcess
                 grid.Precipitation[index] = (float)climate.PrecipitationMillimetersPerYear;
                 grid.Temperature[index] = (float)climate.TemperatureCelsius;
                 grid.Evaporation[index] = (float)climate.EvaporationMillimetersPerYear;
+                grid.Permeability[index] = (float)geology.Permeability;
+                grid.WaterTable[index] = (float)macro.InitialElevationMeters;
                 grid.WaterSurface[index] = (float)macro.InitialElevationMeters;
             }
         }

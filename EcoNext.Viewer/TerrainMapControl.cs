@@ -37,6 +37,9 @@ public sealed class TerrainMapControl : Control
     private double _centerX = 64;
     private double _centerY = 64;
     private double _scale = 6;
+    private double _sectionHeightMeters = 4096;
+    private double _densityMinZ = -200;
+    private double _densityMaxZ = 100;
     private Point _dragOrigin;
     private bool _dragging;
     private Point? _mousePosition;
@@ -61,6 +64,54 @@ public sealed class TerrainMapControl : Control
         {
             if (_layer == value) return;
             _layer = value;
+            ResetLayerState();
+            Invalidate();
+            UpdateStatus();
+        }
+    }
+
+    /// <summary>地表材料图层的截面高度（米）：从该高度向下扫描显示最上层非空气体素。</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public double SectionHeightMeters
+    {
+        get => _sectionHeightMeters;
+        set
+        {
+            value = Math.Clamp(value, -2048, 4096);
+            if (Math.Abs(_sectionHeightMeters - value) < 1e-6) return;
+            _sectionHeightMeters = value;
+            ResetLayerState();
+            Invalidate();
+            UpdateStatus();
+        }
+    }
+
+    /// <summary>地下密度图层的统计高度区间下限（米）。</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public double DensityMinZ
+    {
+        get => _densityMinZ;
+        set
+        {
+            value = Math.Clamp(value, -2048, 4096);
+            if (Math.Abs(_densityMinZ - value) < 1e-6) return;
+            _densityMinZ = value;
+            ResetLayerState();
+            Invalidate();
+            UpdateStatus();
+        }
+    }
+
+    /// <summary>地下密度图层的统计高度区间上限（米）。</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public double DensityMaxZ
+    {
+        get => _densityMaxZ;
+        set
+        {
+            value = Math.Clamp(value, -2048, 4096);
+            if (Math.Abs(_densityMaxZ - value) < 1e-6) return;
+            _densityMaxZ = value;
             ResetLayerState();
             Invalidate();
             UpdateStatus();
@@ -271,7 +322,7 @@ public sealed class TerrainMapControl : Control
                 for (var i = 0; i < cols; i++)
                 {
                     var worldX = definition.GetWorldX((long)(cellX0 + i) * cellSize + cellSize / 2);
-                    var color = OverviewSampler.SampleColor(world, layer, worldX, worldY);
+                    var color = OverviewSampler.SampleColor(world, layer, worldX, worldY, _densityMinZ, _densityMaxZ);
                     pixels[i + j * cols] = color.R << 16 | color.G << 8 | color.B;
                 }
             }
@@ -328,7 +379,8 @@ public sealed class TerrainMapControl : Control
                 TerrainTile tile;
                 try
                 {
-                    tile = await TerrainTileBuilder.BuildAsync(world, layer, chunkX, chunkY, cancellationToken)
+                    tile = await TerrainTileBuilder.BuildAsync(world, layer, chunkX, chunkY,
+                        _sectionHeightMeters, _densityMinZ, _densityMaxZ, cancellationToken)
                         .ConfigureAwait(false);
                 }
                 finally
@@ -524,6 +576,10 @@ public sealed class TerrainMapControl : Control
         var overview = _scale < OverviewScaleThreshold;
 
         var parts = new List<string> { MapLayers.DisplayName(layer) };
+        if (layer == MapLayer.SurfaceMaterial && _sectionHeightMeters < settings.MaximumElevationMeters - 1)
+            parts.Add($"截面 {_sectionHeightMeters:0} m");
+        if (layer == MapLayer.UndergroundDensity)
+            parts.Add($"区间 {_densityMinZ:0}~{_densityMaxZ:0} m");
         if (_mousePosition is { } mouse)
         {
             var (sampleX, sampleY) = ScreenToSample(mouse.X, mouse.Y);
@@ -539,12 +595,14 @@ public sealed class TerrainMapControl : Control
             if (overview)
             {
                 parts.Add(OverviewSampler.FormatAnalytic(world, layer,
-                    globalX * settings.HorizontalVoxelSizeMeters, globalY * settings.HorizontalVoxelSizeMeters));
+                    globalX * settings.HorizontalVoxelSizeMeters, globalY * settings.HorizontalVoxelSizeMeters,
+                    _densityMinZ, _densityMaxZ));
             }
             else if (MapLayers.IsVector(layer) || MapLayers.IsAnalyticTile(layer))
             {
                 parts.Add(OverviewSampler.FormatAnalytic(world, layer,
-                    globalX * settings.HorizontalVoxelSizeMeters, globalY * settings.HorizontalVoxelSizeMeters));
+                    globalX * settings.HorizontalVoxelSizeMeters, globalY * settings.HorizontalVoxelSizeMeters,
+                    _densityMinZ, _densityMaxZ));
             }
             else if (_tiles.TryGetValue((tileX, tileY), out var tile))
             {

@@ -46,15 +46,17 @@ public static class TerrainTileBuilder
     private const float LightZ = 0.679f;
 
     public static Task<TerrainTile> BuildAsync(TerrainWorld world, MapLayer layer, int chunkX, int chunkY,
-        CancellationToken cancellationToken)
+        double sectionTopMeters, double densityMinZ, double densityMaxZ, CancellationToken cancellationToken)
     {
         if (layer == MapLayer.SurfaceMaterial)
-            return BuildMaterialAsync(world, chunkX, chunkY, cancellationToken);
+            return BuildMaterialAsync(world, chunkX, chunkY, sectionTopMeters, cancellationToken);
+        if (layer == MapLayer.UndergroundDensity)
+            return BuildDensityAsync(world, chunkX, chunkY, densityMinZ, densityMaxZ, cancellationToken);
         return Task.Run(() => BuildScalar(world, layer, chunkX, chunkY, cancellationToken), cancellationToken);
     }
 
     private static async Task<TerrainTile> BuildMaterialAsync(TerrainWorld world, int chunkX, int chunkY,
-        CancellationToken cancellationToken)
+        double sectionTopMeters, CancellationToken cancellationToken)
     {
         var definition = world.Definition;
         var settings = definition.Settings;
@@ -92,8 +94,12 @@ public static class TerrainTileBuilder
                 var materials = chunk.StorageMaterialIds.Span;
                 var storageSize = chunk.StorageSize;
                 var halo = chunk.HaloSize;
+                var chunkBaseZ = (long)chunks[zc].Coordinate.Z * size;
                 for (var z = size - 1; z >= 0; z--)
                 {
+                    // 从截面高度向下扫描：忽略截面以上的体素。
+                    var worldZ = settings.MinimumElevationMeters + (chunkBaseZ + z) * settings.VerticalVoxelSizeMeters;
+                    if (worldZ > sectionTopMeters + 1e-6) continue;
                     var index = x + halo + storageSize * (y + halo + storageSize * (z + halo));
                     var id = materials[index];
                     if (id == VoxelMaterials.Air) continue;
@@ -168,6 +174,63 @@ public static class TerrainTileBuilder
         var bitmap = CreateBitmap(size, size, pixels);
         return new TerrainTile(chunkX, chunkY, size, MapLayer.SurfaceMaterial, bitmap, [], groundElevation,
             waterDepth, topIds);
+    }
+
+    private static async Task<TerrainTile> BuildDensityAsync(TerrainWorld world, int chunkX, int chunkY,
+        double densityMinZ, double densityMaxZ, CancellationToken cancellationToken)
+    {
+        var definition = world.Definition;
+        var settings = definition.Settings;
+        var size = settings.ChunkSize;
+        var zCount = definition.VerticalChunkCount;
+        var chunks = new VoxelChunk[zCount];
+        for (var z = 0; z < zCount; z++)
+            chunks[z] = await world.GenerateChunkAsync(new ChunkCoordinate(chunkX, chunkY, z), cancellationToken)
+                .ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var low = Math.Min(densityMinZ, densityMaxZ);
+        var high = Math.Max(densityMinZ, densityMaxZ);
+        var minElevation = settings.MinimumElevationMeters;
+        var vertical = settings.VerticalVoxelSizeMeters;
+        var totalZ = zCount * size;
+        var zStart = Math.Clamp((int)Math.Ceiling((low - minElevation) / vertical), 0, totalZ);
+        var zEnd = Math.Clamp((int)Math.Ceiling((high - minElevation) / vertical), 0, totalZ);
+        var totalVoxels = Math.Max(1, zEnd - zStart);
+
+        var palette = chunks[0].Palette;
+        var nonSolid = new bool[palette.Materials.Max(m => m.Id) + 1];
+        foreach (var material in palette.Materials) nonSolid[material.Id] = material.IsAir || material.IsFluid;
+
+        var length = size * size;
+        var values = new float[length];
+        for (var zc = 0; zc < zCount; zc++)
+        {
+            var core = chunks[zc].Core.MaterialIds.Span;
+            var baseZ = (long)zc * size;
+            for (var lz = 0; lz < size; lz++)
+            {
+                var globalZ = baseZ + lz;
+                if (globalZ < zStart || globalZ >= zEnd) continue;
+                for (var y = 0; y < size; y++)
+                for (var x = 0; x < size; x++)
+                {
+                    var id = core[x + size * (y + size * lz)];
+                    if (id < nonSolid.Length && !nonSolid[id]) values[x + y * size] += 1f;
+                }
+            }
+        }
+
+        var pixels = new int[length];
+        for (var i = 0; i < length; i++)
+        {
+            values[i] /= totalVoxels;
+            var color = MapLayers.Colorize(MapLayer.UndergroundDensity, values[i]);
+            pixels[i] = Pack(color.R, color.G, color.B, 1f);
+        }
+
+        var bitmap = CreateBitmap(size, size, pixels);
+        return new TerrainTile(chunkX, chunkY, size, MapLayer.UndergroundDensity, bitmap, values);
     }
 
     private static TerrainTile BuildScalar(TerrainWorld world, MapLayer layer, int chunkX, int chunkY,

@@ -24,6 +24,8 @@ public sealed class KarstChemicalWeatheringProcess : IChemicalWeatheringProcess
                 var region = context.RegionSampler.Sample(globalX, globalY);
                 var macro = context.World.SampleMacro(worldX, worldY);
                 var tectonic = context.World.SampleTectonics(worldX, worldY);
+                var climate = new ClimateSample(region.TemperatureCelsius, 101325, 0.5, default,
+                    region.PrecipitationMillimetersPerYear, region.EvaporationMillimetersPerYear, 0, 0);
                 for (var z = 0; z < context.StorageSize; z++)
                 {
                     var index = context.StorageIndex(x, y, z);
@@ -35,16 +37,20 @@ public sealed class KarstChemicalWeatheringProcess : IChemicalWeatheringProcess
                     var position = new WorldPosition(worldX, worldY, worldZ);
                     var geology = context.World.Geology.Sample(new GeologySampleContext(definition, position, macro)
                     {
-                        Tectonics = tectonic
+                        Tectonics = tectonic,
+                        Climate = climate
                     });
                     if (geology.Solubility < 0.2) continue;
+                    // 区域地下水过程给出的地下水位优先；未提供时回退到解析地下水模型。
                     var groundwater = context.World.Groundwater?.Sample(new GroundwaterSampleContext(
                         definition, position, region.ElevationMeters, geology.Solubility,
                         region.PrecipitationMillimetersPerYear));
-                    var waterTable = groundwater?.WaterTableElevationMeters ?? Math.Min(
-                        region.ElevationMeters - minimumDepth * 0.25,
-                        settings.SeaLevelMeters + Math.Sqrt(Math.Max(0, region.ElevationMeters - settings.SeaLevelMeters)) * 9 +
-                        region.PrecipitationMillimetersPerYear * 0.004);
+                    var waterTable = region.WaterTableElevationMeters > settings.SeaLevelMeters - 1
+                        ? region.WaterTableElevationMeters
+                        : groundwater?.WaterTableElevationMeters ?? Math.Min(
+                            region.ElevationMeters - minimumDepth * 0.25,
+                            settings.SeaLevelMeters + Math.Sqrt(Math.Max(0, region.ElevationMeters - settings.SeaLevelMeters)) * 9 +
+                            region.PrecipitationMillimetersPerYear * 0.004);
                     var saturation = groundwater?.Saturation ?? Math.Exp(-Math.Abs(worldZ - waterTable) / 180);
                     var depthFactor = Noise.SmoothStep(minimumDepth, minimumDepth + 100, depth) *
                                       (1 - Noise.SmoothStep(900, 1400, depth));

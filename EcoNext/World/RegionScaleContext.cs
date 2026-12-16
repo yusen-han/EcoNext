@@ -28,6 +28,11 @@ public sealed class RegionGrid
         GlacierThickness = new float[length];
         GlacierMelt = new float[length];
         VolcanicThickness = new float[length];
+        Permeability = new float[length];
+        WaterTable = new float[length];
+        Infiltration = new float[length];
+        GroundwaterFlow = new float[length];
+        WindDeposit = new float[length];
     }
 
     public RegionCoordinate Coordinate { get; }
@@ -55,6 +60,16 @@ public sealed class RegionGrid
     public float[] GlacierMelt { get; }
     /// <summary>火山机构/熔岩台地相对基底的新增高程（米），0 表示非火山岩区。</summary>
     public float[] VolcanicThickness { get; }
+    /// <summary>渗透性（0..1），由岩性占比加权得到。</summary>
+    public float[] Permeability { get; }
+    /// <summary>地下水位高程（米）。</summary>
+    public float[] WaterTable { get; }
+    /// <summary>地下水年入渗补给量（m/yr，水当量）。</summary>
+    public float[] Infiltration { get; }
+    /// <summary>地下水比流量（m/yr，达西通量大小）。</summary>
+    public float[] GroundwaterFlow { get; }
+    /// <summary>风成沉积厚度（米），0 表示无风成沉积。</summary>
+    public float[] WindDeposit { get; }
 
     public int Index(int x, int y)
     {
