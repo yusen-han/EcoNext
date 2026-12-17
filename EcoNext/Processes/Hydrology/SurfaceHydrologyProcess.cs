@@ -22,7 +22,7 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
     private const float BaseflowReturnFraction = 0.6f;
 
     public string Id => "terrain.hydrology.surface";
-    public int Version => 6;
+    public int Version => 7;
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine", "terrain.glacial.ice", "terrain.groundwater.recharge"];
     public IReadOnlyList<string> ProvidedFields { get; } =
@@ -97,10 +97,10 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
             runoff[i] = runoffMeters;
             discharge[i] = runoffMeters * cellArea;
         }
-        AddIncoming(discharge, size, context.Boundaries.West, 0);
-        AddIncoming(discharge, size, context.Boundaries.East, 1);
-        AddIncoming(discharge, size, context.Boundaries.South, 2);
-        AddIncoming(discharge, size, context.Boundaries.North, 3);
+        AddIncoming(discharge, filled, size, context.Boundaries.West, 0);
+        AddIncoming(discharge, filled, size, context.Boundaries.East, 1);
+        AddIncoming(discharge, filled, size, context.Boundaries.South, 2);
+        AddIncoming(discharge, filled, size, context.Boundaries.North, 3);
 
         // 3. 按汇流面从高到低累积：洼地/海洋沿溢流父指针，其余沿 D8 最陡下降。
         var order = new int[length];
@@ -157,20 +157,26 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
             var y = cell / size;
             // 仅核心区的河道参与刻蚀，避免邻区 halo 河段单侧切割核心边界造成接缝。
             if (!grid.IsCore(x, y)) continue;
-            var width = Math.Clamp(0.55f * MathF.Pow(flowDischarge / 100000f, 0.42f), 1.2f, 4.5f);
-            var depth = Math.Clamp(0.6f + 0.12f * MathF.Sqrt(flowDischarge / 300000f),
-                MinimumWaterVoxels, 2.8f) * vertical;
+            var width = Math.Clamp(0.62f * MathF.Pow(flowDischarge / 100000f, 0.42f), 1.4f, 5.5f);
+            // 河深随流量渐进增大：源头处浅于一个体素只刻出干谷，流量增大后才出现水面，避免河道平头截断。
+            var depth = Math.Clamp(0.25f + 0.55f * MathF.Sqrt(flowDischarge / 700000f), 0.3f, 2.4f) * vertical;
             var radius = width * 0.5f;
-            var bank = 1.8f;
-            var reach = (int)MathF.Ceiling(radius + bank);
+            var bank = 3.0f;
+            var reach = (int)MathF.Ceiling(radius + bank) + 1;
             var surface = filled[cell];
+            // 河道平面摆动（曲流）：沿程平滑噪声偏移河槽中心，打破 D8 路径的网格折线感。
+            var seed = settings.Seed;
+            var meanderX = 0.6 * Noise.Fbm2(x / 19.0, y / 19.0, seed + 811, 3);
+            var meanderY = 0.6 * Noise.Fbm2(x / 19.0 + 13.7, y / 19.0 - 5.3, seed + 823, 3);
             for (var dy = -reach; dy <= reach; dy++)
             for (var dx = -reach; dx <= reach; dx++)
             {
                 var nx = x + dx;
                 var ny = y + dy;
                 if (!grid.IsCore(nx, ny)) continue;
-                var distance = MathF.Sqrt(dx * dx + dy * dy);
+                var ex = dx - meanderX;
+                var ey = dy - meanderY;
+                var distance = MathF.Sqrt((float)(ex * ex + ey * ey));
                 // 平滑横断面：河槽中心满深度，河岸向外平滑衰减，避免 1 像素深坑与陡壁。
                 var weight = (float)Noise.SmoothStep(radius + bank, radius - 0.4f, distance);
                 if (weight <= 0.001f) continue;
@@ -235,11 +241,16 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
         elevation < seaLevel ||
         (filled - elevation > lakeThreshold && runoffMeters > MinimumRunoffMeters);
 
-    private static void AddIncoming(float[] discharge, int size, BoundaryFlux flux, int edge)
+    /// <summary>
+    /// 把邻区入流注入到该边的最低洼格点（真实河道出口），而不是整条边均匀摊开，
+    /// 避免在区域边界上凭空出现一条等宽的直河与流量接缝。
+    /// </summary>
+    private static void AddIncoming(float[] discharge, float[] filled, int size, BoundaryFlux flux, int edge)
     {
         var incoming = Math.Max(0, -flux.WaterFlow);
         if (incoming <= 0) return;
-        var addition = (float)(incoming / size);
+        var outlet = 0;
+        var lowest = float.MaxValue;
         for (var i = 0; i < size; i++)
         {
             var index = edge switch
@@ -249,7 +260,13 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
                 2 => i,
                 _ => (size - 1) * size + i
             };
-            discharge[index] += addition;
+            if (filled[index] < lowest)
+            {
+                lowest = filled[index];
+                outlet = index;
+            }
         }
+
+        discharge[outlet] += (float)incoming;
     }
 }

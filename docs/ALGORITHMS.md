@@ -150,28 +150,27 @@
 ### 2.2 宏观地形 `ContinuousMacroTerrainModel`
 
 **位置**：`EcoNext/Processes/Geology/ContinuousMacroTerrainModel.cs`  
-**接口**：`IMacroTerrainModel`；`Id = terrain.macro.continuous`，`Version = 4`
+**接口**：`IMacroTerrainModel`；`Id = terrain.macro.continuous`，`Version = 5`
 
 **输入**：世界坐标 `(x, y)`、`WorldDefinition`、可选 `ITectonicModel`。
 
 **算法**：
 
-1. **域扭曲**：`warpX/Y = Fbm2(x/90km, y/90km [+ 偏移], seed+11/17, 4) · 18 km`，得到 `(wx, wy)`。
-2. **大陆场**：`continental = Fbm2(wx/72km, wy/72km, seed+23, 3)`（只用 3 个倍频，特征尺度 72/36/18 km，避免高频把海岸线打碎成岛）。`continentalCrust = SmoothStep(−0.34, 0.30, continental)`，`oceanicCrust = 1 − continentalCrust`。
+1. **域扭曲**：`warpX/Y = Fbm2(x/120km, y/120km, seed+11/17, 4)·22 km + Fbm2(x/26km, y/26km, seed+13/19, 3)·2.6 km`，并带固定原点平移（默认 `(112 km, -144 km)`）使默认视野包含海岸、山地与河流；得到 `(wx, wy)`。
+2. **大陆场**：`continental = Fbm2(wx/130km, wy/130km, seed+23, 4)`（130/65/32/16 km）。`continentalCrust = SmoothStep(−0.30, 0.22, continental)`，`oceanicCrust = 1 − continentalCrust`。
 3. **构造噪声**：
-   - `upliftNoise = SmoothStep(−0.05, 0.58, Fbm2(wx/39km, wy/17km, seed+37, 5))`（各向异性拉伸）；
+   - `upliftNoise = SmoothStep(−0.12, 0.52, Fbm2(wx/52km, wy/24km, seed+37, 5))`（各向异性拉伸）；
    - `subsidenceNoise = SmoothStep(0.08, 0.62, −Fbm2(wx/31km, wy/31km, seed+41, 4))`；
-   - `ridge = Ridged2(wx/18km, wy/12km, seed+43, 5)`；
-   - `detail = Fbm2(wx/5.3km, wy/5.3km, seed+47, 5)`。
+   - `ridge = Ridged2(wx/22km, wy/13km, seed+43, 6)`。
 4. **板块指导（不决定陆洋）**：若存在板块模型，采样 `plate = tectonics.Sample(position)`；`stressNoise = 0.5 + 0.5·Fbm2(wx/26km, wy/16km, seed+53, 4)`，`smoothing = 0.45 + 0.55·stressNoise`；
    `plateUplift = SmoothStep(0.05, 0.9, clamp(plate.UpliftRate/0.0095,0,1)) · smoothing`；
    `plateSubsidence = SmoothStep(0.05, 0.9, clamp(plate.SubsidenceRate/0.005,0,1)) · smoothing`。
 5. **抬升/沉降/起伏潜力**：
-   - `uplift = clamp(upliftNoise·(0.35+0.65·continentalCrust)·(1+0.35·plateUplift) + plateUplift·0.15·continentalCrust)`；
-   - `subsidence = clamp(subsidenceNoise·0.8 + plateSubsidence·0.35)`；
-   - `relief = clamp(0.16 + uplift·0.68 + |continental|·0.35 − subsidence·0.16)`。
-6. **陆海骨架**：`landness = SmoothStep(0.04, 0.28, continental)`（造山只发生在陆块内部）；`baseElevation = seaLevel − 380 + continental·3200`；`ridgePower = ridge^1.9`；`orogeny = uplift·landness·ridgePower·3700`；`tectonicRelief = orogeny − subsidence·(240 + 260·continentalCrust)`；`skeleton = baseElevation + tectonicRelief`。
-7. **细节抑制**：`quiet = SmoothStep(80, 900, |skeleton − seaLevel|)`，近海平面 80 m 内细节被压到 4%，900 m 外完全恢复，避免海岸线破碎与内陆水洼；`detailAmplitude = (30 + relief·85)·(0.04 + 0.96·quiet)`；`elevation = skeleton + detail·detailAmplitude + uplift·detail·150·quiet`。
+   - `uplift = clamp(upliftNoise·(0.30+0.70·continentalCrust)·(0.85+0.55·plateUplift) + plateUplift·0.28·continentalCrust)`；
+   - `subsidence = clamp(subsidenceNoise·0.75 + plateSubsidence·0.35)`；
+   - `relief = clamp(0.14 + uplift·0.72 + |continental|·0.30 − subsidence·0.14)`。
+6. **陆海骨架**：`landness = SmoothStep(0.02, 0.26, continental)`（造山只发生在陆块内部）；`shelf = SmoothStep(−0.32, 0.06, continental)`；`baseElevation = seaLevel − 460 + continental·3050 + shelf·140`；`ridgePower = ridge^2.05`；`orogeny = uplift·landness·ridgePower·4300`；`plateau = uplift·landness·260`；`tectonicRelief = orogeny + plateau − subsidence·(240 + 280·continentalCrust)`；`skeleton = baseElevation + tectonicRelief`。
+7. **细节抑制与多尺度起伏**：`quiet = SmoothStep(15, 260, |skeleton − seaLevel|)`，`detailAmplitude = (20 + relief·82)·(0.05 + 0.95·quiet)`；`rolling = Fbm2(wx/7km, wy/7km, seed+47, 5)`；`fine = Fbm2(wx/1.6km, wy/1.6km, seed+59, 5, 2.0, 0.55)`；`micro = Fbm2(wx/350, wy/350, seed+61, 3)`；`gully = Ridged2(wx/3.2km, wy/3.2km, seed+67, 4)`；`dissected = Ridged2(wx/850, wy/850, seed+71, 4)`；`elevation = skeleton + rolling·A + fine·0.52A + micro·(1.2+4.2·quiet) + (gully−0.35)·uplift·landness·120·quiet + (dissected−0.45)·(3.5+22·relief·quiet)`。
 8. **截断**：`[MinimumElevation + VerticalVoxelSize, MaximumElevation − VerticalVoxelSize]`。
 9. **其他输出**：
    - `crustalThickness = 24000 + continentalCrust·19000 + Fbm2(wx/34km, wy/34km, seed+31, 4)·3500 + plateUplift·2500`；
@@ -388,14 +387,14 @@
 **位置**：`EcoNext/Processes/Erosion/FluvialErosionProcess.cs`  
 **接口**：`IFluvialErosionProcess`、`ISedimentTransportProcess`；`Id = terrain.erosion.fluvial`，`Version = 4`；`RequiresNonLocalDrainage = true`
 
-**参数**：`m = 0.5`，`n = 1.0`，`K0 = 2.2e-6`，输沙系数 `Kc = 0.25`，悬移比例 `0.12`，Courant 限制 `0.45`；迭代 `GeologicalTime.Iterations(settings, 40, 160)`，单步 `StepYears = GeologicalTimeYears / iterations`。
+**参数**：`m = 0.5`，`n = 1.0`，`K0 = 3.6e-6`，输沙系数 `Kc = 0.25`，悬移比例 `0.12`，Courant 限制 `0.45`，MFD 分流指数 `p = 1.1`；迭代 `GeologicalTime.Iterations(settings, 40, 160)`，单步 `StepYears = GeologicalTimeYears / iterations`。
 
 **每步算法**：
 
 1. **优先队列填洼（Priority-Flood）**：把四边所有格点入队（键为高程），出队后对 4 邻域未访问格设置 `filled[next] = max(elevation[next], filled[current] + 1e-4)` 并入队。这样每个洼地得到一条通往外部的溢流路径，`filled` 是无洼地的汇流面。
 2. **D8 流向**：对每格在 8 邻域中选 `filled` 最低且比自身低 `>1e-6` 的邻居作为接收点 `receiver`；无则 `−1`（边界出口）。
 3. **汇流顺序**：按 `filled` 降序排序（平局按索引升序），保证上游先处理。
-4. **汇流面积**：`accumulation[i]` 初始为 `cellArea = spacing²`，按顺序把每格累积量加到其接收点。
+4. **汇流面积（多流向 MFD）**：`accumulation[i]` 初始为 `cellArea = spacing²`；按 `filled` 降序，对每格把来水按 8 邻域中所有更低邻居的 `slope^1.1` 权重比例分配（`slope = drop/(spacing·距离系数)`），避免单流向 D8 的平行河道与方向锁定。
 5. **侵蚀/淤积**（按顺序处理每格）：
    - 硬度修正：`erodibility = K0·(1 − 0.78·hardness)`；`sedimentCapacity = Kc·(1 − 0.7·hardness)·accumulation^m`。
    - 坡度 `slope = max(0, filled[cell] − filled[target]) / spacing`；实际高差 `actualDrop = elevation[cell] − elevation[target]`。
@@ -521,7 +520,7 @@
 
 **位置**：`EcoNext/Processes/Hydrology/SurfaceHydrologyProcess.cs`；`Id = terrain.hydrology.surface`，`Version = 6`，依赖滑塌、海岸、冰川、地下水
 
-**参数**：填洼增量 `5e-4`，蒸发损失系数 `0.55`，最小产流 `0.05 m`，河道阈值 `7e5`，湖泊阈值 `1.5` 体素，最小水深 `1.0` 体素，河道水面 `1.0` 体素，基流回归比例 `0.6`。
+**参数**：填洼增量 `5e-4`，蒸发损失系数 `0.55`，最小产流 `0.05 m`，河道阈值 `7e5`，湖泊阈值 `1.5` 体素，最小水深 `1.0` 体素，河道水面 `1.0` 体素，基流回归比例 `0.6`，河岸过渡宽度 `3.0` 格，曲流偏移幅度 `0.6` 格。
 
 **算法**：
 
@@ -532,15 +531,15 @@
    - 入渗 `infiltration = min(surfaceWater + melt, max(0, Infiltration))`；
    - 基流回归 `baseflow = 0.6·infiltration`；
    - 本地产流 `runoff = max(0, surfaceWater + melt − infiltration) + baseflow`（m/yr）；`discharge = runoff·cellArea`（m³/yr）；
-   - 叠加邻区边界入流：`Boundaries.West/East/South/North` 中 `-WaterFlow > 0` 的部分平均分配到对应边所有格。
+   - 叠加邻区边界入流：`Boundaries.West/East/South/North` 中 `-WaterFlow > 0` 的部分注入对应边上 `filled` 最低的出口格，避免整条边均匀摊开形成直线接缝。
 3. **汇流累积**：按 `filled` 降序排序；对每格：
    - 若为**静水**（`elevation < seaLevel`，或 `filled − elevation > 1.5·垂直体素` 且 `runoff > 0.05 m`）且有父指针，则把流量交给 `parent`；
    - 否则在 8 邻域中找 `filled` 最低且低于自身 `1e-6` 的格作为接收点，流量交给它；无接收点则交给 `parent`（或流出区域）。
 4. **河网提取与河道刻蚀**：
    - 跳过静水格；`discharge < 7e5 m³/yr` 不形成河道；仅核心区河道参与刻蚀；
-   - 河宽 `width = clamp(0.55·(Q/1e5)^0.42, 1.2, 4.5)` 格；
-   - 河深 `depth = clamp(0.6 + 0.12·√(Q/3e5), 1.0, 2.8)·垂直体素`；
-   - 半宽 `radius = width/2`，河岸过渡 `bank = 1.8` 格；在 `ceil(radius + bank)` 半径内对核心区格计算横向权重 `w = SmoothStep(radius + bank, radius − 0.4, distance)`（中心满深度、河岸平滑衰减），`carve = max(carve, depth·w)`，并记录最高水面 `riverSurface = max(riverSurface, filled[cell])`。
+   - 河宽 `width = clamp(0.62·(Q/1e5)^0.42, 1.4, 5.5)` 格；
+   - 河深 `depth = clamp(0.25 + 0.55·√(Q/7e5), 0.3, 2.4)·垂直体素`（随流量渐增，源头浅于一个体素只刻干谷）；
+   - 半宽 `radius = width/2`，河岸过渡 `bank = 3.0` 格；河槽中心叠加平滑噪声曲流偏移 `meander = 0.6·Fbm2(x/19, y/19)`；在 `ceil(radius + bank)+1` 半径内对核心区格计算横向权重 `w = SmoothStep(radius + bank, radius − 0.4, distance)`，`carve = max(carve, depth·w)`，并记录最高水面 `riverSurface = max(riverSurface, filled[cell])`。
 5. **写回核心区**：
    - 静水格：水面 = `filled`；若现有水深不足 `1·垂直体素`，下切到 `filled − 垂直体素` 保证至少一个体素水深（浅海、湖泊）；干洼地（`filled − elevation` 不够或产流不足）保持干地；
    - 有河道刻蚀的格：`carved = newElevation − carve`：
@@ -564,8 +563,8 @@
 1. 通过 `RegionSampler.Sample(globalX, globalY)` 得到地表高程、坡度、岩性硬度、冰川厚度。
 2. **细节振幅**：
    - 安息角对应坡度 `talusSlope = tan(安息角)`；
-   - 出露因子 `exposed = SmoothStep(0.7·talusSlope, 1.8·talusSlope, 坡度)`（平坦处几乎无细节，陡坡细节强）；
-   - `amplitude = HorizontalVoxelSize·0.22·SurfaceDetailStrength·exposed·(0.5 + 0.5·hardness)`；
+   - 出露因子 `exposed = SmoothStep(0.12·talusSlope, 0.85·talusSlope, 坡度)`（平坦处细节弱，中等以上坡度即有起伏）；
+   - `amplitude = HorizontalVoxelSize·0.42·SurfaceDetailStrength·exposed·(0.5 + 0.5·hardness)`；
    - 冰川覆盖处（`iceThickness > 0`）振幅乘 0.3，冰面更平滑。
 3. **顶面高程**：`surface = elevation + iceThickness`。
 4. **每个体素 z**：
@@ -599,13 +598,14 @@
        3. 土壤带：`depth = elevation − worldZ ≤ soilDepth` 时用 `SelectSurfaceMaterial`；
        4. 否则为 `bedrock`（岩性选择结果）。
    - 校验材料 ID 在调色板内。
-3. **地表覆盖材料** `SelectSurfaceMaterial`：
+3. **地表覆盖材料** `SelectSurfaceMaterial`（以多尺度噪声 `wobble = Fbm2(x/1.4km, y/1.4km, seed+701, 4)·0.20 + Fbm2(x/260, y/260, seed+709, 3)·0.07` 扰动各阈值，使覆盖边界呈自然斑块）：
    - 积雪：`snow = SmoothStep(2, −7, T)`，`> 0.55` 时 `T < −22 °C` 为 `Ice`，否则 `Snow`；
-   - 滨海/干旱沙：`shore = (1 − SmoothStep(5, 70, |elevation − seaLevel|))·(1 − SmoothStep(0.2, 0.8, slope))`；`aridity = SmoothStep(550, 120, P)·SmoothStep(8, 28, T)`；`shore > 0.45` 或 `aridity > 0.62` → `Sand`；
+   - 滨海/干旱沙：`shore = (1 − SmoothStep(1.5, 9, |elevation − seaLevel|))·(1 − SmoothStep(0.15, 0.45, slope))`；`aridity = SmoothStep(550, 120, P)·SmoothStep(8, 28, T)`；`shore > 0.5+0.4·wobble` 或 `aridity > 0.62+wobble` → `Sand`；
    - 风积沙：`WindDeposit > 0.35` 且 `aridity > 0.2` → `Sand`；
-   - 沉积区：`deposition > 0.4` 或 `WaterDepth > 0` 时按粒径分选：`> 0.012` → `Gravel`，`< 0.001` → `Clay`，否则 `Sand`；
-   - 陡坡露岩：`exposed = SmoothStep(0.65, 1.9, slope) > 0.6` → 基岩；
-   - 植被覆盖：`cover = SmoothStep(−4, 12, T)·SmoothStep(0.18, 0.65, moisture)·(1 − aridity)`，`> 0.42` → `GrassSod`，否则 `Soil`。
+   - 冲积区：`deposition = SmoothStep(0.10, 0.02, slope)·SmoothStep(600, 1500, Flow)`；`deposition > 0.62+0.3·wobble` 或 `WaterDepth > 0` 时按粒径分选：`< 0.0006` → `Clay`，否则 `Sand`；
+   - 陡坡露岩：`exposed = SmoothStep(0.85, 2.3, slope)`，`> 0.62+0.10·wobble` → 基岩；
+   - 植被覆盖：`cover = SmoothStep(−4, 12, T)·SmoothStep(0.06, 0.45, moisture)·(1 − aridity)`，`cover + wobble > 0.12` → `GrassSod`，否则 `Soil`。
+   - 土层厚度下限 `max(soilDepth·(1−SmoothStep(0.45,1.9,slope)), 1.15·垂直体素)`，保证顶层体素始终是土壤/草皮/沙等覆盖物而非基岩。
 
 ### 4.3 岩溶化学溶蚀 `KarstChemicalWeatheringProcess`
 
@@ -667,11 +667,10 @@
 
 1. **视口变换**：`屏幕 = (采样坐标 − 中心)·scale + 视口尺寸/2`；`采样 = 中心 + (屏幕 − 视口尺寸/2)/scale`。缩放范围 `[0.0625, 64]` px/体素；滚轮以鼠标为锚点：记录缩放前鼠标下的采样坐标，缩放后修正中心使该采样坐标仍在鼠标下。左键拖动按 `−Δ屏幕/scale` 平移中心。
 2. **瓦片调度**：视口覆盖的区块列 `(tileX, tileY)` 中未加载且未失败的加入待生成列表，按到视口中心的距离升序、受 `MaxPendingRequests = 12` 与信号量（`CPU/2`）限制异步生成；完成或失败后回到 UI 线程刷新。
-3. **地表材料瓦片**：
+3. **地表材料瓦片（4× 超采样）**：
    - 对该列所有 Z 区块自上而下扫描每个采样列（可受截面高度限制），找到最上方非空气体素作为顶部材料；其下连续流体体素计数作为水深；再往下第一个非流体为地表 `groundZ`。
-   - 顶部为流体时按水深（体素数/10 截断到 1）在浅/深水色间插值（淡水与咸水两组色带）。
-   - 顶部为固体时用法线光照着色：用含外圈 1 像素的连续高程场 `shadeHeights`（来自 `RegionSampler`）计算中心差分法线 `n = (−(h_E−h_W)/2, −(h_N−h_S)/2, 1)`，与西北上方光源方向 `(−0.519, −0.519, 0.679)` 做 Lambert 点积，亮度 `clamp(0.30 + 0.95·lambert, 0.30, 1.35)`，乘到材料基色上。外圈 1 像素使跨瓦片法线一致，消除瓦片接缝。
-4. **标量瓦片**：按图层采样区域结果或解析模型（高程、水深、流量、降水、气温、板块距离/火山活动、蒸发、气压、湿度、风速、洋流流速），经色带插值 `Ramp` 上色；高程图层额外叠加上述 Lambert 光照；板块图层按 `PlateId` 取 HSV 色相、陆壳亮洋壳暗，并在距边界 52 km 内按边界类型（会聚红、张裂绿、转换黄）混合。
+   - 每个体素列渲染为 4×4 子像素（8 m 分辨率）；顶部为流体时对水深做双线性插值后按 `d/10` 在浅/深水色间插值；顶部为固体时对含外圈 2 像素的连续高程场 `shadeHeights` 做双线性采样，以子像素中心差分求真实世界坡度法线 `n = (−(h_R−h_L)/Δx, −(h_U−h_D)/Δx, 1)`，与西北上方光源 `(−0.519, −0.519, 0.679)` 做 Lambert 点积，亮度 `clamp(0.30 + 0.95·lambert, 0.30, 1.35)`，乘到材料基色上。瓦片边界按整数像素精确对齐，外圈 2 像素使跨瓦片法线连续。
+4. **标量瓦片**：按图层采样区域结果或解析模型（高程、水深、流量、降水、气温、板块距离/火山活动、蒸发、气压、湿度、风速、洋流流速），经色带插值 `Ramp` 上色；高程图层同样以 4× 超采样与双线性高程法线叠加 Lambert 光照；板块图层按 `PlateId` 取 HSV 色相、陆壳亮洋壳暗，并在距边界 52 km 内按边界类型（会聚红、张裂绿、转换黄）混合。
 5. **地下密度瓦片**：统计所选高度区间 `[minZ, maxZ]` 内每列非空气、非流体体素占比，色带映射。
 6. **宏观概览**：`scale < 1` 时以区块列为单元（每格取区块中心世界坐标）直接调用解析模型取色：板块/火山/风/气压/湿度/降水/气温/蒸发/洋流直接采样，其余图层以宏观初始高程着色；地下密度用宏观高程在区间内的线性占比近似。结果缓存为 `OverviewImage`，视野超出或图层变化时重建（限制 `MaxOverviewCells = 80000`）。
 7. **矢量叠加**：风/洋流图层在屏幕网格（间距 56 px）上采样矢量，长度 `min(1, speed/scaleRef)·20 + 5` px（风 `scaleRef = 12`，洋流 `0.8`），绘制线段与箭头。
@@ -693,19 +692,19 @@
 | 过程 | 关键参数 | 默认值 |
 | --- | --- | --- |
 | 板块构造 | 板块单元 / 边界半宽 / 热点单元 | 200 km / 52 km / 480 km |
-| 宏观地形 | 大陆场倍频 / 细节振幅 / 截断 | 3 倍频(72 km) / 30–115 m / 垂直范围±1体素 |
+| 宏观地形 | 大陆场倍频 / 细节振幅 / 截断 | 4 倍频(130 km) / 20–102 m + 中尺度切割 / 垂直范围±1体素 |
 | 岩性分型 | 层理周期 / 成岩增硬 | 125 m / +0.04（深埋） |
 | 火山 | 中心间距 / 最低活动度 | 3 km / 0.12 |
 | 大气 | 递减率 / 摩擦 / Ekman 偏角 | 6.5 K/km / 0.62 / 25° |
 | 洋流 | Cd / Ekman 深度 / 热膨胀 | 1.3e-3 / 50 m / 2.5e-4 |
 | 气候 | 降水上限 / 蒸发上限 / 融雪系数 | 3000 mm/yr / 2800 mm/yr / 2.5 mm/(°C·d) |
-| 水力侵蚀 | m, n / K0 / Kc / 悬移比例 | 0.5, 1.0 / 2.2e-6 / 0.25 / 0.12 |
+| 水力侵蚀 | m, n / K0 / Kc / 悬移比例 / MFD 指数 | 0.5, 1.0 / 3.6e-6 / 0.25 / 0.12 / 1.1 |
 | 重力滑塌 | 基准扩散系数 / 滑塌系数 | 0.006 m²/yr / 0.16 |
 | 海岸 | 风区 / 波能效率 / 破碎能密度 | 50 km / 0.004 / 5e7 J/m³ |
 | 冰川 | 度日因子 / Glen A, n / 伪时间步 | 0.2 m/yr/°C / 2.4e-24, 3 / 10 yr |
 | 风成 | A, C / Cd / 单步上限 | 0.1, 1.8 / 0.003 / 0.6 m |
 | 地下水 | K 范围 / 最小饱和厚度 / 蒸发扣除 | 1e-8..1e-2 m/s / 2 m / 0.35 |
-| 地表水文 | 河道阈值 / 湖泊阈值 / 基流回归 | 7e5 m³/yr / 1.5 体素 / 0.6 |
-| 体素密度 | 细节系数 / 冰川平滑 | 0.22 / ×0.3 |
-| 体素材料 | 成土 k / 土壤上限 | 3.3 /m / 6 m |
+| 地表水文 | 河道阈值 / 湖泊阈值 / 基流回归 / 河岸宽 / 曲流偏移 | 7e5 m³/yr / 1.5 体素 / 0.6 / 3.0 格 / 0.6 格 |
+| 体素密度 | 细节系数 / 出露坡度区间 / 冰川平滑 | 0.42 / 0.12–0.85·安息角 / ×0.3 |
+| 体素材料 | 成土 k / 土壤上限 / 覆盖噪声 | 3.3 /m / 8 m（下限 1.15 体素） / 1.4 km + 260 m |
 | 岩溶 | 溶蚀速率 / 抗拉强度 / 裂隙下限 | 2e-5 m/yr / 2 MPa / 0.25 |

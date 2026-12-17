@@ -134,7 +134,7 @@ dotnet run --project EcoNext.Headless -c Release -- shot.png --layer Elevation -
 | 区域过程 | `RegionInitializationProcess` → `VolcanicProcess` → `FluvialErosionProcess` → `MassWastingProcess` → `CoastalErosionProcess` → `GlacialErosionProcess` → `AeolianErosionProcess` → `GroundwaterProcess` → `SurfaceHydrologyProcess` | 区域网格初始化、火山、侵蚀、风成、地下水、水文 |
 | 体素过程 | `VoxelDensityProcess` → `VoxelMaterialProcess` → `KarstChemicalWeatheringProcess` | 密度、材料与土壤、岩溶洞穴 |
 
-默认配置：种子 `5`，地质时间 `1,000,000` 年，区块核心 `64³` + halo `1`，体素尺寸 `32 m`，模拟区 `2×2` 区块 + 区域 halo `16`，垂直范围 `-2048..4096 m`，海平面 `0 m`。
+默认配置：种子 `5`，地质时间 `1,000,000` 年，区块核心 `64³` + halo `1`，体素尺寸 `16 m`，模拟区 `4×4` 区块 + 区域 halo `24`，垂直范围 `-2048..4096 m`，海平面 `0 m`。
 
 ## 扩展方式
 

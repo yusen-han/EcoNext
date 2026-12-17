@@ -10,7 +10,7 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess
     ];
 
     public string Id => "terrain.voxel.material";
-    public int Version => 6;
+    public int Version => 7;
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.density"];
     public IReadOnlyList<string> ProvidedFields { get; } = ["voxel.material", "voxel.soil"];
 
@@ -36,16 +36,19 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess
                 var volcanicBase = region.ElevationMeters - region.VolcanicThicknessMeters;
                 var moisture = Noise.Clamp01(region.PrecipitationMillimetersPerYear /
                     Math.Max(300, 900 + Math.Max(0, region.TemperatureCelsius) * 55));
-                var deposition = Noise.SmoothStep(1.1, 0.04, region.Slope) *
-                                 Noise.SmoothStep(1.0, 8.0, region.Flow);
+                // 冲积沉积只发生在坡度平缓、汇流集中的谷底与河漫滩，避免把大片坡地误判为砾石/沙。
+                var deposition = Noise.SmoothStep(0.10, 0.02, region.Slope) *
+                                 Noise.SmoothStep(600.0, 1500.0, region.Flow);
                 // 成土速率函数（Heimsath 稳态土壤厚度）：h = (1/k)·ln(1 + k·P0/(ρ_s·E))，
                 // 成土速率 P0 随湿度与岩性渗透性增大，侵蚀速率 E 由坡度与水流强度估计。
                 var soilProduction = 4e-4 * (0.2 + 0.8 * moisture) * (0.4 + 0.6 * region.Permeability);
                 var erosionRate = 1e-5 * region.Slope * (1 + 0.5 * Math.Sqrt(Math.Max(0, region.Flow) / 1e5));
                 const double soilDecayK = 3.3; // 1/m，成土速率随深度指数衰减的特征深度约 0.3 m
-                var soilDepth = Math.Min(6.0, Math.Log(1 + soilDecayK * soilProduction / Math.Max(1e-6, erosionRate)) / soilDecayK) +
-                                deposition * 0.8 + region.WindDepositMeters * 0.5;
-                soilDepth *= 1 - Noise.SmoothStep(0.35, 1.8, region.Slope);
+                var soilDepth = Math.Min(8.0, Math.Log(1 + soilDecayK * soilProduction / Math.Max(1e-6, erosionRate)) / soilDecayK) +
+                                deposition * 1.2 + region.WindDepositMeters * 0.5;
+                // 地表至少保留一层覆盖物（土壤/草皮/沙），避免顶层体素因土层薄于一个体素而整片露出基岩形成噪点。
+                soilDepth = Math.Max(soilDepth * (1 - Noise.SmoothStep(0.45, 1.9, region.Slope)),
+                    settings.VerticalVoxelSizeMeters * 1.15);
                 for (var z = 0; z < context.StorageSize; z++)
                 {
                     var worldZ = context.WorldZ(z);
@@ -87,7 +90,8 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess
                     }
                     else if (depth <= soilDepth)
                     {
-                        material = SelectSurfaceMaterial(region, settings.SeaLevelMeters, moisture, deposition, bedrock);
+                        material = SelectSurfaceMaterial(region, settings.SeaLevelMeters, moisture, deposition, bedrock,
+                            worldX, worldY, seed);
                     }
                     if (!context.Palette.Contains(material)) throw new InvalidOperationException($"Material ID {material} is not in the configured palette.");
                     context.MaterialIds[index] = material;
@@ -142,26 +146,28 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess
     }
 
     private static ushort SelectSurfaceMaterial(RegionSample region, double seaLevel,
-        double moisture, double deposition, ushort bedrockMaterialId)
+        double moisture, double deposition, ushort bedrockMaterialId, double worldX, double worldY, int seed)
     {
         var snow = Noise.SmoothStep(2, -7, region.TemperatureCelsius);
         if (snow > 0.55) return region.TemperatureCelsius < -22 ? VoxelMaterials.Ice : VoxelMaterials.Snow;
-        var shore = (1 - Noise.SmoothStep(5, 70, Math.Abs(region.ElevationMeters - seaLevel))) *
-                    (1 - Noise.SmoothStep(0.2, 0.8, region.Slope));
+        // 用多尺度噪声扰动覆盖度阈值，使草皮/土壤/沙地的边界呈自然斑块而非平滑等值线。
+        var wobble = Noise.Fbm2(worldX / 1400, worldY / 1400, seed + 701, 4) * 0.20 +
+                     Noise.Fbm2(worldX / 260, worldY / 260, seed + 709, 3) * 0.07;
+        var shore = (1 - Noise.SmoothStep(1.5, 9, Math.Abs(region.ElevationMeters - seaLevel))) *
+                    (1 - Noise.SmoothStep(0.15, 0.45, region.Slope));
         var aridity = Noise.SmoothStep(550, 120, region.PrecipitationMillimetersPerYear) *
                       Noise.SmoothStep(8, 28, region.TemperatureCelsius);
-        if (shore > 0.45 || aridity > 0.62) return VoxelMaterials.Sand;
+        if (shore > 0.5 + wobble * 0.4 || aridity > 0.62 + wobble) return VoxelMaterials.Sand;
         if (region.WindDepositMeters > 0.35 && aridity > 0.2) return VoxelMaterials.Sand;
-        if (deposition > 0.4 || region.WaterDepthMeters > 0)
+        if (deposition > 0.62 + wobble * 0.3 || region.WaterDepthMeters > 0)
         {
-            if (region.SedimentGrainSizeMeters > 0.012) return VoxelMaterials.Gravel;
-            if (region.SedimentGrainSizeMeters < 0.001) return VoxelMaterials.Clay;
+            if (region.SedimentGrainSizeMeters < 0.0006) return VoxelMaterials.Clay;
             return VoxelMaterials.Sand;
         }
-        var exposed = Noise.SmoothStep(0.65, 1.9, region.Slope);
-        if (exposed > 0.6) return bedrockMaterialId;
+        var exposed = Noise.SmoothStep(0.85, 2.3, region.Slope);
+        if (exposed > 0.62 + wobble * 0.10) return bedrockMaterialId;
         var cover = Noise.SmoothStep(-4, 12, region.TemperatureCelsius) *
-                    Noise.SmoothStep(0.18, 0.65, moisture) * (1 - aridity);
-        return cover > 0.42 ? VoxelMaterials.GrassSod : VoxelMaterials.Soil;
+                    Noise.SmoothStep(0.06, 0.45, moisture) * (1 - aridity);
+        return cover + wobble > 0.12 ? VoxelMaterials.GrassSod : VoxelMaterials.Soil;
     }
 }

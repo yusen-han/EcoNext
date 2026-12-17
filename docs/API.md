@@ -20,10 +20,10 @@ public static TerrainWorld Create(
 | --- | --- | --- | --- |
 | `Seed` | `int` | `5` | 世界种子 |
 | `ChunkSize` | `int` | `64` | 区块核心边长（4..1024） |
-| `RegionSizeInChunks` | `int` | `2` | 模拟区边长（区块数，1..32） |
-| `RegionHaloSize` | `int` | `16` | 区域网格 halo（2..128） |
-| `HorizontalVoxelSizeMeters` | `double` | `32` | 水平体素尺寸 |
-| `VerticalVoxelSizeMeters` | `double` | `32` | 垂直体素尺寸 |
+| `RegionSizeInChunks` | `int` | `4` | 模拟区边长（区块数，1..32） |
+| `RegionHaloSize` | `int` | `24` | 区域网格 halo（2..128） |
+| `HorizontalVoxelSizeMeters` | `double` | `16` | 水平体素尺寸 |
+| `VerticalVoxelSizeMeters` | `double` | `16` | 垂直体素尺寸 |
 | `MinimumElevationMeters` | `double` | `-2048` | 垂直范围下限 |
 | `MaximumElevationMeters` | `double` | `4096` | 垂直范围上限 |
 | `SeaLevelMeters` | `double` | `0` | 海平面 |

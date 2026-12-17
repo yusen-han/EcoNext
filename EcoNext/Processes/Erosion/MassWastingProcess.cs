@@ -9,7 +9,7 @@ public sealed class MassWastingProcess : IMassWastingProcess
     private const double BaseDiffusivity = 0.006; // m²/yr，坡面扩散系数基准
 
     public string Id => "terrain.erosion.mass_wasting";
-    public int Version => 2;
+    public int Version => 3;
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.erosion.fluvial"];
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.mass_wasting"];
 
@@ -80,7 +80,7 @@ public sealed class MassWastingProcess : IMassWastingProcess
     private static void ApplyBoundaryBlend(RegionScaleContext context)
     {
         var grid = context.Grid;
-        var transition = Math.Max(2, Math.Min(grid.HaloSize, grid.CoreSize / 4));
+        var transition = Math.Max(2, Math.Min(grid.HaloSize / 2, grid.CoreSize / 8));
         double adjustment = 0;
         for (var y = 0; y < grid.CoreSize; y++)
         for (var x = 0; x < grid.CoreSize; x++)

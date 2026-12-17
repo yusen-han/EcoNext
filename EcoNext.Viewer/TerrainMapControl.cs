@@ -246,11 +246,11 @@ public sealed class TerrainMapControl : Control
                 var origin = SampleToScreen(tx * (double)size, ty * (double)size);
                 var destLeft = (int)Math.Round(origin.X);
                 var destTop = (int)Math.Round(origin.Y);
-                // 右侧/底部多覆盖 1 像素，避免 DPI 缩放与最近邻采样在瓦片间留下背景缝隙。
-                var destRight = (int)Math.Round(origin.X + size * _scale) + 1;
-                var destBottom = (int)Math.Round(origin.Y + size * _scale) + 1;
+                // 精确按整数像素对齐瓦片边界，避免相邻瓦片重叠 1 像素产生竖直接缝。
+                var destRight = (int)Math.Round(origin.X + size * _scale);
+                var destBottom = (int)Math.Round(origin.Y + size * _scale);
                 g.DrawImage(tile.Bitmap, new Rectangle(destLeft, destTop, destRight - destLeft, destBottom - destTop),
-                    0, 0, size, size, GraphicsUnit.Pixel);
+                    0, 0, tile.Bitmap.Width, tile.Bitmap.Height, GraphicsUnit.Pixel);
             }
             else if (!_pending.ContainsKey((tx, ty)) && !_failed.ContainsKey((tx, ty)))
             {

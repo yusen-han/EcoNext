@@ -156,7 +156,7 @@
 
 ## 7. 模拟区边界一致性
 
-- 每个模拟区带 `RegionHaloSize`（默认 16）格 halo，区域过程在完整网格（核心 + halo）上计算，但只写回核心区。
+- 每个模拟区带 `RegionHaloSize`（默认 24）格 halo，区域过程在完整网格（核心 + halo）上计算，但只写回核心区。
 - 粗尺度排水 `CoarseDrainageModel` 为每条共享边计算一次通量：`(a→b)` 与 `(b→a)` 的大小相等、方向相反，保证相邻模拟区的边界入流/出流守恒。
 - `SurfaceHydrologyProcess` 只对核心区河道刻蚀，避免邻区 halo 河段单侧切割核心边界造成接缝。
 - `MassWastingProcess` 在最后对核心区做边界混合：边缘 `transition` 格内将高程向 `BaseElevation` 平滑拉回，使侵蚀位移在模拟区边缘连续归零，并把调整量记入 `MassBalance.BoundaryAdjustment`。

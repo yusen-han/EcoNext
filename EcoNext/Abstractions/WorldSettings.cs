@@ -9,10 +9,10 @@ public sealed record WorldSettings
 {
     public int Seed { get; init; } = 5;
     public int ChunkSize { get; init; } = 64;
-    public int RegionSizeInChunks { get; init; } = 2;
-    public int RegionHaloSize { get; init; } = 16;
-    public double HorizontalVoxelSizeMeters { get; init; } = 32;
-    public double VerticalVoxelSizeMeters { get; init; } = 32;
+    public int RegionSizeInChunks { get; init; } = 4;
+    public int RegionHaloSize { get; init; } = 24;
+    public double HorizontalVoxelSizeMeters { get; init; } = 16;
+    public double VerticalVoxelSizeMeters { get; init; } = 16;
     public double MinimumElevationMeters { get; init; } = -2048;
     public double MaximumElevationMeters { get; init; } = 4096;
     public double SeaLevelMeters { get; init; }

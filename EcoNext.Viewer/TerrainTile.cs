@@ -44,6 +44,8 @@ public static class TerrainTileBuilder
     private const float LightX = -0.519f;
     private const float LightY = -0.519f;
     private const float LightZ = 0.679f;
+    // 地表材料/高程瓦片的超采样倍数：每个体素列渲染为 4×4 像素，边缘更细腻、晕渲连续。
+    private const int SuperSample = 4;
 
     public static Task<TerrainTile> BuildAsync(TerrainWorld world, MapLayer layer, int chunkX, int chunkY,
         double sectionTopMeters, double densityMinZ, double densityMaxZ, CancellationToken cancellationToken)
@@ -132,59 +134,139 @@ public static class TerrainTileBuilder
         }
 
         // 连续高程场（含外圈 1 像素）用于跨瓦片一致的坡面光照，避免瓦片边缘法线回退产生网格接缝。
-        var shadeStride = size + 2;
+        var shadeStride = size + 4;
         var shadeHeights = new float[shadeStride * shadeStride];
         for (var sy = 0; sy < shadeStride; sy++)
         for (var sx = 0; sx < shadeStride; sx++)
         {
-            var gx = (long)chunkX * size + sx - 1;
-            var gy = (long)chunkY * size + sy - 1;
+            var gx = (long)chunkX * size + sx - 2;
+            var gy = (long)chunkY * size + sy - 2;
             shadeHeights[sx + sy * shadeStride] =
-                (float)(world.Sampler.Sample(gx, gy).ElevationMeters / settings.VerticalVoxelSizeMeters);
+                (float)world.Sampler.Sample(gx, gy).ElevationMeters;
         }
 
-        var pixels = new int[length];
+        var horizontalSpacing = (float)settings.HorizontalVoxelSizeMeters;
+
+        // 超采样渲染：每列记录地表颜色（陆地）或水体深度，逐子像素做平滑高程晕渲与水色渐变。
+        var columnColor = new int[length];
+        for (var column = 0; column < length; column++)
+        {
+            var topId = topIds[column];
+            if (topId == VoxelMaterials.Air)
+            {
+                columnColor[column] = -1;
+                continue;
+            }
+
+            if (fluid[topId])
+            {
+                var fresh = topId == VoxelMaterials.FreshWater;
+                var shallow = fresh ? (r: 104, g: 160, b: 198) : (r: 78, g: 130, b: 174);
+                var deep = fresh ? (r: 28, g: 76, b: 136) : (r: 16, g: 48, b: 100);
+                var t = Math.Clamp(waterVoxels[column] / 10f, 0f, 1f);
+                columnColor[column] = Pack(
+                    (byte)(shallow.r + (deep.r - shallow.r) * t),
+                    (byte)(shallow.g + (deep.g - shallow.g) * t),
+                    (byte)(shallow.b + (deep.b - shallow.b) * t),
+                    1f) | unchecked((int)0xFF000000);
+            }
+            else
+            {
+                var color = MaterialColor(topId);
+                columnColor[column] = color.R << 16 | color.G << 8 | color.B;
+            }
+        }
+
+        var pixelSize = size * SuperSample;
+        var pixels = new int[pixelSize * pixelSize];
         var groundElevation = new float[length];
         var waterDepth = new float[length];
         for (var y = 0; y < size; y++)
         for (var x = 0; x < size; x++)
         {
             var column = x + y * size;
-            var topId = topIds[column];
             var hasGround = !float.IsNaN(groundZ[column]);
             groundElevation[column] = hasGround
                 ? (float)(settings.MinimumElevationMeters + groundZ[column] * settings.VerticalVoxelSizeMeters)
                 : float.NaN;
             waterDepth[column] = waterVoxels[column] * (float)settings.VerticalVoxelSizeMeters;
+        }
 
-            if (topId == VoxelMaterials.Air)
+        float SampleHeight(float sx, float sy)
+        {
+            var fx = sx + 2f;
+            var fy = sy + 2f;
+            var x0 = (int)MathF.Floor(fx);
+            var y0 = (int)MathF.Floor(fy);
+            var tx = fx - x0;
+            var ty = fy - y0;
+            if (x0 < 0) { x0 = 0; tx = 0f; }
+            else if (x0 > shadeStride - 2) { x0 = shadeStride - 2; tx = 1f; }
+            if (y0 < 0) { y0 = 0; ty = 0f; }
+            else if (y0 > shadeStride - 2) { y0 = shadeStride - 2; ty = 1f; }
+            var h00 = shadeHeights[x0 + y0 * shadeStride];
+            var h10 = shadeHeights[x0 + 1 + y0 * shadeStride];
+            var h01 = shadeHeights[x0 + (y0 + 1) * shadeStride];
+            var h11 = shadeHeights[x0 + 1 + (y0 + 1) * shadeStride];
+            return (h00 + (h10 - h00) * tx) * (1f - ty) + (h01 + (h11 - h01) * tx) * ty;
+        }
+
+        for (var py = 0; py < pixelSize; py++)
+        for (var px = 0; px < pixelSize; px++)
+        {
+            var sx = (px + 0.5f) / SuperSample;
+            var sy = (py + 0.5f) / SuperSample;
+            var cx = Math.Min(size - 1, (int)sx);
+            var cy = Math.Min(size - 1, (int)sy);
+            var color = columnColor[cx + cy * size];
+            if (color == -1)
             {
-                pixels[column] = 0;
+                pixels[px + py * pixelSize] = 0;
                 continue;
             }
 
-            if (fluid[topId])
+            if ((color & unchecked((int)0xFF000000)) != 0)
             {
-                pixels[column] = ShadeWater(topId, waterVoxels[column]);
+                // 水面：对水深做双线性插值得到平滑的深浅过渡。
+                var fx = sx - 0.5f;
+                var fy = sy - 0.5f;
+                var x0 = (int)MathF.Floor(fx);
+                var y0 = (int)MathF.Floor(fy);
+                var tx = fx - x0;
+                var ty = fy - y0;
+                if (x0 < 0) { x0 = 0; tx = 0f; }
+                else if (x0 > size - 2) { x0 = size - 2; tx = 1f; }
+                if (y0 < 0) { y0 = 0; ty = 0f; }
+                else if (y0 > size - 2) { y0 = size - 2; ty = 1f; }
+                var x1 = x0 + 1;
+                var y1 = y0 + 1;
+                var d = (waterVoxels[x0 + y0 * size] * (1 - tx) + waterVoxels[x1 + y0 * size] * tx) * (1 - ty) +
+                        (waterVoxels[x0 + y1 * size] * (1 - tx) + waterVoxels[x1 + y1 * size] * tx) * ty;
+                var fresh = topIds[cx + cy * size] == VoxelMaterials.FreshWater;
+                var shallow = fresh ? (r: 104, g: 160, b: 198) : (r: 78, g: 130, b: 174);
+                var deep = fresh ? (r: 28, g: 76, b: 136) : (r: 16, g: 48, b: 100);
+                var t = Math.Clamp(d / 10f, 0f, 1f);
+                pixels[px + py * pixelSize] = Pack(
+                    (byte)(shallow.r + (deep.r - shallow.r) * t),
+                    (byte)(shallow.g + (deep.g - shallow.g) * t),
+                    (byte)(shallow.b + (deep.b - shallow.b) * t),
+                    1f);
                 continue;
             }
 
-            var center = (x + 1) + (y + 1) * shadeStride;
-            var left = shadeHeights[center - 1];
-            var right = shadeHeights[center + 1];
-            var down = shadeHeights[center - shadeStride];
-            var up = shadeHeights[center + shadeStride];
-            var nx = -(right - left) * 0.5f;
-            var ny = -(up - down) * 0.5f;
+            var hL = SampleHeight(sx - 0.5f, sy);
+            var hR = SampleHeight(sx + 0.5f, sy);
+            var hD = SampleHeight(sx, sy - 0.5f);
+            var hU = SampleHeight(sx, sy + 0.5f);
+            var nx = -(hR - hL) / horizontalSpacing;
+            var ny = -(hU - hD) / horizontalSpacing;
             var inverseLength = 1f / MathF.Sqrt(nx * nx + ny * ny + 1f);
             var lambert = (nx * LightX + ny * LightY + LightZ) * inverseLength;
             var brightness = Math.Clamp(0.30f + lambert * 0.95f, 0.30f, 1.35f);
-
-            var color = MaterialColor(topId);
-            pixels[column] = Pack(color.R, color.G, color.B, brightness);
+            pixels[px + py * pixelSize] = Pack((byte)(color >> 16), (byte)(color >> 8), (byte)color, brightness);
         }
 
-        var bitmap = CreateBitmap(size, size, pixels);
+        var bitmap = CreateBitmap(pixelSize, pixelSize, pixels);
         return new TerrainTile(chunkX, chunkY, size, MapLayer.SurfaceMaterial, bitmap, [], groundElevation,
             waterDepth, topIds);
     }
@@ -253,9 +335,10 @@ public static class TerrainTileBuilder
         var settings = definition.Settings;
         var size = settings.ChunkSize;
         var length = size * size;
+        var horizontalSpacing = (float)settings.HorizontalVoxelSizeMeters;
         var values = new float[length];
         // 高程图层的光照使用含外圈 1 像素的连续高程场，跨瓦片边缘一致，避免网格接缝。
-        var elevationStride = size + 2;
+        var elevationStride = size + 4;
         float[]? elevationHeights = null;
         if (layer == MapLayer.Elevation)
         {
@@ -263,8 +346,8 @@ public static class TerrainTileBuilder
             for (var sy = 0; sy < elevationStride; sy++)
             for (var sx = 0; sx < elevationStride; sx++)
             {
-                var gx = (long)chunkX * size + sx - 1;
-                var gy = (long)chunkY * size + sy - 1;
+                var gx = (long)chunkX * size + sx - 2;
+                var gy = (long)chunkY * size + sy - 2;
                 elevationHeights[sx + sy * elevationStride] = (float)world.Sampler.Sample(gx, gy).ElevationMeters;
             }
         }
@@ -284,7 +367,7 @@ public static class TerrainTileBuilder
                 {
                     case MapLayer.Elevation:
                     {
-                        value = elevationHeights![(x + 1) + (y + 1) * elevationStride];
+                        value = elevationHeights![(x + 2) + (y + 2) * elevationStride];
                         break;
                     }
                     case MapLayer.WaterDepth:
@@ -339,6 +422,50 @@ public static class TerrainTileBuilder
             }
         }
 
+        if (layer == MapLayer.Elevation && elevationHeights is not null)
+        {
+            // 高程图层超采样：逐子像素用双线性高程求法线，晕渲连续、无色块感。
+            var pixelSize = size * SuperSample;
+            var hiPixels = new int[pixelSize * pixelSize];
+            float HeightAt(float sx, float sy)
+            {
+                var fx = sx + 2f;
+                var fy = sy + 2f;
+                var x0 = (int)MathF.Floor(fx);
+                var y0 = (int)MathF.Floor(fy);
+                var tx = fx - x0;
+                var ty = fy - y0;
+                if (x0 < 0) { x0 = 0; tx = 0f; }
+                else if (x0 > elevationStride - 2) { x0 = elevationStride - 2; tx = 1f; }
+                if (y0 < 0) { y0 = 0; ty = 0f; }
+                else if (y0 > elevationStride - 2) { y0 = elevationStride - 2; ty = 1f; }
+                var h00 = elevationHeights[x0 + y0 * elevationStride];
+                var h10 = elevationHeights[x0 + 1 + y0 * elevationStride];
+                var h01 = elevationHeights[x0 + (y0 + 1) * elevationStride];
+                var h11 = elevationHeights[x0 + 1 + (y0 + 1) * elevationStride];
+                return (h00 + (h10 - h00) * tx) * (1f - ty) + (h01 + (h11 - h01) * tx) * ty;
+            }
+
+            for (var py = 0; py < pixelSize; py++)
+            for (var px = 0; px < pixelSize; px++)
+            {
+                var sx = (px + 0.5f) / SuperSample;
+                var sy = (py + 0.5f) / SuperSample;
+                var cx = Math.Min(size - 1, (int)sx);
+                var cy = Math.Min(size - 1, (int)sy);
+                var color = MapLayers.Colorize(layer, values[cx + cy * size]);
+                var nx = -(HeightAt(sx + 0.5f, sy) - HeightAt(sx - 0.5f, sy)) / horizontalSpacing;
+                var ny = -(HeightAt(sx, sy + 0.5f) - HeightAt(sx, sy - 0.5f)) / horizontalSpacing;
+                var inverseLength = 1f / MathF.Sqrt(nx * nx + ny * ny + 1f);
+                var lambert = (nx * LightX + ny * LightY + LightZ) * inverseLength;
+                var brightness = Math.Clamp(0.30f + lambert * 0.95f, 0.30f, 1.35f);
+                hiPixels[px + py * pixelSize] = Pack(color.R, color.G, color.B, brightness);
+            }
+
+            var hiBitmap = CreateBitmap(pixelSize, pixelSize, hiPixels);
+            return new TerrainTile(chunkX, chunkY, size, layer, hiBitmap, values);
+        }
+
         var pixels = new int[length];
         for (var y = 0; y < size; y++)
         for (var x = 0; x < size; x++)
@@ -348,22 +475,7 @@ public static class TerrainTileBuilder
                 ? MapLayers.ColorizeTectonic(world.SampleTectonics(
                     definition.GetWorldX((long)chunkX * size + x), definition.GetWorldY((long)chunkY * size + y)))
                 : MapLayers.Colorize(layer, values[column]);
-            var brightness = 1f;
-            if (elevationHeights is not null)
-            {
-                var centerIndex = (x + 1) + (y + 1) * elevationStride;
-                var left = elevationHeights[centerIndex - 1];
-                var right = elevationHeights[centerIndex + 1];
-                var down = elevationHeights[centerIndex - elevationStride];
-                var up = elevationHeights[centerIndex + elevationStride];
-                var nx = -(right - left) * 0.5f;
-                var ny = -(up - down) * 0.5f;
-                var inverseLength = 1f / MathF.Sqrt(nx * nx + ny * ny + 1f);
-                var lambert = (nx * LightX + ny * LightY + LightZ) * inverseLength;
-                brightness = Math.Clamp(0.30f + lambert * 0.95f, 0.30f, 1.35f);
-            }
-
-            pixels[column] = Pack(color.R, color.G, color.B, brightness);
+            pixels[column] = Pack(color.R, color.G, color.B, 1f);
         }
 
         var bitmap = CreateBitmap(size, size, pixels);

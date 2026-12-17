@@ -114,10 +114,10 @@ internal static class Program
                 var originY = (tile.ChunkY * (double)size - top) * scale;
                 var destLeft = (int)Math.Round(originX);
                 var destTop = (int)Math.Round(originY);
-                var destRight = (int)Math.Round(originX + size * scale) + 1;
-                var destBottom = (int)Math.Round(originY + size * scale) + 1;
+                var destRight = (int)Math.Round(originX + size * scale);
+                var destBottom = (int)Math.Round(originY + size * scale);
                 g.DrawImage(tile.Bitmap, new Rectangle(destLeft, destTop, destRight - destLeft, destBottom - destTop),
-                    0, 0, size, size, GraphicsUnit.Pixel);
+                    0, 0, tile.Bitmap.Width, tile.Bitmap.Height, GraphicsUnit.Pixel);
             }
         }
 

@@ -10,18 +10,20 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
     private const string InitializationId = "terrain.region.initialize";
     private const double ExponentM = 0.5;
     private const double ExponentN = 1.0;
-    private const double BaseErodibility = 2.2e-6;      // m^(0.5)/yr，河流功率侵蚀系数
+    private const double BaseErodibility = 3.6e-6;      // m^(0.5)/yr，河流功率侵蚀系数
     private const double TransportCoefficient = 0.25;    // 输沙能力系数
     private const double SuspendedFraction = 0.12;       // 悬移输出比例
     private const double CourantLimit = 0.45;            // 单步侵蚀不超过到接收点高差的 45%
 
     private static readonly int[] DirectionX = [1, 1, 0, -1, -1, -1, 0, 1];
     private static readonly int[] DirectionY = [0, 1, 1, 1, 0, -1, -1, -1];
+    private static readonly double[] DirectionLength = [1, Math.Sqrt(2), 1, Math.Sqrt(2), 1, Math.Sqrt(2), 1, Math.Sqrt(2)];
     private static readonly int[] NeighborX = [1, 0, -1, 0];
     private static readonly int[] NeighborY = [0, 1, 0, -1];
+    private const double MultipleFlowExponent = 1.1;   // MFD 分流指数 p：坡度越陡分得越多
 
     public string Id => "terrain.erosion.fluvial";
-    public int Version => 4;
+    public int Version => 5;
     public IReadOnlyList<string> Dependencies { get; } = [InitializationId];
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.fluvial_erosion", "region.sediment_transport"];
     public TerrainProcessCapabilities Capabilities { get; } = new() { RequiresNonLocalDrainage = true };
@@ -54,7 +56,7 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
             FillDepressions(elevation, filled, size, cancellationToken);
             ComputeReceivers(filled, receiver, size);
             BuildOrder(filled, order, size);
-            ComputeAccumulation(accumulation, order, receiver, cellArea);
+            ComputeAccumulation(accumulation, filled, order, size, spacing);
             Array.Clear(flux);
 
             for (var i = 0; i < length; i++)
@@ -189,14 +191,53 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
         });
     }
 
-    private static void ComputeAccumulation(double[] accumulation, int[] order, int[] receiver, double cellArea)
+    /// <summary>
+    /// 多流向（MFD）汇流累积：把每格来水按各下坡方向坡度^p 的比例分配给所有更低的邻居。
+    /// 相比单流向 D8，山坡来水分散进入沟谷、河道不会锁死在固定 8 方向上，河网与谷地形态更自然。
+    /// </summary>
+    private static void ComputeAccumulation(double[] accumulation, float[] filled, int[] order, int size, double spacing)
     {
-        for (var i = 0; i < accumulation.Length; i++) accumulation[i] = cellArea;
-        for (var i = 0; i < order.Length; i++)
+        var length = accumulation.Length;
+        for (var i = 0; i < length; i++) accumulation[i] = spacing * spacing;
+        Span<double> weights = stackalloc double[8];
+        for (var k = 0; k < length; k++)
         {
-            var cell = order[i];
-            var target = receiver[cell];
-            if (target >= 0) accumulation[target] += accumulation[cell];
+            var cell = order[k];
+            var x = cell % size;
+            var y = cell / size;
+            var elevation = filled[cell];
+            var totalWeight = 0.0;
+            for (var direction = 0; direction < 8; direction++)
+            {
+                var nx = x + DirectionX[direction];
+                var ny = y + DirectionY[direction];
+                if ((uint)nx >= (uint)size || (uint)ny >= (uint)size)
+                {
+                    weights[direction] = 0;
+                    continue;
+                }
+                var next = nx + ny * size;
+                var drop = elevation - filled[next];
+                if (drop <= 1e-6f)
+                {
+                    weights[direction] = 0;
+                    continue;
+                }
+                var slope = drop / (spacing * DirectionLength[direction]);
+                var weight = Math.Pow(slope, MultipleFlowExponent);
+                weights[direction] = weight;
+                totalWeight += weight;
+            }
+
+            if (totalWeight <= 0) continue;
+            var water = accumulation[cell];
+            for (var direction = 0; direction < 8; direction++)
+            {
+                var weight = weights[direction];
+                if (weight <= 0) continue;
+                var next = (x + DirectionX[direction]) + (y + DirectionY[direction]) * size;
+                accumulation[next] += water * (weight / totalWeight);
+            }
         }
     }
 }
