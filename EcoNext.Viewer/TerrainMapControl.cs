@@ -12,7 +12,8 @@ public sealed class TerrainMapControl : Control
 {
     private const double MinScale = 0.0625;
     private const double MaxScale = 64.0;
-    private const double OverviewScaleThreshold = 1.0;
+    // 仅在极小缩放（瓦片小于 32 像素/区块）时才退回宏观概览，更大范围仍按区块精细生成。
+    private const double OverviewScaleThreshold = 0.5;
     private const int MaxPendingRequests = 12;
     private const int MaxOverviewCells = 80000;
     private const int VectorSpacing = 56;
@@ -55,6 +56,12 @@ public sealed class TerrainMapControl : Control
     public event Action<string>? StatusChanged;
 
     public int Seed { get; private set; }
+
+    /// <summary>当前世界实例，供 3D 视图共享使用。</summary>
+    internal TerrainWorld? World => _world;
+
+    internal double CenterSampleX => _centerX;
+    internal double CenterSampleY => _centerY;
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public MapLayer Layer
@@ -645,7 +652,7 @@ public sealed class TerrainMapControl : Control
 
         if (overview)
         {
-            parts.Add($"宏观概览（缩放 {_scale:0.###} px/体素，放大到 ≥1 查看精细数据）");
+            parts.Add($"宏观概览（缩放 {_scale:0.###} px/体素，放大到 ≥{OverviewScaleThreshold:0.##} 查看精细数据）");
         }
         else
         {

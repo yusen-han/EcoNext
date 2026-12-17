@@ -3,8 +3,13 @@ namespace EcoNext.Viewer;
 public sealed class MainForm : Form
 {
     private readonly TerrainMapControl _map;
+    private readonly Terrain3DControl _view3d;
     private readonly NumericUpDown _seedBox;
     private readonly ToolStripStatusLabel _statusLabel;
+    private readonly ToolStripButton _viewToggle;
+    private readonly ToolStrip _detailBar;
+    private TerrainWorld? _boundWorld;
+    private bool _threeDimensional;
 
     public MainForm()
     {
@@ -15,6 +20,16 @@ public sealed class MainForm : Form
         KeyPreview = true;
 
         _map = new TerrainMapControl { Dock = DockStyle.Fill };
+        _view3d = new Terrain3DControl { Dock = DockStyle.Fill, Visible = false };
+        _view3d.StatusChanged += text =>
+        {
+            if (_threeDimensional && _statusLabel is not null) _statusLabel.Text = text;
+        };
+        _view3d = new Terrain3DControl { Dock = DockStyle.Fill, Visible = false };
+        _view3d.StatusChanged += text =>
+        {
+            if (_threeDimensional && _statusLabel is not null) _statusLabel.Text = text;
+        };
 
         _seedBox = new NumericUpDown
         {
@@ -24,9 +39,24 @@ public sealed class MainForm : Form
             Width = 120
         };
         var generateButton = new ToolStripButton("生成");
-        generateButton.Click += (_, _) => _map.LoadWorld((int)_seedBox.Value);
+        generateButton.Click += (_, _) =>
+        {
+            _map.LoadWorld((int)_seedBox.Value);
+            if (_threeDimensional)
+            {
+                _boundWorld = _map.World;
+                _view3d.BindWorld(_map.World, _map.CenterSampleX, _map.CenterSampleY);
+                _view3d.Focus();
+            }
+        };
         var resetButton = new ToolStripButton("重置视图");
-        resetButton.Click += (_, _) => _map.ResetView();
+        resetButton.Click += (_, _) =>
+        {
+            if (_threeDimensional) _view3d.ResetView();
+            else _map.ResetView();
+        };
+        _viewToggle = new ToolStripButton("3D 视图") { CheckOnClick = true };
+        _viewToggle.Click += (_, _) => SetThreeDimensional(_viewToggle.Checked);
 
         var layerBox = new ComboBox
         {
@@ -59,13 +89,14 @@ public sealed class MainForm : Form
         toolbar.Items.Add(generateButton);
         toolbar.Items.Add(new ToolStripSeparator());
         toolbar.Items.Add(resetButton);
+        toolbar.Items.Add(_viewToggle);
         toolbar.Items.Add(new ToolStripSeparator());
         toolbar.Items.Add(new ToolStripLabel("图层"));
         toolbar.Items.Add(new ToolStripControlHost(layerBox) { AutoSize = false, Width = 148 });
         toolbar.Items.Add(new ToolStripSeparator());
         toolbar.Items.Add(legendLabel);
 
-        var detailBar = new ToolStrip
+        var detailBar = _detailBar = new ToolStrip
         {
             GripStyle = ToolStripGripStyle.Hidden,
             Padding = new Padding(8, 2, 8, 2),
@@ -109,8 +140,12 @@ public sealed class MainForm : Form
         var statusBar = new StatusStrip { SizingGrip = false };
         statusBar.Items.Add(_statusLabel);
 
-        _map.StatusChanged += text => _statusLabel.Text = text;
+        _map.StatusChanged += text =>
+        {
+            if (!_threeDimensional && _statusLabel is not null) _statusLabel.Text = text;
+        };
 
+        Controls.Add(_view3d);
         Controls.Add(_map);
         Controls.Add(detailBar);
         Controls.Add(toolbar);
@@ -121,6 +156,33 @@ public sealed class MainForm : Form
             _map.LoadWorld((int)_seedBox.Value);
             _map.Focus();
         };
+    }
+
+    private void SetThreeDimensional(bool enabled)
+    {
+        _threeDimensional = enabled;
+        if (enabled)
+        {
+            if (!ReferenceEquals(_boundWorld, _map.World))
+            {
+                _boundWorld = _map.World;
+                _view3d.BindWorld(_map.World, _map.CenterSampleX, _map.CenterSampleY);
+            }
+
+            _view3d.Visible = true;
+            _view3d.BringToFront();
+            _map.Visible = false;
+            _detailBar.Visible = false;
+            _view3d.Focus();
+        }
+        else
+        {
+            _view3d.Visible = false;
+            _map.Visible = true;
+            _detailBar.Visible = true;
+            _map.Focus();
+            _map.Refresh();
+        }
     }
 
     private static TrackBar CreateSlider(int minimum, int maximum, int value) => new()
