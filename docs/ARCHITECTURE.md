@@ -1,0 +1,182 @@
+# EcoNext 架构与技术说明
+
+本文描述 EcoNext 的整体架构、三级执行模型、坐标与数据布局、确定性/缓存/并发机制以及扩展方式。各算法的数学原理与实现细节见 [ALGORITHMS.md](ALGORITHMS.md)，公共 API 见 [API.md](API.md)。
+
+## 1. 设计目标与约束
+
+1. **独立类库**：`EcoNext` 不引用任何平台 API、UI 框架或第三方包，只使用 .NET 基础类库（`System.Numerics`、`System.Security.Cryptography`、`System.Threading.Channels` 等）。
+2. **连续物理场驱动**：不使用生物群系掩码、宏观地形标签掩码或地貌枚举；陆洋、山地、盆地、高原由连续场与侵蚀演化涌现。Worley 噪声只允许在板块构造系统中使用。
+3. **三维体素输出**：输出逐体素密度（`float`）与材料 ID（`ushort`），密度 > 0 为实体、< 0 为空气或水、0 为地表界面。
+4. **确定性**：同一 `WorldSettings` + 同一管线在同一 .NET 运行时上产生一致结果，与请求顺序、并发方式、缓存状态无关。
+5. **可扩展**：气候、地质、地貌、水文过程均通过契约接口替换或追加，管线构建期完成依赖校验。
+6. **按需局部扩展**：已输出区块保持不变；向水平边界外扩展只揭示新区域，共享边界无接缝。
+
+## 2. 分层架构
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ 调用端（EcoNext.Viewer / EcoNext.Headless / 用户代码）                │
+└───────────────────────────────┬──────────────────────────────────────┘
+                                │ TerrainWorld
+┌───────────────────────────────▼──────────────────────────────────────┐
+│ 世界层 WorldScaleContext / WorldDefinition                            │
+│  不可变世界定义、全局坐标换算、宏观地形、板块构造、气候、大气、洋流、  │
+│  地下水解析模型、粗尺度排水边界                                       │
+└───────────────────────────────┬──────────────────────────────────────┘
+                                │ RegionSampler / RegionBoundaryState
+┌───────────────────────────────▼──────────────────────────────────────┐
+│ 区域层 RegionScaleContext / RegionGrid                                │
+│  固定世界坐标的模拟区（RegionSize × RegionSize + halo）：初始化 → 火山  │
+│  → 河流侵蚀 → 滑塌 → 海岸 → 冰川 → 风成 → 地下水 → 地表水文           │
+└───────────────────────────────┬──────────────────────────────────────┘
+                                │ TerrainRegionData / RegionSample
+┌───────────────────────────────▼──────────────────────────────────────┐
+│ 体素层 VoxelBuildContext / VoxelChunk                                 │
+│  区块核心 64³ + halo 1：密度 → 材料与土壤 → 岩溶化学溶蚀               │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+### 2.1 世界层
+
+- `WorldSettings`：可变的记录类型配置（种子、区块尺寸、体素尺寸、高程范围、侵蚀迭代、地质时间等），`Validate()` 在创建世界时检查全部范围。
+- `WorldDefinition`：由 `WorldSettings` 与管线指纹生成的不可变定义。持有 `ConfigurationFingerprint`、`RegionSize = ChunkSize * RegionSizeInChunks`、`VerticalChunkCount`，并提供全局采样坐标 ↔ 世界坐标的换算。
+- `WorldScaleContext`：世界层服务聚合点，向区域/体素过程提供 `SampleMacro`、`SampleTectonics`、`SampleClimate`、`SampleAtmosphere`、`SampleOceanCurrent`、`GetBoundaryState`。
+- `CoarseDrainageModel`：内部粗尺度排水模型，为每个模拟区计算四边共享的边界通量。
+
+### 2.2 区域层
+
+- `RegionGrid`：`(RegionSize + 2·Halo)²` 的二维高度/属性网格，包含高程、基准高程、硬度、溶解度、安息角、地层坐标、基岩材料、粒径、降水、气温、蒸发、渗透性、地下水位、入渗、地下水流量、地表水深度/水面、流量、冰川厚度/融水、火山厚度、风积厚度等字段。
+- `RegionScaleContext`：区域过程共享上下文，包含 `World`、`Coordinate`、`Grid`、`Boundaries` 与可写的 `MassBalance`。
+- `TerrainRegionData`：区域求解完成后只复制核心区（不含 halo）的字段，供 `RegionSampler` 按全局采样坐标读取。
+
+模拟区按全局采样坐标划分：`regionX = floorDiv(globalSampleX, RegionSize)`，区内坐标 `local = floorMod(globalSampleX, RegionSize)`。负坐标使用数学向下取整，保证 `(-1,-1)` 与 `(0,0)` 各自归属正确区域。
+
+### 2.3 体素层
+
+- `VoxelBuildContext`：一个区块的构建上下文，存储区为 `(ChunkSize + 2)³`（halo = 1），核心区位于 `[1, ChunkSize]`。提供 `Densities`/`MaterialIds` 跨区写入、`RegionSampler`、`World` 与坐标换算。
+- `VoxelChunk`：不可变输出。`Core` 是惰性提取的 `VoxelVolume`（仅核心体素），`StorageDensities`/`StorageMaterialIds` 是含 halo 的只读存储；`GetCell(x,y,z)` 接受 `-1..CoreSize` 的 halo 坐标。
+- `VoxelVolume`：核心体素批量只读数据，布局为 X 最快、Y 次之、Z 最慢。
+
+## 3. 数据流与执行顺序
+
+### 3.1 创建世界
+
+`TerrainWorld.Create(settings, pipeline?, chunkStore?, worldStateStore?)`：
+
+1. `settings.Validate()`。
+2. 默认管线 `TerrainPipeline.CreateDefault()` 或调用方提供的管线。
+3. 生成 `WorldDefinition`（配置指纹 + 管线指纹）。
+4. 构造 `WorldScaleContext`，绑定边界提供器（`GetRegionBoundaries`），执行所有 `IWorldScaleProcess`（默认板块构造的 `Execute` 为空，仅用于注册与指纹）。
+
+### 3.2 生成区块
+
+`GenerateChunkAsync(coord)`：
+
+1. 校验 Z 范围与取消。
+2. 先查 `IChunkStore`（键为 `ConfigurationFingerprint + coord`），命中即返回。
+3. 在 `_chunks` 字典中用 `Lazy<Task<VoxelChunk>>`（`ExecutionAndPublication`）合并并发请求；失败时移除该条目以允许重试。
+4. `BuildChunk` 依次执行 `Pipeline.VoxelScaleProcesses`，之后校验密度有限、材料 ID 在调色板内，再 `BuildChunk()`。
+5. 结果写入 `IChunkStore` 并返回。
+
+### 3.3 体素过程读取区域数据
+
+体素过程通过 `RegionSampler.Sample(globalSampleX, globalSampleY)` 读取区域结果。采样首次触发对应模拟区的求解（`GetRegion`，同样用 `Lazy<Task<TerrainRegionData>>` 合并并发）。区域求解内部按 `Pipeline.RegionScaleProcesses` 顺序执行全部区域过程。
+
+区域过程内部也会调用 `world.SampleMacro/SampleClimate/SampleTectonics/SampleAtmosphere/SampleOceanCurrent` 等世界层解析模型；这些模型都是纯函数，无隐藏状态，因此区域求解可安全并发。
+
+### 3.4 流式批量生成
+
+`StreamChunksAsync(coords)`：
+
+- 对坐标去重并校验；
+- 用无界 `Channel<VoxelChunk>`（单读多写）汇集结果；
+- `Parallel.ForEachAsync` 以 `MaxConcurrentChunks` 并发调用 `GenerateChunkAsync`，完成即写入通道，因此输出顺序为完成顺序；
+- 消费方提前退出时取消生产者并等待收尾。
+
+### 3.5 缓存与清理
+
+- `_regions`：模拟区结果缓存（内存）。
+- `_chunks`：区块任务缓存（内存）。
+- `IChunkStore`：区块持久化抽象，默认 `MemoryChunkStore`（`ConcurrentDictionary`）。
+- `IWorldStateStore`：区域边界状态抽象，默认 `MemoryWorldStateStore`。
+- `ClearVolatileCaches()`：清空 `_chunks`、`_regions` 与 `IChunkStore` 中当前世界指纹的数据，世界定义保持不变，可按需重建。
+- `Dispose()`：取消内部 `CancellationTokenSource`，终止所有后台构建。
+
+## 4. 坐标系统与数据布局
+
+- 水平坐标：全局采样坐标 `(long gx, gy)`，支持正负整数；世界坐标 `X = gx * HorizontalVoxelSizeMeters`，`Y = gy * HorizontalVoxelSizeMeters`。
+- 纬度约定：`latitude = Y / 111320.0`（度），北半球 Y 为正。
+- 垂直坐标：`Z = MinimumElevationMeters + (chunk.Z * ChunkSize + localZ) * VerticalVoxelSizeMeters`，区块 Z 范围 `0..VerticalChunkCount-1`。
+- 区块原点 `VoxelChunk.Origin` 是核心区 `(0,0,0)` 体素中心对应的世界坐标。
+- 存储布局：`index = x + StorageSize * (y + StorageSize * z)`，X 最快、Y 次之、Z 最慢。
+- 体素语义：`Density > 0` 实体，`Density < 0` 非实体（空气或水），`0` 为界面；水体的材料 ID 为 `FreshWater`/`SaltWater`，密度同样为负。
+- halo：每个区块在六个方向各多计算 1 格，用于跨区块等值面提取与边界一致性；相邻区块共享采样点的密度与材料逐体素一致，因为所有过程都是全局采样坐标的纯函数。
+
+## 5. 确定性保证
+
+1. **无随机数生成器**：所有随机性来自 `Noise.Hash(x, y, z, seed)` 与由其派生的 `Hash01`，种子参与哈希与坐标偏移。
+2. **纯函数模型**：宏观地形、板块构造、气候、大气、洋流、地下水解析模型都是 `(position, definition) -> sample` 的纯函数；区域过程只依赖当前模拟区网格与粗尺度边界；体素过程只依赖区域采样与世界层解析模型。
+3. **迭代顺序固定**：所有数组遍历顺序固定，排序使用显式确定性比较器（按高程降序，平局按索引升序）。
+4. **并行无共享写**：每个模拟区、每个区块在独立对象上构建；`Lazy` 保证同一键只计算一次。
+5. **缓存键包含指纹**：配置指纹（所有 `WorldSettings` 字段的 SHA-256）与管线指纹（按 Id 排序的 `Id:Version` 列表 + 材料调色板属性，SHA-256）组合，任何参数或过程版本变化都会使旧缓存失效。
+
+## 6. 管线与扩展机制
+
+### 6.1 过程元数据
+
+每个过程实现 `ITerrainProcess`：
+
+- `Id`：稳定唯一标识（如 `terrain.erosion.fluvial`）。
+- `Version`：行为或输出变化时递增，进入管线指纹。
+- `Dependencies`：依赖的过程 ID 列表。
+- `ProvidedFields`：提供的字段名，用于冲突检测。
+- `Capabilities`：`IsImplemented`、`SupportsSeasons`、`SupportsWeather`、`SupportsOceanCoupling`、`RequiresNonLocalDrainage`。
+
+### 6.2 构建期校验
+
+`TerrainPipelineBuilder.Build()` 收集全部过程（宏观地形、地质、气候、可选的大气/洋流/地下水/板块、世界级、区域级、体素级），随后：
+
+1. 检查 `Id` 非空且唯一；
+2. 检查 `ProvidedFields` 无重复归属；
+3. 检查每个 `Dependencies` 中的 ID 均已注册；
+4. 用三色 DFS 检测循环依赖并生成拓扑序；
+5. 按拓扑序排列世界级、区域级、体素级过程列表（每层内部只按依赖排序）；
+6. 计算管线指纹。
+
+### 6.3 契约报告
+
+`TerrainPipeline.Contracts` 对 17 个契约接口逐一报告是否有注册实现。默认管线全部为 `IsImplemented = true`。未实现的自然过程应保留接口并如实报告，不得以空实现冒充。
+
+### 6.4 扩展方式
+
+- 替换模型：`UseMacroTerrainModel`、`UseTectonicModel`、`UseGeologyModel`、`UseClimateModel`、`UseAtmosphereModel`、`UseOceanCirculationModel`、`UseGroundwaterModel`、`UseMaterialPalette`。
+- 追加过程：`AddWorldScaleProcess`、`AddRegionScaleProcess`、`AddVoxelScaleProcess`。
+- 替换/移除过程：`ReplaceRegionProcess(id, p)`、`ReplaceVoxelProcess(id, p)`、`RemoveProcess(id)`。
+- 自定义区域过程在 `Execute(RegionScaleContext, CancellationToken)` 中读写 `context.Grid`；自定义体素过程在 `Execute(VoxelBuildContext, CancellationToken)` 中读写 `Densities`/`MaterialIds`。
+
+## 7. 模拟区边界一致性
+
+- 每个模拟区带 `RegionHaloSize`（默认 16）格 halo，区域过程在完整网格（核心 + halo）上计算，但只写回核心区。
+- 粗尺度排水 `CoarseDrainageModel` 为每条共享边计算一次通量：`(a→b)` 与 `(b→a)` 的大小相等、方向相反，保证相邻模拟区的边界入流/出流守恒。
+- `SurfaceHydrologyProcess` 只对核心区河道刻蚀，避免邻区 halo 河段单侧切割核心边界造成接缝。
+- `MassWastingProcess` 在最后对核心区做边界混合：边缘 `transition` 格内将高程向 `BaseElevation` 平滑拉回，使侵蚀位移在模拟区边缘连续归零，并把调整量记入 `MassBalance.BoundaryAdjustment`。
+- 区域过程从 `TerrainRegionData` 输出时只保留核心区，`RegionSampler` 对任意全局采样坐标映射到对应模拟区的核心区，因此负坐标与跨区采样一致。
+
+## 8. 地质时间的统一作用
+
+`GeologicalTime` 内部工具把所有时间相关过程统一到 `WorldSettings.GeologicalTimeYears`：
+
+- `Scale = clamp(GeologicalTimeYears / 1_000_000, 0.05, 100)`；
+- `Iterations = clamp(round(baseIterations * sqrt(Scale)), 1, maxIterations)`；
+- `StepYears = GeologicalTimeYears / iterations`（地质时间为 0 时为 0）。
+
+时间只改变迭代次数、单步年数或强度系数，不切换地貌阶段或类型。各过程的具体用法见 ALGORITHMS.md。
+
+## 9. 查看器与无窗口工具
+
+`EcoNext.Viewer` 与 `EcoNext.Headless` 仅引用核心库，不反向影响类库：
+
+- `TerrainMapControl`：WinForms 控件，维护视口中心（全局采样坐标）与缩放（px/体素）。视口内按区块列异步生成 `TerrainTile`，用信号量限制并发，按到视口中心的距离优先请求；缩放低于 1 px/体素时改用 `OverviewSampler` 直接采样解析模型生成宏观概览。
+- `TerrainTileBuilder`：对区块列的所有 Z 区块做俯视扫描，生成材料/标量/地下密度位图；光照使用含外圈 1 像素的连续高程场以避免瓦片接缝。
+- `MapLayers`：图层名称、图例、数值格式化、色带插值与板块着色。
+- `EcoNext.Headless`：命令行解析参数，构造 `TerrainWorld`，按 scale 选择瓦片或概览路径输出 PNG。
