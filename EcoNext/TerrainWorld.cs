@@ -272,14 +272,88 @@ public sealed class TerrainWorld : IDisposable
     {
         var grid = new RegionGrid(coordinate, Definition.RegionSize, Definition.RegionHaloSize);
         var context = new RegionScaleContext(WorldContext, coordinate, grid, GetRegionBoundaries(coordinate));
-        foreach (var process in Pipeline.RegionScaleProcesses)
+        var rounds = Math.Clamp(Definition.Settings.CoupledIterations, 1, 5);
+        var hasParticipants = Pipeline.RegionScaleProcesses.Any(process => process.Capabilities.ParticipatesInCoupling);
+        if (!hasParticipants) rounds = 1;
+        for (var round = 0; round < rounds; round++)
         {
-            _disposeCancellation.Token.ThrowIfCancellationRequested();
-            process.Execute(context, _disposeCancellation.Token);
+            context.CouplingRound = round;
+            context.CouplingRounds = rounds;
+            foreach (var process in Pipeline.RegionScaleProcesses)
+            {
+                _disposeCancellation.Token.ThrowIfCancellationRequested();
+                if (round > 0 && !process.Capabilities.ParticipatesInCoupling) continue;
+                process.Execute(context, _disposeCancellation.Token);
+            }
+
+            if (round + 1 < rounds) RefreshRegionalClimate(context);
         }
+
         var result = TerrainRegionData.FromContext(context);
         context.Result = result;
         return result;
+    }
+
+    /// <summary>气候↔地形耦合：按当前演化后的地表高程重新采样区域气候场（气温直减、地形抬升降水、蒸发）。</summary>
+    private void RefreshRegionalClimate(RegionScaleContext context)
+    {
+        var grid = context.Grid;
+        var definition = Definition;
+        var spacing = definition.SimulationVoxelSizeMeters;
+        // 气候场在区域尺度上平滑，按 2 格步长采样后双线性插值，兼顾精度与开销。
+        const int step = 2;
+        var nodes = (grid.Size - 1) / step + 1;
+        var nodePrecip = new float[nodes * nodes];
+        var nodeTemperature = new float[nodes * nodes];
+        var nodeEvaporation = new float[nodes * nodes];
+        for (var ny = 0; ny < nodes; ny++)
+        {
+            _disposeCancellation.Token.ThrowIfCancellationRequested();
+            var y = Math.Min(grid.Size - 1, ny * step);
+            var worldY = grid.GlobalSampleY(y) * spacing;
+            for (var nx = 0; nx < nodes; nx++)
+            {
+                var x = Math.Min(grid.Size - 1, nx * step);
+                var worldX = grid.GlobalSampleX(x) * spacing;
+                var index = grid.Index(x, y);
+                var macro = WorldContext.SampleMacro(worldX, worldY);
+                var climate = WorldContext.SampleClimate(worldX, worldY, grid.Elevation[index], macro);
+                var node = nx + ny * nodes;
+                nodePrecip[node] = (float)climate.PrecipitationMillimetersPerYear;
+                nodeTemperature[node] = (float)climate.TemperatureCelsius;
+                nodeEvaporation[node] = (float)climate.EvaporationMillimetersPerYear;
+            }
+        }
+
+        for (var y = 0; y < grid.Size; y++)
+        {
+            var ny = Math.Min(nodes - 2, y / step);
+            var y0 = Math.Min(grid.Size - 1, ny * step);
+            var y1 = Math.Min(grid.Size - 1, (ny + 1) * step);
+            var ty = y1 > y0 ? (y - y0) / (float)(y1 - y0) : 0f;
+            for (var x = 0; x < grid.Size; x++)
+            {
+                var nx = Math.Min(nodes - 2, x / step);
+                var x0 = Math.Min(grid.Size - 1, nx * step);
+                var x1 = Math.Min(grid.Size - 1, (nx + 1) * step);
+                var tx = x1 > x0 ? (x - x0) / (float)(x1 - x0) : 0f;
+                var a = nx + ny * nodes;
+                var b = nx + 1 + ny * nodes;
+                var c = nx + (ny + 1) * nodes;
+                var d = nx + 1 + (ny + 1) * nodes;
+                var index = grid.Index(x, y);
+                grid.Precipitation[index] = Bilerp(nodePrecip[a], nodePrecip[b], nodePrecip[c], nodePrecip[d], tx, ty);
+                grid.Temperature[index] = Bilerp(nodeTemperature[a], nodeTemperature[b], nodeTemperature[c], nodeTemperature[d], tx, ty);
+                grid.Evaporation[index] = Bilerp(nodeEvaporation[a], nodeEvaporation[b], nodeEvaporation[c], nodeEvaporation[d], tx, ty);
+            }
+        }
+    }
+
+    private static float Bilerp(float a, float b, float c, float d, float tx, float ty)
+    {
+        var top = a + (b - a) * tx;
+        var bottom = c + (d - c) * tx;
+        return top + (bottom - top) * ty;
     }
 
     private RegionBoundaryState GetRegionBoundaries(RegionCoordinate coordinate)

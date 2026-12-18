@@ -18,11 +18,13 @@ public sealed class GroundwaterProcess : IRegionScaleProcess
     /// <inheritdoc/>
     public string Id => "terrain.groundwater.recharge";
     /// <inheritdoc/>
-    public int Version => 3;
+    public int Version => 4;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.glacial.ice"];
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.groundwater"];
+    /// <inheritdoc/>
+    public TerrainProcessCapabilities Capabilities { get; } = new() { ParticipatesInCoupling = true };
 
     /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
@@ -63,7 +65,23 @@ public sealed class GroundwaterProcess : IRegionScaleProcess
 
             var potential = Math.Max(0f, grid.Precipitation[i] - EvaporationInfiltrationFactor * grid.Evaporation[i]) * 0.001f;
             var thaw = 0.2f + 0.8f * (float)Noise.SmoothStep(-6, 4, grid.Temperature[i]);
-            var recharge = potential * (0.08f + 0.35f * permeability) * thaw;
+            float recharge;
+            if (settings.PhysicalHydrologyEnabled)
+            {
+                // Green-Ampt 入渗：饱和导水率由渗透性给出，吸力水头随细粒含量增大，亏缺取 0.25。
+                var saturatedConductivity = conductivity[i] / SecondsPerYear;
+                var grain = Math.Clamp(grid.SedimentGrainSize[i], 0.0002f, 0.02f);
+                var clayFraction = Noise.Clamp01(1 - grain / 0.002f);
+                var suctionHead = 0.05 + 0.25 * clayFraction;
+                var capacity = HydrologyPhysics.GreenAmptCumulativeInfiltration(saturatedConductivity, suctionHead, 0.25,
+                    SecondsPerYear);
+                recharge = Math.Min(potential, (float)capacity) * thaw;
+            }
+            else
+            {
+                recharge = potential * (0.08f + 0.35f * permeability) * thaw;
+            }
+
             if (grid.GlacierThickness[i] > 1f) recharge *= 0.15f;
             infiltration[i] = recharge;
         }

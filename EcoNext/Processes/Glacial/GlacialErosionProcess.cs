@@ -29,18 +29,29 @@ public sealed class GlacialErosionProcess : IGlacialProcess
     /// <inheritdoc/>
     public string Id => "terrain.glacial.ice";
     /// <inheritdoc/>
-    public int Version => 3;
+    public int Version => 4;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine"];
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.glacier"];
     /// <inheritdoc/>
-    public TerrainProcessCapabilities Capabilities { get; } = new() { SupportsOceanCoupling = true };
+    public TerrainProcessCapabilities Capabilities { get; } = new()
+    {
+        SupportsOceanCoupling = true,
+        UnimplementedScope = "Physical mode adds Glen ice flow, surface mass balance and calving mass conservation; " +
+                             "full ice-sheet dynamics and glacial sediment entrainment remain simplified."
+    };
 
     /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
+        if (context.World.Definition.Settings.PhysicalSurfaceProcessesEnabled)
+        {
+            PhysicalGlacier.Execute(context, cancellationToken);
+            return;
+        }
+
         var grid = context.Grid;
         var settings = context.World.Definition.Settings;
         var size = grid.Size;

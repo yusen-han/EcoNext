@@ -1,5 +1,27 @@
 # 变更日志
 
+## 0.5.0 - 2026-12-18
+
+### 新增
+
+- 物理化气候 `EnergyBalancePhysics`：纬度太阳短波辐射、海陆/积雪/海冰反照率、云量、Stokes 型地表能量平衡求解地表温度（显热+潜热）、大气逆辐射、粗糙度与地形风场加速；`ClimateSample` 新增反照率、地表温度、云量、海冰与净辐射，`AtmosphereSample` 新增粗糙度、摩擦速度与风速。
+- 物理化水文 `HydrologyPhysics` 与 `PhysicalSurfaceHydrology`：Green-Ampt 入渗、超渗/蓄满产流、临界起动剪应力 + Manning 公式的河槽宽深、湖泊蒸发—入流平衡与水位演化、可闭合陆面水量收支。
+- 分级泥沙输运 `PhysicalFluvialErosion`：Shields 临界剪应力判别细粒（悬移）与粗粒（推移质）起动，分类侵蚀/淤积/输出并保持 Exner 质量守恒。
+- 边坡力学 `SlopeStabilityPhysics` 与 `PhysicalMassWasting`：无限边坡安全系数（黏聚力、内摩擦角、孔隙水压力）、冻融/湿度相关蠕移、滑坡/泥石流触发与沿程搬运沉积及质量收支。
+- 海岸物理 `CoastalPhysics` 与 `PhysicalCoastalErosion`：SMB 风浪、CERC 沿岸输沙率与沿岸通量梯度驱动的侵蚀/沉积/输出收支。
+- 冰川物理 `GlacialPhysics` 与 `PhysicalGlacier`：Glen 冰流、度日物质平衡、平衡线高度、入海崩解与严格冰体积守恒。
+- 风成物理 `AeolianPhysics`：Bagnold 临界摩擦速度、跃移输沙率与 Gillette 粉尘释放通量及沙尘沉降收支。
+- 岩溶化学 `KarstPhysics`：土壤 CO₂ 分压、方解石平衡浓度（Plummer-Wigley 简化）、温度/流速/饱和度控制的溶蚀速率。
+- 土壤雏形 `SoilPhysics` 与 `SoilProcess`：土壤水分桶、化学风化强度、有机质稳态平衡、盐分（风化、蒸发浓缩、淋洗、海盐）。
+- 耦合闭环：`WorldSettings.CoupledIterations`（默认 2）驱动气候↔地形（按演化后高程重采样气候）与水文↔侵蚀（参与过程按轮次分摊迭代时间）闭环；`TerrainProcessCapabilities.ParticipatesInCoupling`。
+- 新区域输出：`RegionSample` 新增土壤水分、有机质、盐分、风化指数；`RegionGrid` 新增滑坡/海岸/冰川/沙尘/水量收支诊断标量。
+- 物理基准测试 `PhysicalWorldTests`：能量平衡、Green-Ampt、Manning 标度、水量闭合、Exner 守恒、边坡稳定与滑坡守恒、CERC 沿岸输沙、Glen 标度与冰量守恒、沙尘、岩溶化学、土壤理化、河流纵剖面凹形与 Hack 定律趋势；`Snapshots/v0.5.json`。
+
+### 变更
+
+- `WorldSettings` 新增开关：`PhysicalClimateEnabled`、`PhysicalHydrologyEnabled`、`PhysicalSurfaceProcessesEnabled`、`SoilGenesisEnabled`、`CoupledIterations`（默认开启/2 轮）；关闭并配合 `CreateLegacyV03()` 仍逐区块复现 v0.3。
+- 递增过程版本：气候 v5、大气 v3、地下水 v4、河流侵蚀 v8、重力地貌 v5、海岸 v5、冰川 v4、风成 v4、地表水文 v10、岩溶 v5；均衡与土壤过程参与耦合闭环。
+
 ## 0.4.0 - 2026-12-18
 
 ### 新增

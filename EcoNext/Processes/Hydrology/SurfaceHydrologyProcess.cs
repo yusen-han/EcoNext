@@ -24,7 +24,7 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
     /// <inheritdoc/>
     public string Id => "terrain.hydrology.surface";
     /// <inheritdoc/>
-    public int Version => 9;
+    public int Version => 10;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine", "terrain.glacial.ice", "terrain.groundwater.recharge"];
@@ -35,8 +35,9 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
     public TerrainProcessCapabilities Capabilities { get; } = new()
     {
         RequiresNonLocalDrainage = true,
-        UnimplementedScope = "Empirical hydraulic geometry (width/depth power laws) and D8 channel extraction; " +
-                             "Manning/shallow-water hydraulics and meander migration are scheduled for v0.5/v0.6."
+        ParticipatesInCoupling = true,
+        UnimplementedScope = "Physical mode uses Green-Ampt runoff, critical-shear/Manning channel geometry and lake evaporation; " +
+                             "full shallow-water overbank flood routing remains simplified to depression storage."
     };
 
     /// <summary>
@@ -49,6 +50,12 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
     {
         var grid = context.Grid;
         var settings = context.World.Definition.Settings;
+        if (settings.PhysicalHydrologyEnabled)
+        {
+            PhysicalSurfaceHydrology.Execute(context, cancellationToken);
+            return;
+        }
+
         var size = grid.Size;
         var length = checked(size * size);
         var seaLevel = (float)settings.SeaLevelMeters;

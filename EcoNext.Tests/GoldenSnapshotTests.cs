@@ -8,8 +8,8 @@ public sealed class GoldenSnapshotTests
     private const string UpdateVariable = "ECONEXT_UPDATE_GOLDEN";
     private static readonly string ProjectDirectory = Path.GetFullPath(
         Path.Combine(AppContext.BaseDirectory, "..", "..", ".."));
-    private static readonly string SourceSnapshotPath = Path.Combine(ProjectDirectory, "Snapshots", "v0.4.json");
-    private static readonly string OutputSnapshotPath = Path.Combine(AppContext.BaseDirectory, "Snapshots", "v0.4.json");
+    private static readonly string SourceSnapshotPath = Path.Combine(ProjectDirectory, "Snapshots", "v0.5.json");
+    private static readonly string OutputSnapshotPath = Path.Combine(AppContext.BaseDirectory, "Snapshots", "v0.5.json");
     private static readonly string LegacySnapshotPath = Path.Combine(AppDirectory(), "Snapshots", "v0.3.json");
 
     private static string AppDirectory() => AppContext.BaseDirectory;
@@ -61,7 +61,12 @@ public sealed class GoldenSnapshotTests
             IsostasyEnabled = false,
             DiagenesisEnabled = false,
             EruptionPhysicsEnabled = false,
-            FractureAnisotropyEnabled = false
+            FractureAnisotropyEnabled = false,
+            PhysicalClimateEnabled = false,
+            PhysicalHydrologyEnabled = false,
+            PhysicalSurfaceProcessesEnabled = false,
+            SoilGenesisEnabled = false,
+            CoupledIterations = 1
         };
         using var world = TerrainWorld.Create(settings, TerrainPipeline.CreateLegacyV03());
         var expected = JsonSerializer.Deserialize<GoldenSnapshot>(

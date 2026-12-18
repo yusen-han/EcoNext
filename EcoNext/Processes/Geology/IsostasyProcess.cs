@@ -15,6 +15,8 @@ public sealed class IsostasyProcess : IIsostasyProcess
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.hydrology.surface"];
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.isostasy"];
+    /// <inheritdoc/>
+    public TerrainProcessCapabilities Capabilities { get; } = new() { ParticipatesInCoupling = true };
 
     /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
@@ -44,9 +46,12 @@ public sealed class IsostasyProcess : IIsostasyProcess
             {
                 var index = grid.Index(x, y);
                 // 载荷：相对初始基准的地表高程变化（剥蚀为负、沉积与火山堆积为正）折算为岩石质量载荷。
-                var surfaceChange = grid.Elevation[index] - grid.BaseElevation[index];
+                // 耦合闭环重入时先还原未做均衡前的高程（Elevation + 上次调整量），保证跨轮次幂等。
+                var previousAdjustment = grid.IsostaticAdjustmentMeters[index];
+                var unadjusted = grid.Elevation[index] + previousAdjustment;
+                var surfaceChange = unadjusted - grid.BaseElevation[index];
                 var surfaceLoad = crustDensity * IsostasyPhysics.Gravity * surfaceChange;
-                var infill = grid.Elevation[index] < seaLevel ? IsostasyPhysics.WaterDensity : 0;
+                var infill = unadjusted < seaLevel ? IsostasyPhysics.WaterDensity : 0;
                 var k = (mantleDensity - infill) * IsostasyPhysics.Gravity;
                 load[index] = surfaceLoad;
                 restoring[index] = k;
@@ -69,14 +74,15 @@ public sealed class IsostasyProcess : IIsostasyProcess
                 var index = grid.Index(x, y);
                 var w = deflection[index];
                 if (!double.IsFinite(w)) w = 0;
+                var delta = w - grid.IsostaticAdjustmentMeters[index];
                 grid.IsostaticAdjustmentMeters[index] = (float)w;
                 if (!grid.IsCore(x, y)) continue;
                 // 向下挠曲为正：地表高程与水面同步调整，水深保持不变。
-                var adjusted = Math.Clamp(grid.Elevation[index] - w, minimum, maximum);
+                var adjusted = Math.Clamp(grid.Elevation[index] - delta, minimum, maximum);
                 grid.Elevation[index] = (float)adjusted;
-                grid.WaterSurface[index] = (float)Math.Max(adjusted, grid.WaterSurface[index] - w);
+                grid.WaterSurface[index] = (float)Math.Max(adjusted, grid.WaterSurface[index] - delta);
                 grid.WaterDepth[index] = (float)Math.Max(0, grid.WaterSurface[index] - adjusted);
-                grid.WaterTable[index] = (float)(grid.WaterTable[index] - w);
+                grid.WaterTable[index] = (float)(grid.WaterTable[index] - delta);
             }
         }
     }

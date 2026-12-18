@@ -72,7 +72,7 @@ EcoNext 是一个独立的 C# 地形生成库，目标框架为 `.NET 11`。它�
 - 冰川过程 `GlacialErosionProcess`：度日模型计算积累/消融；冰流采用 Glen 流变定律（n=3）深度平均流速 `u = (2A/(n+2))(ρg)^n H^(n+1) S^n` 沿最陡表面坡向输运（入海崩解）；磨蚀量与滑动速度成正比，冰缘与消融区沉积冰碛。
 - 风成过程 `AeolianErosionProcess`：Bagnold 跃移理论计算临界摩擦速度 `u*t = A√((ρs-ρa)/ρa·g·d)`、摩擦速度 `u* = √Cd·U` 与输沙率 `Q = C(ρa/g)u*³(1-(u*t/u*)²)`，沿风向输运并在风速降低处沉积，风选粒径并记录风积厚度。
 - 地下水 `GroundwaterProcess` 与 `AnalyticGroundwaterModel`：按降水/蒸发、渗透性与冻结条件计算入渗；以达西稳态方程 `∇·(T∇h) + R = 0`（T = K·饱和厚度，K 由渗透性对数映射 10⁻⁸..10⁻² m/s）求解地下水位，输出达西比流量；地表水文扣除入渗并以基流回归河道。
-- 地表水文 `SurfaceHydrologyProcess`：优先队列填洼后按 D8 最陡下降累积流量，邻区入流注入边界最低洼的出口格；河道横断面随流量渐宽渐深，源头以干谷过渡到有水河段；初始流量取地表有效径流 `max(0, 降水 - 0.55 × 潜在蒸发)` 扣除地下水入渗后加上基流回归与冰川融水，干旱区径流为零；累计流量超过阈值（`7×10⁵ m³/yr`）才形成河道，按流量确定河宽（1–4.5 体素）与河深，下切河谷并写入水面，使河流以淡水体素呈现；湖泊需自然水深超过阈值且存在有效径流，浅海保证至少一个体素水深，干洼地保持干地。默认不再使用沿程正弦式曲流经验偏移（旧行为仅兼容管线启用）；宽度/深度经验幂律、D8 河道提取与阈值已声明为能力缺口，待 v0.5/v0.6 物理化。
+- 地表水文 `SurfaceHydrologyProcess`：优先队列填洼后按 D8 最陡下降累积流量，邻区入流注入边界最低洼的出口格；河道横断面随流量渐宽渐深，源头以干谷过渡到有水河段；初始流量取地表有效径流 `max(0, 降水 - 0.55 × 潜在蒸发)` 扣除地下水入渗后加上基流回归与冰川融水，干旱区径流为零；累计流量超过阈值（`7×10⁵ m³/yr`）才形成河道，按流量确定河宽（1–4.5 体素）与河深，下切河谷并写入水面，使河流以淡水体素呈现；湖泊需自然水深超过阈值且存在有效径流，浅海保证至少一个体素水深，干洼地保持干地。默认不再使用沿程正弦式曲流经验偏移（旧行为仅兼容管线启用）；v0.5 物理化实现（Green-Ampt 入渗、临界剪应力/Manning 河槽、湖泊蒸发与水量收支）见 4.3.2。
 - 粗尺度排水模型为模拟区提供有符号的共享水位、水流和沉积通量。
 - 化学溶蚀 `KarstChemicalWeatheringProcess`：按灰岩溶蚀速率常数、可溶性、入渗补给与潜流带分布计算累计溶蚀深度，沿三维裂隙网络（叠加断层节理密度）扩展溶洞；顶板厚度小于梁弯曲临界厚度 `t_crit = ρga²/σ_t` 时塌陷并被角砾回填，因此洞穴随地质时间自然经历形成、成熟与塌陷消失。
 - 土壤形成：体素材料过程按 Heimsath 稳态成土厚度函数 `h = (1/k)·ln(1 + k·P0/(ρs·E))` 计算土层厚度，成土速率随湿度与渗透性增大、随侵蚀速率与坡度减小。
@@ -84,6 +84,19 @@ EcoNext 是一个独立的 C# 地形生成库，目标框架为 `.NET 11`。它�
 - 风应力 `τ = ρa·Cd·|U|·U` 驱动 Ekman 表层流 `u = τ/(ρw·f·D)`（北半球右偏 45°、南半球左偏），叠加纬向风生环流带与中尺度涡旋。
 - 热盐密度流由温度与盐度密度异常 `ρ' = ρ0(-αT' + βS')` 驱动；输出海表温度（含向极暖流增温、向赤道寒流降温）与盐度。
 - 默认管线启用，并向气候模型与海岸过程提供采样；`TerrainWorld.SampleOceanCurrent` 可供外部读取。
+
+### 4.3.2 物理化气候、水文与地表过程（v0.5）
+
+- 地表能量平衡 `EnergyBalancePhysics`（`AnalyticClimateModel` v5、`AnalyticAtmosphereModel` v3）：纬度年平均太阳短波辐射 `S0/4·(1 − 0.48·P2(sinφ))`；反照率由海面/陆面、积雪与海冰覆盖连续给出；云量由相对湿度、地形抬升与海洋性连续确定；地表温度由 `(1−α)S + L↓ − εσTs⁴ − H − LE = 0`（整体空气动力学显热/潜热、Clausius-Clapeyron 饱和比湿）二分求解；净辐射限制潜在蒸发（`W/m² × 12.87 → mm/yr`）；云量提高降水效率，温度驱动对流增强；`ClimateSample` 输出反照率、地表温度、云量、海冰与净辐射。风场叠加地形加速因子与粗糙度长度（海面/冰雪/植被），输出摩擦速度与风速。
+- 物理化水文（`HydrologyPhysics`、`PhysicalSurfaceHydrology`，`SurfaceHydrologyProcess` v10、`GroundwaterProcess` v4）：Green-Ampt 累积入渗隐式方程 `F = Ks·t + ψ·Δθ·ln(1 + F/(ψ·Δθ))`（牛顿迭代）计算入渗补给；超渗产流与蓄满产流（地下水位接近地表时不再入渗）；河槽水深由临界起动剪应力 `τc = 5 + 50·hardness`（Pa）给出 `d = τc/(ρgS)`，河宽由 Manning 宽断面关系 `w = Q·n/(d^(5/3)·S^(1/2))` 给出，仅在核心区刻蚀；湖泊按 `Δh = (Q_in − E·A)/A` 演化水位并计入蒸发；输出可闭合的陆面水量收支（降水+融雪+边界入流 = 蒸散发+净入渗+出流+蓄水变化）。
+- 分级泥沙输运（`PhysicalFluvialErosion`，`FluvialErosionProcess` v8）：按当地产流与汇流面积估算流量，由 Manning 正常水深求边界剪应力 `τ = ρg·d·S`，与 Shields 临界剪应力 `τc = 0.047·(ρs−ρw)·g·d_i` 比较得到细粒（悬移，0.5 mm）与粗粒（推移质，20 mm）的起动与输沙能力；侵蚀按床沙组成分配，淤积按各类来沙超出能力计算，保持 Exner 质量守恒并分类输出。
+- 边坡力学与重力地貌（`SlopeStabilityPhysics`、`PhysicalMassWasting`，`MassWastingProcess` v5）：无限边坡安全系数 `FS = [c′ + (γz·cos²β − u)·tanφ]/(γz·sinβ·cosβ)`，黏聚力由硬度给出、φ 为安息角、孔隙水压力由地下水位高出滑面水头给出；FS<1 时失稳，失稳体积沿最陡下降路径搬运至坡度小于残余摩擦（0.6φ）并沉积为松散堆积；坡面蠕移扩散系数随冻融循环与土壤含水率增大。
+- 海岸物理（`CoastalPhysics`、`PhysicalCoastalErosion`，`CoastalErosionProcess` v5）：SMB 风浪、CERC 沿岸输沙率 `Q = K·P_ls/((ρs−ρw)g(1−p))`，`P_ls = E·Cg·sinα·cosα`；沿岸输沙通量梯度驱动侵蚀（发散）与沉积（收敛），记录侵蚀/沉积/输出体积收支。
+- 冰川物理（`GlacialPhysics`、`PhysicalGlacier`，`GlacialErosionProcess` v4）：Glen 流变冰流 `u = (2A/(n+2))(ρg)^n H^(n+1) S^n`、度日物质平衡与平衡线高度 `ELA = (T_sea − T_melt)/Γ`；逐年累计积累/消融、入海崩解，严格满足 `积累 − 消融 − 崩解 = 期末冰体积`。
+- 风成物理（`AeolianPhysics`，`AeolianErosionProcess` v4）：Bagnold 临界摩擦速度与跃移输沙率、Gillette 粉尘释放通量 `F = α·Q·细粒含量`，记录沙尘释放与沉降量。
+- 岩溶化学（`KarstPhysics`，`KarstChemicalWeatheringProcess` v5）：土壤 CO₂ 分压随温湿增大，方解石平衡浓度 `Ceq = (K1·Kc·KH·Pco2/(4·K2))^(1/3)`（随 CO₂ 立方根增大、随温度升高降低），溶蚀速率由温度、CO₂、流速强化与饱和度 `(1−Ω)` 共同控制。
+- 土壤雏形（`SoilPhysics`、`SoilProcess`）：土壤水分桶模型、化学风化强度、有机质稳态平衡（生产力/温度依赖分解）、盐分（风化盐基、蒸发浓缩、降水淋洗、海盐沉降）；`RegionSample` 新增 `SoilMoisture`、`SoilOrganicMatterKgPerSquareMeter`、`SoilSalinityDecisiemensPerMeter`、`WeatheringIndex`。
+- 耦合闭环：`CoupledIterations`（默认 2，可配 1–5）在区域求解中对参与过程（河流侵蚀、重力地貌、地下水、地表水文、均衡）按轮次分摊迭代时间并重复执行，轮次间按演化后高程重采样区域气候（气温直减、地形抬升降水、蒸发），保持确定性与守恒；`RegionGrid` 记录滑坡、海岸、冰川、沙尘与水量收支诊断标量。
 
 ### 4.4 三维体素与材料
 
@@ -124,7 +137,8 @@ EcoNext 是一个独立的 C# 地形生成库，目标框架为 `.NET 11`。它�
 ### 4.7 测试与工程基线
 
 - `EcoNext.Tests` 使用 MSTest 覆盖一致性、接缝、输出有效性、边界通量、质量收支、缓存、取消、自定义过程和管线校验。
-- 默认世界黄金快照记录陆地与河网统计、峰高、材料计数及正负坐标区块哈希（`Snapshots/v0.4.json`）；`v0.3.json` 用于兼容管线回归。
+- 默认世界黄金快照记录陆地与河网统计、峰高、材料计数及正负坐标区块哈希（`Snapshots/v0.5.json`）；`v0.3.json` 用于兼容管线回归。
+- v0.5 物理基准测试：能量平衡温度/反照率单调性、Green-Ampt Philip 标度、Manning 标度、区域水量收支闭合、Exner 守恒、边坡稳定与滑坡质量守恒、CERC 沿岸输沙与收支、Glen 标度与冰量守恒、沙尘收支、岩溶化学单调性、土壤理化、河流纵剖面凹形与 Hack 定律趋势。
 - v0.4 物理真实性测试：默认管线无形态模板、Airy/挠曲载荷守恒与加载沉降/卸载回弹、板块演化与无直线边界、洋壳热沉降标度、成岩变质单调性与新岩性、岩浆物理单调性、喷发质量守恒与时间步收敛、4 m 与 0.5 m 新场一致。
 - 核心库生成完整公共 API XML 文档，包含 `0.4.0` 版本与包元数据；GitHub Actions 在 Windows/.NET 11 上执行构建和测试。
 
@@ -228,6 +242,7 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 - 海平面：`0 m`。
 - 水力侵蚀迭代：`12`，重力滑塌迭代：`4`。
 - v0.4 能力开关默认全部开启；`IsostasyElasticThicknessMeters = 20000`、地壳/地幔密度 `2700/3300 kg/m³`、地温梯度 `0.025 K/m`、`TimeStepYears = 0`（自动）。
+- v0.5 能力开关默认全部开启：`PhysicalClimateEnabled`、`PhysicalHydrologyEnabled`、`PhysicalSurfaceProcessesEnabled`、`SoilGenesisEnabled`；`CoupledIterations = 2`（1–5）。
 - 最大并发数可配置，不影响输出内容。
 
 ## 9. 验收标准
@@ -260,6 +275,7 @@ dotnet build EcoNext/EcoNext.csproj -c Release
 - 自定义过程可注册执行，缺失依赖和循环依赖能被明确拒绝。
 - 默认管线不含形态模板；关闭全部 v0.4 能力并使用兼容管线时输出与 v0.3 一致。
 - 均衡满足载荷守恒与加载沉降/卸载回弹；喷发过程满足岩浆质量守恒与时间步收敛；洋壳热沉降随年龄平方根单调；成岩变质随埋深/温度/时间单调。
+- 水量与泥沙质量守恒；Green-Ampt、Manning、Glen、CERC、Shields 等解析解/标度律校验通过；河流纵剖面凹形与 Hack 定律趋势；滑坡与冰川冰量守恒；4 m 与 0.5 m 精度下宏观一致；无新增形态模板。
 
 ## 10. 后续演进方向
 

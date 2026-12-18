@@ -8,7 +8,7 @@ namespace EcoNext.Processes
         /// <inheritdoc/>
         public string Id => "terrain.climate.analytic";
         /// <inheritdoc/>
-        public int Version => 4;
+        public int Version => 5;
         /// <inheritdoc/>
         public IReadOnlyList<string> ProvidedFields { get; } = ["field.climate"];
         /// <inheritdoc/>
@@ -91,6 +91,50 @@ namespace EcoNext.Processes
             // 度日融雪模型：融雪系数 2.5 mm/(°C·day)，受积雪量约束。
             var degreeDayMelt = 2.5 * 365 * Math.Max(0, temperature) * (1 - maritime * 0.15);
             var melt = Math.Min(degreeDayMelt, snow * 4 + 100);
+
+            if (settings.PhysicalClimateEnabled)
+            {
+                var insolation = EnergyBalancePhysics.AnnualMeanInsolation(latitudeRadians);
+                var isOcean = p.Z <= settings.SeaLevelMeters;
+                var seaIce = 0.0;
+                var oceanTemperature = temperature;
+                if (isOcean && context.Ocean is { } oceanSample)
+                {
+                    oceanTemperature = oceanSample.TemperatureCelsius;
+                    seaIce = EnergyBalancePhysics.SeaIceFraction(oceanTemperature);
+                }
+
+                var cloud = EnergyBalancePhysics.CloudFraction(
+                    humidityBase + Math.Clamp(upwindUplift * 3.0, 0, 0.25), upwindUplift, maritime);
+                var snowCover = isOcean ? 0 : snowFraction;
+                var albedo = EnergyBalancePhysics.SurfaceAlbedo(isOcean, snowCover, seaIce);
+                var surfaceTemperature = EnergyBalancePhysics.SolveSurfaceTemperatureCelsius(
+                    insolation, albedo, temperature, humidityBase, windSpeed, cloud);
+                var netRadiation = EnergyBalancePhysics.NetRadiation(insolation, albedo, cloud,
+                    temperature, humidityBase, surfaceTemperature);
+
+                // 云—降水微物理：云量提高降水效率，地表增温增强对流降水；能量平衡净辐射限制潜在蒸发。
+                var precipitationEfficiency = 0.55 + 0.9 * cloud;
+                var convectiveBoost = 1 + 0.04 * Math.Max(0, surfaceTemperature - temperature);
+                precipitation = Math.Clamp(precipitation * precipitationEfficiency * convectiveBoost, 0, 3000);
+                var energyPet = Math.Max(0, netRadiation) * 12.87; // W/m² → mm/yr（潜热 2.45 MJ/kg）
+                evaporation = Math.Clamp(energyPet, 0, 2800);
+                humidity = Noise.Clamp01(humidityBase + (precipitation - evaporation) / 3500);
+                snowFraction = Noise.SmoothStep(3, -5, surfaceTemperature);
+                snow = precipitation * snowFraction;
+                degreeDayMelt = 2.5 * 365 * Math.Max(0, surfaceTemperature) * (1 - maritime * 0.15);
+                melt = Math.Min(degreeDayMelt, snow * 4 + 100);
+                return new ClimateSample(temperature, pressure, humidity, wind * (float)windSpeed,
+                    precipitation, evaporation, snow, melt)
+                {
+                    SurfaceAlbedo = albedo,
+                    SurfaceTemperatureCelsius = surfaceTemperature,
+                    CloudFraction = cloud,
+                    SeaIceFraction = seaIce,
+                    NetRadiationWattsPerSquareMeter = netRadiation
+                };
+            }
+
             return new ClimateSample(temperature, pressure, humidity, wind * (float)windSpeed,
                 precipitation, evaporation, snow, melt);
         }

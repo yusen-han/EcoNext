@@ -20,17 +20,28 @@ public sealed class CoastalErosionProcess : ICoastalProcess
     /// <inheritdoc/>
     public string Id => "terrain.coastal.marine";
     /// <inheritdoc/>
-    public int Version => 4;
+    public int Version => 5;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.erosion.mass_wasting"];
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.coastal"];
     /// <inheritdoc/>
-    public TerrainProcessCapabilities Capabilities { get; } = new() { SupportsOceanCoupling = true };
+    public TerrainProcessCapabilities Capabilities { get; } = new()
+    {
+        SupportsOceanCoupling = true,
+        UnimplementedScope = "Physical mode adds CERC longshore transport and sediment budget; " +
+                             "explicit spit/lagoon morphodynamics and cross-shore profile evolution remain simplified."
+    };
 
     /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
+        if (context.World.Definition.Settings.PhysicalSurfaceProcessesEnabled)
+        {
+            PhysicalCoastalErosion.Execute(context, cancellationToken);
+            return;
+        }
+
         var grid = context.Grid;
         var world = context.World;
         var definition = world.Definition;

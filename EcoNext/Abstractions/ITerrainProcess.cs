@@ -26,6 +26,9 @@ public sealed record TerrainProcessCapabilities
 
     /// <summary>声明尚未物理化的能力缺口（例如留待后续版本替换的经验关系）；完全物理化时为 null。</summary>
     public string? UnimplementedScope { get; init; }
+
+    /// <summary>指示过程是否参与气候↔地形、水文↔侵蚀耦合闭环的重复执行（需保证跨轮次幂等或按轮次分摊时间）。</summary>
+    public bool ParticipatesInCoupling { get; init; }
 }
 
 /// <summary>所有可注册地形模型与过程的公共元数据契约。</summary>

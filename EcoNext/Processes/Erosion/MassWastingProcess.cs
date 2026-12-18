@@ -11,17 +11,25 @@ public sealed class MassWastingProcess : IMassWastingProcess
     /// <inheritdoc/>
     public string Id => "terrain.erosion.mass_wasting";
     /// <inheritdoc/>
-    public int Version => 4;
+    public int Version => 5;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.erosion.fluvial"];
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.mass_wasting"];
+    /// <inheritdoc/>
+    public TerrainProcessCapabilities Capabilities { get; } = new() { ParticipatesInCoupling = true };
 
     /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
-        var grid = context.Grid;
         var settings = context.World.Definition.Settings;
+        if (settings.PhysicalSurfaceProcessesEnabled)
+        {
+            PhysicalMassWasting.Execute(context, cancellationToken);
+            return;
+        }
+
+        var grid = context.Grid;
         var spacing = context.World.Definition.SimulationVoxelSizeMeters;
         var iterations = GeologicalTime.Iterations(settings, 40, 160);
         var stepYears = GeologicalTime.StepYears(settings, iterations);

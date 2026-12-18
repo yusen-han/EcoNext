@@ -22,7 +22,7 @@ public sealed class AnalyticAtmosphereModel : IAtmosphereModel
     /// <inheritdoc/>
     public string Id => "terrain.atmosphere.analytic";
     /// <inheritdoc/>
-    public int Version => 2;
+    public int Version => 3;
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["field.atmosphere"];
     /// <inheritdoc/>
@@ -86,6 +86,31 @@ public sealed class AnalyticAtmosphereModel : IAtmosphereModel
         var uplift = Noise.Clamp01((float)(context.UpwindSlope * 4.0));
         var humidity = Noise.Clamp01(0.42 + 0.26 * belt + maritime * 0.18 + uplift * 0.16 +
                                      (saturationVaporPressure / 3000.0 - 0.35) * 0.15);
+        if (settings.PhysicalClimateEnabled)
+        {
+            // 地形与粗糙度对风场的影响：迎风坡加速，粗糙度长度由海面/冰雪/植被覆盖连续给出。
+            var isOcean = position.Z <= settings.SeaLevelMeters && context.OceanicCrustFraction > 0.5;
+            var snowCover = Noise.SmoothStep(2, -6, temperature);
+            var vegetation = isOcean ? 0 : Noise.Clamp01(Noise.SmoothStep(-5, 12, temperature) *
+                                                         Noise.SmoothStep(0.1, 0.5, humidity));
+            var roughness = EnergyBalancePhysics.RoughnessLengthMeters(isOcean, isOcean ? 0 : snowCover, vegetation);
+            var terrainFactor = EnergyBalancePhysics.TopographicWindFactor(context.UpwindSlope);
+            wind *= (float)terrainFactor;
+            var speedAfter = wind.Length();
+            if (speedAfter > 35f)
+            {
+                wind *= 35f / speedAfter;
+                speedAfter = 35f;
+            }
+
+            return new AtmosphereSample(temperature, pressure, humidity, wind)
+            {
+                RoughnessLengthMeters = roughness,
+                FrictionVelocityMetersPerSecond = EnergyBalancePhysics.FrictionVelocity(speedAfter, roughness),
+                WindSpeedMetersPerSecond = speedAfter
+            };
+        }
+
         return new AtmosphereSample(temperature, pressure, humidity, wind);
     }
 

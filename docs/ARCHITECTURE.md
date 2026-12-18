@@ -27,7 +27,7 @@
 ┌───────────────────────────────▼──────────────────────────────────────┐
 │ 区域层 RegionScaleContext / RegionGrid                                │
 │  固定世界坐标的模拟区（RegionSize × RegionSize + halo）：初始化 → 岩浆喷发  │
-│  → 河流侵蚀 → 滑塌 → 海岸 → 冰川 → 风成 → 地下水 → 地表水文 → 均衡      │
+│  → 河流侵蚀 → 滑塌 → 海岸 → 冰川 → 风成 → 地下水 → 地表水文 → 均衡 → 土壤 │
 └───────────────────────────────┬──────────────────────────────────────┘
                                 │ TerrainRegionData / RegionSample
 ┌───────────────────────────────▼──────────────────────────────────────┐
@@ -46,7 +46,7 @@
 
 ### 2.2 区域层
 
-- `RegionGrid`：`(RegionSize + 2·Halo)²` 的二维高度/属性网格，包含高程、基准高程、硬度、溶解度、安息角、地层坐标、基岩材料、粒径、降水、气温、蒸发、渗透性、地下水位、入渗、地下水流量、地表水深度/水面、流量、冰川厚度/融水、火山厚度、风积厚度、断层节理密度、均衡调整量、地壳根厚度、埋藏温度、热成熟度等字段，以及火山质量收支标量（岩浆供给/喷发/储存/堆积/输出/破火山口塌陷体积）。
+- `RegionGrid`：`(RegionSize + 2·Halo)²` 的二维高度/属性网格，包含高程、基准高程、硬度、溶解度、安息角、地层坐标、基岩材料、粒径、降水、气温、蒸发、渗透性、地下水位、入渗、地下水流量、地表水深度/水面、流量、冰川厚度/融水、火山厚度、风积厚度、断层节理密度、均衡调整量、地壳根厚度、埋藏温度、热成熟度、土壤水分/有机质/盐分/风化指数等字段，以及火山、滑坡、海岸、冰川、沙尘与水量收支诊断标量。
 - `RegionScaleContext`：区域过程共享上下文，包含 `World`、`Coordinate`、`Grid`、`Boundaries` 与可写的 `MassBalance`。
 - `TerrainRegionData`：区域求解完成后只复制核心区（不含 halo）的字段，供 `RegionSampler` 按全局采样坐标读取。
 
@@ -84,6 +84,8 @@
 ### 3.3 体素过程读取区域数据
 
 体素过程通过 `RegionSampler.Sample(globalSampleX, globalSampleY)` 读取区域结果。采样首次触发对应模拟区的求解（`GetRegion`，同样用 `Lazy<Task<TerrainRegionData>>` 合并并发）。区域求解内部按 `Pipeline.RegionScaleProcesses` 顺序执行全部区域过程。
+
+**耦合闭环（v0.5）**：`WorldSettings.CoupledIterations`（默认 2，1–5）控制气候↔地形、水文↔侵蚀的重复轮次。第 0 轮执行全部区域过程；若管线存在 `Capabilities.ParticipatesInCoupling` 的过程（河流侵蚀、重力地貌、地下水、地表水文、均衡、土壤），后续轮次只重执行这些过程，并在轮次之间按当前演化后高程重新采样区域气候（2 格步长采样后双线性插值，更新降水、气温、蒸发）。参与过程按轮次均分迭代次数与单步时间，总地质时间守恒；均衡记录上次调整量并只施加增量，地下水为稳态幂等重算。若管线无参与过程则自动退化为 1 轮。
 
 区域过程内部也会调用 `world.SampleMacro/SampleClimate/SampleTectonics/SampleAtmosphere/SampleOceanCurrent` 等世界层解析模型；这些模型都是纯函数，无隐藏状态，因此区域求解可安全并发。
 
@@ -179,7 +181,12 @@
 
 - `WorldSettings` 新增开关：`TectonicEvolutionEnabled`、`IsostasyEnabled`、`DiagenesisEnabled`、`EruptionPhysicsEnabled`、`FractureAnisotropyEnabled`（默认均开启）及物理参数 `IsostasyElasticThicknessMeters`、`CrustDensityKgPerCubicMeter`、`MantleDensityKgPerCubicMeter`、`GeothermalGradientKelvinPerMeter`、`TimeStepYears`。
 - 默认管线注册 `MagmaEruptionProcess` 与 `IsostasyProcess`，不再注册形态模板 `VolcanicProcess`；地表水文默认关闭曲流经验偏移。
-- `TerrainPipeline.CreateLegacyV03()` 保留旧实现，配合全部开关关闭可逐区块复现 v0.3 输出，用于回归测试。
+- `TerrainPipeline.CreateLegacyV03()` 保留旧实现，配合全部 v0.4/v0.5 开关关闭与 `CoupledIterations = 1` 可逐区块复现 v0.3 输出，用于回归测试。
+
+## 8.2 v0.5 物理化开关
+
+- `PhysicalClimateEnabled`（地表能量平衡、反照率、云/海冰、地形风场）、`PhysicalHydrologyEnabled`（Green-Ampt、Manning 河槽、湖泊蒸发、分级泥沙）、`PhysicalSurfaceProcessesEnabled`（滑坡力学、沿岸输沙、冰川物质平衡、沙尘、岩溶化学）、`SoilGenesisEnabled`（土壤雏形）、`CoupledIterations`（耦合轮数）。
+- 默认管线区域顺序新增 `SoilProcess`（依赖 `terrain.geology.isostasy`）；关闭全部 v0.5 开关并设 `CoupledIterations = 1` 时各过程回到 v0.4 及更早的兼容实现。
 
 ## 9. 查看器与无窗口工具
 

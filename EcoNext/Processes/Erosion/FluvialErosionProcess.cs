@@ -25,18 +25,30 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
     /// <inheritdoc/>
     public string Id => "terrain.erosion.fluvial";
     /// <inheritdoc/>
-    public int Version => 7;
+    public int Version => 8;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = [InitializationId];
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.fluvial_erosion", "region.sediment_transport"];
     /// <inheritdoc/>
-    public TerrainProcessCapabilities Capabilities { get; } = new() { RequiresNonLocalDrainage = true };
+    public TerrainProcessCapabilities Capabilities { get; } = new()
+    {
+        RequiresNonLocalDrainage = true,
+        ParticipatesInCoupling = true,
+        UnimplementedScope = "Physical mode resolves two grain classes (suspended/bedload) with Shields mobility; " +
+                             "multi-fraction bed sorting and hillslope soil erosion remain simplified."
+    };
 
     /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
         var settings = context.World.Definition.Settings;
+        if (settings.PhysicalHydrologyEnabled)
+        {
+            PhysicalFluvialErosion.Execute(context, cancellationToken);
+            return;
+        }
+
         var grid = context.Grid;
         var size = grid.Size;
         var length = checked(size * size);

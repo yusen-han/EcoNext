@@ -132,6 +132,21 @@ public sealed record WorldSettings
     /// <summary>显式时间步长（年）；零表示由地质时间自动划分，用于时间步收敛验证。</summary>
     public double TimeStepYears { get; init; }
 
+    /// <summary>是否启用物理化气候（地表能量平衡、反照率、云与海冰、地形风场）。</summary>
+    public bool PhysicalClimateEnabled { get; init; } = true;
+
+    /// <summary>是否启用物理化水文（Green-Ampt 入渗、Manning 河道、湖泊蒸发、分级泥沙输运）。</summary>
+    public bool PhysicalHydrologyEnabled { get; init; } = true;
+
+    /// <summary>是否启用物理化地表过程（滑坡力学触发、沿岸输沙收支、冰川物质平衡、沙尘、岩溶化学）。</summary>
+    public bool PhysicalSurfaceProcessesEnabled { get; init; } = true;
+
+    /// <summary>是否启用土壤雏形（风化、淋溶、有机质、盐分与土壤水分）。</summary>
+    public bool SoilGenesisEnabled { get; init; } = true;
+
+    /// <summary>气候↔地形、水文↔侵蚀耦合闭环轮数（1..5）；1 表示单次执行。</summary>
+    public int CoupledIterations { get; init; } = 2;
+
     /// <summary>减采样上采样视图允许的最大密度绝对误差（米）。</summary>
     public double CompressionDensityToleranceMeters { get; init; } = 0.25;
 
@@ -196,6 +211,8 @@ public sealed record WorldSettings
             throw new ArgumentOutOfRangeException(nameof(GeothermalGradientKelvinPerMeter));
         if (!double.IsFinite(TimeStepYears) || TimeStepYears < 0 || TimeStepYears > 1_000_000_000)
             throw new ArgumentOutOfRangeException(nameof(TimeStepYears));
+        if (CoupledIterations < 1 || CoupledIterations > 5)
+            throw new ArgumentOutOfRangeException(nameof(CoupledIterations));
         if (MaxCacheSizeBytes < 0 || MaxCacheSizeBytes > 1_000_000_000_000)
             throw new ArgumentOutOfRangeException(nameof(MaxCacheSizeBytes));
         if (MaxConcurrentChunks < 1 || MaxConcurrentChunks > 256)
@@ -233,7 +250,9 @@ public sealed record WorldSettings
             CrustDensityKgPerCubicMeter.ToString("R", CultureInfo.InvariantCulture),
             MantleDensityKgPerCubicMeter.ToString("R", CultureInfo.InvariantCulture),
             GeothermalGradientKelvinPerMeter.ToString("R", CultureInfo.InvariantCulture),
-            TimeStepYears.ToString("R", CultureInfo.InvariantCulture));
+            TimeStepYears.ToString("R", CultureInfo.InvariantCulture),
+            PhysicalClimateEnabled, PhysicalHydrologyEnabled, PhysicalSurfaceProcessesEnabled,
+            SoilGenesisEnabled, CoupledIterations);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 }

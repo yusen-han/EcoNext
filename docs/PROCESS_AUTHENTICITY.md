@@ -13,15 +13,16 @@
 | `LayeredGeologyModel` | `Processes/Geology/LayeredGeologyModel.cs` | 岩类占比为连续经验权重（无离散硬边界）；缺少埋深—温度—时间成岩变质与蒸发岩/有机质/冲积洪积物 | 接入 `DiagenesisPhysics`（埋藏温度、Lopatin TTI 成熟度、连续变质程度）；新增岩盐、石膏、含有机质泥岩、冲积物、洪积物；新增断层节理密度 | 已替换，`v4`；权重系数为连续参数化（v0.5 土壤/风化物理化后重标定） |
 | `VolcanicProcess`（旧） | `Processes/Volcanic/VolcanicProcess.cs` | **形态模板**：按类型哈希套用盾状/层状/破火山口半径—高度形状公式、火山口与塌陷凹坑公式、熔岩台地噪声斑块 | 从默认管线移除并标记 `UsesMorphologyTemplate = true`，仅保留于 `CreateLegacyV03()` | 已替换 |
 | `MagmaEruptionProcess` | `Processes/Volcanic/MagmaEruptionProcess.cs` | — | 新增：岩浆房供给—压缩升压—破裂喷发旋回；熔岩流（宾汉屈服应力 + 体积守恒）、火山碎屑密度流（库仑摩擦停止）、火山灰（Stokes 沉降 + 风漂移）、破火山口顶板塌陷 | 新物理模型，`v1`；形态由堆积/塌陷/侵蚀涌现 |
-| `SurfaceHydrologyProcess` | `Processes/Hydrology/SurfaceHydrologyProcess.cs` | **经验形态偏移**：河道中心沿程正弦式噪声偏移（伪曲流）；河道宽度/深度经验幂律、河道流量与湖深阈值 | 默认关闭曲流偏移（仅兼容管线启用）；河宽/河深幂律、D8 提取、阈值列为 `UnimplementedScope`，留待 v0.5 Manning/浅水方程与 v0.6 弯道环流替换 | 部分物理化，`v9` |
-| `FluvialErosionProcess` | `Processes/Erosion/FluvialErosionProcess.cs` | 河流功率定律形式物理，但 `K`、悬移比例、`1e-5` 坡度截断为经验参数；单粒径输沙 | 接入断层节理各向异性（`erodibility × (1 + 0.6·fracture)`）；分级泥沙与系数标定列为缺口（v0.5） | 保留 + 增强，`v7` |
-| `MassWastingProcess` | `Processes/Erosion/MassWastingProcess.cs` | 坡面扩散与安息角滑塌为物理临界条件（安息角为材料属性）；搬运松弛系数为数值参数；缺孔隙水压/抗剪强度触发 | 保留；滑坡/泥石流力学触发列为缺口（v0.5） | 物理近似，`v4` |
-| `CoastalErosionProcess` | `Processes/Coastal/CoastalErosionProcess.cs` | SMB 风浪经验公式 + 崖后退；无沿岸输沙收支 | 保留；沿岸输沙与沉积物收支列为缺口（v0.5） | 物理近似 |
-| `GlacialErosionProcess` | `Processes/Glacial/GlacialErosionProcess.cs` | 度日模型 + Glen 流变；无冰川物质平衡/冰碛 | 保留；物质平衡与冰碛列为缺口（v0.5） | 物理近似 |
-| `AeolianErosionProcess` | `Processes/Aeolian/AeolianErosionProcess.cs` | Bagnold 跃移输沙；无磨蚀/掏蚀/蘑菇机制 | 保留；磨蚀率与风蚀蘑菇列为缺口（v0.6） | 物理近似 |
-| `GroundwaterProcess` / `AnalyticGroundwaterModel` | `Processes/Hydrology/` | 达西稳态有限差分/解析；入渗为经验比例 | 保留；Green-Ampt/Richards 入渗列为缺口（v0.5） | 物理模型 |
-| `AnalyticAtmosphereModel` / `AnalyticClimateModel` / `AnalyticOceanCirculationModel` | `Processes/Atmosphere|Climate|Ocean/` | 解析辐射/地转风/Ekman 环流近似；无地表能量平衡、云微物理、海冰反照率 | 保留；物理化列为缺口（v0.5） | 物理近似 |
-| `KarstChemicalWeatheringProcess` | `Voxels/KarstChemicalWeatheringProcess.cs` | 溶蚀速率常数 + 裂隙噪声场 + 顶板梁弯曲临界厚度塌陷（物理）；无滴水化学 | 接入断层节理密度（`fracture += 0.3·FractureDensity`）；次生沉积（石钟乳/石笋/石柱）列为缺口（v0.6） | 增强，`v4` |
+| `SurfaceHydrologyProcess` | `Processes/Hydrology/SurfaceHydrologyProcess.cs` | **经验形态偏移**：河道中心沿程正弦式噪声偏移（伪曲流）；河道宽度/深度经验幂律、河道流量与湖深阈值 | v0.4 默认关闭曲流偏移（仅兼容管线启用）；v0.5 默认切换物理路径（`PhysicalSurfaceHydrology`）：Green-Ampt 产流、临界剪应力 + Manning 河槽、湖泊蒸发与水量收支；旧经验路径仅在 `PhysicalHydrologyEnabled = false` 时保留 | 物理化，`v10`；浅水漫滩洪水路由简化为洼地蓄水 |
+| `FluvialErosionProcess` | `Processes/Erosion/FluvialErosionProcess.cs` | 河流功率定律形式物理，但单粒径输沙 | v0.4 接入断层节理各向异性；v0.5 默认切换 `PhysicalFluvialErosion`：Shields 起动判别 + 悬移/推移质分级输运与 Exner 守恒；系数为物理标定量级 | 物理化，`v8`；多粒径床沙分选仍简化 |
+| `MassWastingProcess` | `Processes/Erosion/MassWastingProcess.cs` | 坡面扩散与安息角滑塌为物理临界条件；缺孔隙水压/抗剪强度触发 | v0.5 默认切换 `PhysicalMassWasting`：无限边坡安全系数（黏聚力/内摩擦角/孔隙水压）触发滑坡、沿程摩擦停止沉积与质量守恒；冻融/湿度相关蠕移 | 物理化，`v5` |
+| `CoastalErosionProcess` | `Processes/Coastal/CoastalErosionProcess.cs` | SMB 风浪经验公式 + 崖后退；无沿岸输沙收支 | v0.5 默认切换 `PhysicalCoastalErosion`：SMB 风浪、CERC 沿岸输沙率、通量梯度侵蚀/沉积与收支 | 物理化，`v5`；沙嘴/潟湖形态演化仍简化 |
+| `GlacialErosionProcess` | `Processes/Glacial/GlacialErosionProcess.cs` | 度日模型 + Glen 流变；无冰川物质平衡/冰碛 | v0.5 默认切换 `PhysicalGlacier`：Glen 冰流、度日物质平衡、ELA、崩解与严格冰量守恒 | 物理化，`v4` |
+| `AeolianErosionProcess` | `Processes/Aeolian/AeolianErosionProcess.cs` | Bagnold 跃移输沙；无磨蚀/掏蚀/蘑菇机制 | v0.5 增加 Gillette 粉尘释放与沉降收支；磨蚀驱动雅丹/风蚀蘑菇列为缺口（v0.6） | 物理近似，`v4` |
+| `GroundwaterProcess` / `AnalyticGroundwaterModel` | `Processes/Hydrology/` | 达西稳态有限差分/解析；入渗为经验比例 | v0.5 入渗改为 Green-Ampt 容量（吸力水头随细粒含量增大），与地表蓄满产流耦合迭代 | 物理模型，`v4` |
+| `AnalyticAtmosphereModel` / `AnalyticClimateModel` / `AnalyticOceanCirculationModel` | `Processes/Atmosphere|Climate|Ocean/` | 解析辐射/地转风/Ekman 环流近似 | v0.5 加入地表能量平衡（短波/长波/感热/潜热）、反照率（海冰/积雪）、云量与降水效率、能量限制蒸发、粗糙度与地形风场 | 物理化，`v5`/`v3`；云微物理仍为参数化 |
+| `KarstChemicalWeatheringProcess` | `Voxels/KarstChemicalWeatheringProcess.cs` | 溶蚀速率常数 + 裂隙噪声场 + 顶板梁弯曲临界厚度塌陷（物理） | v0.4 接入断层节理密度；v0.5 默认使用 `KarstPhysics`：土壤 CO₂、方解石平衡浓度、温度/流速/饱和度控制溶蚀 | 物理化，`v5`；次生沉积（石钟乳/石笋/石柱）列为缺口（v0.6） |
+| `SoilProcess` / `SoilPhysics` | `Processes/Soil/SoilProcess.cs` | — | v0.5 新增：水分桶、化学风化强度、有机质稳态、盐分（风化/浓缩/淋洗/海盐） | 土壤雏形，`v1` |
 | `VoxelDensityProcess` | `Voxels/VoxelDensityProcess.cs` | 地表细节噪声用于体素几何细节，不是地貌类型模板 | 保留（几何细节表示） | 保留，`v4` |
 | `VoxelMaterialProcess` | `Voxels/VoxelMaterialProcess.cs` | 按坡度/温湿/沉积环境连续选择覆盖材料，无标签路由；部分覆盖规则经验 | 纳入新岩性（岩盐/石膏/有机质泥岩/冲积物/洪积物）；土壤物理化列为缺口（v0.5/v0.7） | 增强，`v9` |
 | `IsostasyProcess` / `IsostasyPhysics` | `Processes/Geology/IsostasyProcess.cs`、`IsostasyPhysics.cs` | — | 新增：Airy 均衡 + 弹性薄板挠曲（FFT 双调和求解 + 恢复系数残差修正），与侵蚀/沉积/火山载荷双向耦合 | 新物理模型，`v1` |
@@ -36,15 +37,23 @@
 4. **均衡**：Airy + 岩石圈挠曲，剥蚀卸载回弹、沉积/火山加载沉降，并记录地壳根厚度。
 5. **成岩变质与新岩性**：埋深—温度—时间连续演化；新增蒸发岩（岩盐、石膏）、含有机质泥岩、冲积物、洪积物；断层节理各向异性影响河流侵蚀与岩溶。
 
+## 2.1 v0.5 已完成的物理化替换
+
+1. **气候**：地表能量平衡求解地表温度、反照率（海冰/积雪）、云量与降水效率、能量限制潜在蒸发、地形加速与粗糙度风场。
+2. **水文**：Green-Ampt 入渗与蓄满/超渗产流、临界剪应力 + Manning 河槽宽深、湖泊蒸发水位、可闭合陆面水量收支；分级泥沙（悬移/推移质 Shields 起动）与 Exner 守恒。
+3. **地表过程**：无限边坡安全系数触发滑坡与沿程摩擦沉积（质量守恒）、CERC 沿岸输沙收支、Glen 冰流与冰川物质平衡守恒、Gillette 沙尘通量、土壤 CO₂/温度/流速/饱和度控制的岩溶化学。
+4. **耦合闭环**：气候↔地形、水文↔侵蚀多轮迭代（轮次间刷新气候，参与过程分摊迭代时间）。
+5. **土壤雏形**：水分、风化、有机质、盐分连续场。
+
 ## 3. 显式声明的未实现能力（后续版本）
 
 | 能力 | 当前状态 | 计划版本 |
 | --- | --- | --- |
-| 河道水力学（Manning/浅水）、入渗产流、分级泥沙、湖泊水位演化 | 经验幂律 + D8 提取，已写入 `UnimplementedScope` | v0.5 |
-| 地表能量平衡、云微物理、海温—洋流—大气耦合、海冰反照率 | 解析近似 | v0.5 |
-| 滑坡/泥石流抗剪强度与孔隙水压触发、海岸输沙收支、冰川物质平衡与冰碛、风成磨蚀 | 简化物理 | v0.5 / v0.6 |
-| 洞穴次生沉积（石钟乳/石笋/石柱）、风蚀蘑菇/雅丹、河曲迁移与截弯 | 未实现（无对应默认过程） | v0.6 |
-| 土壤理化与地表环境场、生态位植被 | 未实现 | v0.7 / v0.8 |
+| 云与降水微物理、海温—洋流—大气显式耦合 | 能量平衡 + 云量参数化 + 降水效率（已声明为参数化） | 后续迭代 |
+| 浅水方程漫滩洪水、多粒径床沙分选、海岸沙嘴/潟湖形态演化、冰盖动力学 | 简化物理（洼地蓄水、双粒级、CERC 收支、Glen 冰流） | 后续迭代 |
+| 风成磨蚀驱动雅丹/风蚀蘑菇 | 已有跃移输沙与沙尘释放；磨蚀列为缺口 | v0.6 |
+| 洞穴次生沉积（石钟乳/石笋/石柱）、河曲迁移与截弯 | 未实现（无对应默认过程） | v0.6 |
+| 土壤完整理化与地表环境场、生态位植被 | 土壤雏形已提供水分/有机质/盐分/风化；完整环境场与生态位未实现 | v0.7 / v0.8 |
 
 ## 4. 回归保证
 

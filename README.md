@@ -12,9 +12,10 @@ EcoNext 是一个独立的 C# 程序化地形生成库（`.NET 11`）。它以�
 - **连续岩性分型**：由降水/蒸发、海陆位置、气温、火山、构造抬升、埋深与沉积供给平滑加权 14 种岩性的连续占比，无离散硬边界；力学、溶蚀、粒径与渗透性按占比加权；埋深—温度—时间成岩变质演化并新增蒸发岩、含有机质泥岩、冲积物与洪积物；断层节理密度增强侵蚀与岩溶。
 - **岩浆房—喷发过程**：连续熔融供给、岩浆房压缩升压与破裂喷发旋回；宾汉熔岩流、库仑摩擦火山碎屑流、Stokes 火山灰沉降与顶板塌陷形成破火山口，形态由堆积与塌陷涌现，无形态模板。
 - **均衡**：Airy 均衡 + 岩石圈弹性薄板挠曲，剥蚀卸载回弹、沉积/火山加载沉降，并记录地壳根厚度。
-- **气候与大气**：解析式三圈环流（气压带、风带、湿度带）、地转风 + Ekman 偏转、大洋环流（风应力 Ekman 流 + 热盐流 + 中尺度涡旋）；气候模型叠加迎风坡抬升与雨影，输出降水、蒸发、气温、积雪与融雪。
-- **侵蚀、沉积与水文**：河流功率侵蚀 `E = K·A^m·S^n` 与 Exner 淤积、坡面扩散与安息角滑塌、SMB 风浪波功率海岸侵蚀、Glen 流变冰川与磨蚀、Bagnold 风成输沙、Darcy 稳态地下水与基流、优先队列填洼 + D8 汇流河网与湖泊。
-- **土壤与岩溶**：Heimsath 稳态成土厚度函数；灰岩溶蚀 + 三维裂隙网络 + 梁弯曲顶板塌陷形成溶洞。
+- **气候与大气**：解析式三圈环流（气压带、风带、湿度带）、地转风 + Ekman 偏转、大洋环流（风应力 Ekman 流 + 热盐流 + 中尺度涡旋）；地表能量平衡（短波/长波/感热/潜热）求解地表温度，反照率随海冰与积雪变化，云量、降水效率与能量限制潜在蒸发，地形加速与粗糙度风场，输出降水、蒸发、气温、积雪与融雪。
+- **侵蚀、沉积与水文**：Green-Ampt 入渗与超渗/蓄满产流、临界起动剪应力 + Manning 河槽宽深、湖泊蒸发与水位演化、可闭合水量收支；河流功率侵蚀与 Shields 起动的悬移/推移质分级输运（Exner 守恒）；无限边坡安全系数触发滑坡与沿程摩擦沉积；SMB 风浪 + CERC 沿岸输沙收支；Glen 冰流与冰川物质平衡守恒；Bagnold 风成输沙与 Gillette 沙尘；Darcy 稳态地下水与基流。
+- **土壤与岩溶**：Heimsath 稳态成土厚度函数；土壤雏形（水分、风化、有机质、盐分）；土壤 CO₂/温度/流速/饱和度控制的方解石溶蚀 + 三维裂隙网络 + 梁弯曲顶板塌陷形成溶洞。
+- **耦合闭环**：气候↔地形、水文↔侵蚀多轮迭代（`CoupledIterations`，轮次间按演化后高程刷新区域气候，参与过程分摊迭代时间保持总地质时间守恒）。
 - **地质时间**：`WorldSettings.GeologicalTimeYears` 只调节各过程的迭代次数与强度，不切换地貌阶段；洞穴等特征随时间自然形成、成熟与塌陷消失。
 - **三维体素与压缩**：区块物理尺寸固定为 `64 m` 立方，统一精度完整生成 `N³` 采样 + 1 格 halo；输出按整块内容使用单样本、统一降采样或全精度表示，并可惰性上采样读取。内置 24 种材料。
 - **流式生成与缓存**：固定世界坐标的模拟区与输出区块分离，支持正负坐标动态扩展、并行流式生成、确定性缓存键与可替换存储接口。
@@ -142,10 +143,10 @@ dotnet run --project EcoNext.Headless -c Release -- --bench
 | 大气 | `AnalyticAtmosphereModel` | `IAtmosphereModel` |
 | 洋流 | `AnalyticOceanCirculationModel` | `IOceanCirculationModel` |
 | 地下水（解析） | `AnalyticGroundwaterModel` | `IGroundwaterModel`，世界尺度点查询 |
-| 区域过程 | `RegionInitializationProcess` → `MagmaEruptionProcess` → `FluvialErosionProcess` → `MassWastingProcess` → `CoastalErosionProcess` → `GlacialErosionProcess` → `AeolianErosionProcess` → `GroundwaterProcess` → `SurfaceHydrologyProcess` → `IsostasyProcess` | 区域网格初始化、岩浆喷发、侵蚀、风成、地下水、水文、均衡 |
-| 体素过程 | `VoxelDensityProcess` → `VoxelMaterialProcess` → `KarstChemicalWeatheringProcess` | 密度、材料与土壤、岩溶洞穴 |
+| 区域过程 | `RegionInitializationProcess` → `MagmaEruptionProcess` → `FluvialErosionProcess` → `MassWastingProcess` → `CoastalErosionProcess` → `GlacialErosionProcess` → `AeolianErosionProcess` → `GroundwaterProcess` → `SurfaceHydrologyProcess` → `IsostasyProcess` → `SoilProcess` | 区域网格初始化、岩浆喷发、分级泥沙侵蚀、边坡力学、海岸收支、冰川、风成沙尘、地下水、物理水文、均衡、土壤雏形 |
+| 体素过程 | `VoxelDensityProcess` → `VoxelMaterialProcess` → `KarstChemicalWeatheringProcess` | 密度、材料与土壤、岩溶化学溶洞 |
 
-默认配置：种子 `5`，地质时间 `1,000,000` 年，64 m 区块以 `16 m` 精度完整生成 `4³` 核心采样 + halo `1`，模拟区物理尺寸 `4096 m`、模拟间距 `16 m`、halo `384 m`，垂直范围 `-2048..4096 m`（96 个垂直区块），海平面 `0 m`。v0.4 能力开关（板块演化、均衡、成岩变质、喷发物理、断层各向异性）默认全部开启；旧版形态模板火山与经验曲流偏移仅保留于 `TerrainPipeline.CreateLegacyV03()` 兼容管线。
+默认配置：种子 `5`，地质时间 `1,000,000` 年，64 m 区块以 `16 m` 精度完整生成 `4³` 核心采样 + halo `1`，模拟区物理尺寸 `4096 m`、模拟间距 `16 m`、halo `384 m`，垂直范围 `-2048..4096 m`（96 个垂直区块），海平面 `0 m`。v0.4/v0.5 能力开关（板块演化、均衡、成岩变质、喷发物理、断层各向异性、物理气候/水文/地表过程、土壤雏形）默认全部开启，`CoupledIterations = 2`；旧版形态模板火山与经验曲流偏移仅保留于 `TerrainPipeline.CreateLegacyV03()` 兼容管线。
 
 ## 扩展方式
 
@@ -176,7 +177,7 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：分层架构、世界/区域/体素三级数据流、确定性、缓存与并行模型、扩展机制。
 - [docs/ALGORITHMS.md](docs/ALGORITHMS.md)：逐一讲解库内全部算法（噪声、板块构造、宏观地形、岩性、火山、大气、洋流、气候、侵蚀、水文、地下水、岩溶、体素、渲染等）。
 - [docs/API.md](docs/API.md)：公共 API、配置项、材料表、过程清单与使用示例。
-- [docs/ROADMAP.md](docs/ROADMAP.md)：版本计划（当前 v0.4 → v1.0 发布）。
+- [docs/ROADMAP.md](docs/ROADMAP.md)：版本计划（当前 v0.5 → v1.0 发布）。
 - [docs/PROCESS_AUTHENTICITY.md](docs/PROCESS_AUTHENTICITY.md)：v0.4 去伪模拟审计清单、处置结果与显式声明的能力缺口。
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md)：多精度生成、压缩与吞吐实测基线。
 - [CHANGELOG.md](CHANGELOG.md)：版本变更与过程基线更新记录。

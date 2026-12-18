@@ -18,7 +18,7 @@ public sealed class KarstChemicalWeatheringProcess : IChemicalWeatheringProcess,
     /// <inheritdoc/>
     public string Id => "terrain.voxel.karst";
     /// <inheritdoc/>
-    public int Version => 4;
+    public int Version => 5;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.material"];
     /// <inheritdoc/>
@@ -69,8 +69,25 @@ public sealed class KarstChemicalWeatheringProcess : IChemicalWeatheringProcess,
         var zoneFactor = belowWater
             ? 0.45 + 0.55 * Math.Exp(-distanceToWater / (ReferenceScaleMeters * 8))
             : Math.Exp(-distanceToWater / (ReferenceScaleMeters * 4));
-        var dissolutionDepth = BaseDissolutionRate * geology.Solubility * context.Column.RechargeFactor * zoneFactor *
+        double dissolutionDepth;
+        if (settings.PhysicalSurfaceProcessesEnabled)
+        {
+            var precipitation = region.PrecipitationMillimetersPerYear;
+            var evaporation = region.EvaporationMillimetersPerYear;
+            var moisture = Noise.Clamp01(precipitation / Math.Max(80, precipitation + evaporation));
+            var pco2 = KarstPhysics.SoilPco2Atm(region.TemperatureCelsius, moisture);
+            // 饱和带接近饱和（溶解减缓），包气带不饱和（溶解较快）。
+            var saturation = belowWater ? 0.55 + 0.35 * (1 - zoneFactor) : 0.1 + 0.15 * (1 - zoneFactor);
+            var rate = KarstPhysics.DissolutionRateMetersPerYear(region.TemperatureCelsius, pco2, region.Flow, saturation);
+            dissolutionDepth = rate * geology.Solubility * context.Column.RechargeFactor * zoneFactor *
                                settings.GeologicalTimeYears * settings.CaveStrength;
+        }
+        else
+        {
+            dissolutionDepth = BaseDissolutionRate * geology.Solubility * context.Column.RechargeFactor * zoneFactor *
+                               settings.GeologicalTimeYears * settings.CaveStrength;
+        }
+
         if (dissolutionDepth <= 1e-4) return previous;
 
         var fracture = Noise.Fbm3(position.X / 220, position.Y / 220, position.Z / 140, settings.Seed + 151, 3) * 0.5 + 0.5;

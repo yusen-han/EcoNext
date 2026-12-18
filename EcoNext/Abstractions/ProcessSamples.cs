@@ -253,7 +253,23 @@ public readonly record struct ClimateSample(
     double PrecipitationMillimetersPerYear,
     double EvaporationMillimetersPerYear,
     double SnowAccumulationMillimetersPerYear,
-    double SnowMeltMillimetersPerYear);
+    double SnowMeltMillimetersPerYear)
+{
+    /// <summary>地表反照率（0..1），由海冰、积雪与陆面/海面类型决定。</summary>
+    public double SurfaceAlbedo { get; init; }
+
+    /// <summary>能量平衡求得的地表温度（摄氏度）。</summary>
+    public double SurfaceTemperatureCelsius { get; init; }
+
+    /// <summary>云量（0..1）。</summary>
+    public double CloudFraction { get; init; }
+
+    /// <summary>海冰覆盖率（0..1），仅海面非零。</summary>
+    public double SeaIceFraction { get; init; }
+
+    /// <summary>地表净辐射通量（W/m²，向下为正）。</summary>
+    public double NetRadiationWattsPerSquareMeter { get; init; }
+}
 
 /// <summary>一次地下水解析采样所需的上下文。</summary>
 /// <param name="Definition">不可变世界定义。</param>
@@ -286,7 +302,17 @@ public readonly record struct AtmosphereSample(
     double TemperatureCelsius,
     double PressurePascals,
     double RelativeHumidity,
-    Vector2 WindMetersPerSecond);
+    Vector2 WindMetersPerSecond)
+{
+    /// <summary>地表空气动力学粗糙度长度（米）。</summary>
+    public double RoughnessLengthMeters { get; init; }
+
+    /// <summary>摩擦速度（m/s）。</summary>
+    public double FrictionVelocityMetersPerSecond { get; init; }
+
+    /// <summary>地形加速后的近地面风速（m/s）。</summary>
+    public double WindSpeedMetersPerSecond { get; init; }
+}
 
 /// <summary>大洋环流采样结果。</summary>
 /// <param name="CurrentMetersPerSecond">海流矢量，单位米/秒。</param>

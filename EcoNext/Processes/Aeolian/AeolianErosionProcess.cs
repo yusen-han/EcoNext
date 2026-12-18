@@ -20,12 +20,17 @@ public sealed class AeolianErosionProcess : IAeolianProcess
     /// <inheritdoc/>
     public string Id => "terrain.erosion.aeolian";
     /// <inheritdoc/>
-    public int Version => 3;
+    public int Version => 4;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine", "terrain.glacial.ice"];
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.aeolian"];
+    /// <inheritdoc/>
+    public TerrainProcessCapabilities Capabilities { get; } = new()
+    {
+        UnimplementedScope = "Saltation transport and dust emission are physical; abrasion-driven yardang/mushroom erosion is scheduled for v0.6."
+    };
 
     /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
@@ -109,6 +114,20 @@ public sealed class AeolianErosionProcess : IAeolianProcess
                     var available = Math.Max(0f, elevation - seaLevel - 0.5f) * 0.25f;
                     var eroded = Math.Min(Math.Min(depth, MaximumErodePerStep) * erodibility * (1 - hardness * 0.75f) * exposure * dryness, available);
                     if (eroded <= 0.01f) continue;
+
+                    if (settings.PhysicalSurfaceProcessesEnabled)
+                    {
+                        // 粉尘释放：Gillette 通量由跃移输沙率与细粒含量决定，50% 在近源沉降、其余输出模拟区。
+                        var saltationFlux = AeolianPhysics.SaltationFluxKgPerMeterSecond(frictionVelocity, threshold, airDensity);
+                        var fineFraction = 1f - (float)Noise.SmoothStep(0.0003f, 0.0015f, diameter);
+                        var dustFlux = AeolianPhysics.DustEmissionFluxKgPerSquareMeterSecond(saltationFlux, fineFraction);
+                        var dustMass = dustFlux * spacing * spacing * SecondsPerYear * stepYears;
+                        if (dustMass > 0 && double.IsFinite(dustMass))
+                        {
+                            context.Grid.DustEmittedKilograms += dustMass;
+                            context.Grid.DustDepositedKilograms += dustMass * 0.5;
+                        }
+                    }
 
                     delta[index] -= eroded;
                     // 顺风输运 1–2 格后沉积，部分细粒吹出模拟区；风速越强输运越远。

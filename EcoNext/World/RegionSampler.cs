@@ -52,7 +52,16 @@ public sealed class RegionSampler
                 c.WaterTableElevationMeters, d.WaterTableElevationMeters, tx, ty),
             InfiltrationMillimetersPerYear = Bilerp(a.InfiltrationMillimetersPerYear, b.InfiltrationMillimetersPerYear,
                 c.InfiltrationMillimetersPerYear, d.InfiltrationMillimetersPerYear, tx, ty),
-            WindDepositMeters = Bilerp(a.WindDepositMeters, b.WindDepositMeters, c.WindDepositMeters, d.WindDepositMeters, tx, ty)
+            WindDepositMeters = Bilerp(a.WindDepositMeters, b.WindDepositMeters, c.WindDepositMeters, d.WindDepositMeters, tx, ty),
+            FractureDensity = Bilerp(a.FractureDensity, b.FractureDensity, c.FractureDensity, d.FractureDensity, tx, ty),
+            BurialTemperatureCelsius = Bilerp(a.BurialTemperatureCelsius, b.BurialTemperatureCelsius, c.BurialTemperatureCelsius, d.BurialTemperatureCelsius, tx, ty),
+            ThermalMaturity = Bilerp(a.ThermalMaturity, b.ThermalMaturity, c.ThermalMaturity, d.ThermalMaturity, tx, ty),
+            CrustalRootThicknessMeters = Bilerp(a.CrustalRootThicknessMeters, b.CrustalRootThicknessMeters, c.CrustalRootThicknessMeters, d.CrustalRootThicknessMeters, tx, ty),
+            IsostaticAdjustmentMeters = Bilerp(a.IsostaticAdjustmentMeters, b.IsostaticAdjustmentMeters, c.IsostaticAdjustmentMeters, d.IsostaticAdjustmentMeters, tx, ty),
+            SoilMoisture = Bilerp(a.SoilMoisture, b.SoilMoisture, c.SoilMoisture, d.SoilMoisture, tx, ty),
+            SoilOrganicMatterKgPerSquareMeter = Bilerp(a.SoilOrganicMatterKgPerSquareMeter, b.SoilOrganicMatterKgPerSquareMeter, c.SoilOrganicMatterKgPerSquareMeter, d.SoilOrganicMatterKgPerSquareMeter, tx, ty),
+            SoilSalinityDecisiemensPerMeter = Bilerp(a.SoilSalinityDecisiemensPerMeter, b.SoilSalinityDecisiemensPerMeter, c.SoilSalinityDecisiemensPerMeter, d.SoilSalinityDecisiemensPerMeter, tx, ty),
+            WeatheringIndex = Bilerp(a.WeatheringIndex, b.WeatheringIndex, c.WeatheringIndex, d.WeatheringIndex, tx, ty)
         };
     }
 

@@ -576,6 +576,55 @@
 2. 一般情形：载荷置于零填充周期网格中心（填充宽度 `≥ 2.5α`，FFT 尺寸为 2 的幂且不超过 2048），用二维 FFT 对双调和算子对角化：`ŵ = q̂/(D·|κ|⁴ + k0)`；随后以 `r = (k0 − k(x))·w` 做最多 3 次残差修正以处理海陆恢复系数差异。
 3. 输出 `CrustalRootMeters = CrustalThickness·ρc/(ρm − ρc)` 与 `IsostaticAdjustmentMeters`；关闭 `IsostasyEnabled` 时不做任何调整。
 
+### 3.12 物理化气候、水文与地表过程（v0.5）
+
+**开关**：`PhysicalClimateEnabled`、`PhysicalHydrologyEnabled`、`PhysicalSurfaceProcessesEnabled`、`SoilGenesisEnabled`（默认开启）；`CoupledIterations`（默认 2，1–5）。关闭时各过程走 v0.4 及更早的兼容路径。
+
+#### 3.12.1 地表能量平衡 `EnergyBalancePhysics`（`AnalyticClimateModel` v5、`AnalyticAtmosphereModel` v3）
+
+- 年平均太阳辐射 `S = S0/4·(1 − 0.48·P2(sinφ))`，`P2(x) = (3x² − 1)/2`，`S0 = 1361 W/m²`。
+- 反照率：海面 0.06、陆面 0.22，积雪向 0.75、海冰向 0.65 连续过渡；海冰覆盖率 `SmoothStep(−1.8, −5.8, SST)`。
+- 云量 `clamp(0.08 + 0.75·SmoothStep(0.45, 0.95, RH) + clamp(2.5·迎风坡, 0, 0.3) + 0.12·海洋性, 0, 1)`。
+- 短波净辐射 `(1−α)·S·(1 − 0.55·cloud^1.7)`；大气逆辐射 `εa·σTa⁴ + 0.25·cloud·σTa⁴`。
+- 地表温度：二分求解 `(1−α)S + L↓ − εσTs⁴ − ρcpCHU(Ts−Ta) − ρLvCEU·max(0, qs(Ts) − qa) = 0`（风速下限 0.5 m/s），`qa = RH·qs(Ta)`。
+- 云—降水微物理：`P *= (0.55 + 0.9·cloud)·(1 + 0.04·max(0, Ts − Ta))`；潜在蒸发由净辐射能量限制 `PET = max(0, Rn)·12.87 mm/yr`；融雪使用地表温度。
+- 风场：`u = u10·(1 + 0.8·clamp(迎风坡, 0, 0.35))`；粗糙度 `z0` 由海面 0.0002 m / 裸地 0.03 m / 植被 0.15 m / 冰雪 0.002 m 连续插值；摩擦速度 `u* = κ·U/ln(10/z0)`。
+
+#### 3.12.2 物理化水文 `HydrologyPhysics` / `PhysicalSurfaceHydrology`
+
+- **Green-Ampt**：`F = Ks·t + ψ·Δθ·ln(1 + F/(ψ·Δθ))` 牛顿迭代求解（`F` 为累积入渗，m）；入渗率 `f = Ks·(1 + ψΔθ/F)`。`GroundwaterProcess` v4 以渗透性映射的饱和导水率、由粒径给出的吸力水头（细粒更大）与 `Δθ = 0.25` 计算年入渗容量，实际补给 `min(P − 0.35E, F)·解冻系数`。
+- **产流**：`available = P + 融雪`；蓄满（地下水位 ≥ 地表 − 0.5 m）时入渗为 0；`I = min(available, 入渗容量)`；`ET = min(E, available − I)`；快速径流 `= available − I − ET`；基流 `= 0.6I`；深层净补给 `= I − 基流`。
+- **汇流**：优先队列填洼（含海平面）→ 洼地/湖泊沿溢流父指针、其余按 D8 最陡下降累积；邻区边界入流注入边上最低洼出口。
+- **河槽水力几何**：`τc = 5 + 50·hardness`（Pa）；正常水深 `d = τc/(ρgS)`（上限 8 m）；河宽 `w = Q·n/(d^(5/3)·S^(1/2))`（`n = 0.035`，clamp 0.5–6 格）；核心区按 `w` 平滑刻蚀，刻蚀量按耦合轮数均摊；水面取汇流面高程。
+- **湖泊**：`Δh = (Q_in − E·A)/A`，蒸发不足时水位下降（不低于湖底）；湖泊蒸发计入实际蒸散发与蓄水变化。
+- **水量收支标量**（`RegionGrid`）：`HydrologyPrecipitation/Melt/BoundaryInflow/Evaporation/Infiltration/Outflow/StorageChange`，恒等 `降水+融雪+边界入流 = 蒸散发+净入渗+出流+蓄水变化`。
+
+#### 3.12.3 分级泥沙输运 `PhysicalFluvialErosion`（`FluvialErosionProcess` v8）
+
+- 填洼 + MFD 汇流面积 + D8 输移，迭代次数按耦合轮次分摊，单步年数保持总地质时间守恒。
+- 流量 `Q = A·r/31557600`（`r = max(0, P − 0.55E)·0.001 m/yr`），Manning 正常水深求边界剪应力 `τ = ρw·g·d·S`；Shields 临界剪应力 `τc,i = 0.047·(ρs−ρw)·g·d_i`（细粒 0.5 mm 悬移、粗粒 20 mm 推移质），起动率 `clamp(τ/τc,i, 0, 1)`；床沙组成由 `SedimentGrainSize` 经平滑过渡分为细/粗两类。
+- 输沙能力 `Qc,i = Kc·(1 − 0.7·hardness)·A^m·S^n·share_i·mobility_i`；侵蚀按能力缺口比例分配至两类，淤积按各类来沙超能力部分沉积；细粒按 12% 悬移输出，其余输出模拟区；质量残差写入 `MassBalance`。
+
+#### 3.12.4 边坡力学与重力地貌 `SlopeStabilityPhysics` / `PhysicalMassWasting`（`MassWastingProcess` v5）
+
+- 蠕移扩散系数 `D = 0.006·(1 − 0.5h)·(0.5 + 渗透性)·(0.5 + 0.8·exp(−T²/32) + 0.4·土壤水分)`，显式格式 Courant ≤ 0.2。
+- 无限边坡安全系数 `FS = [c′ + (γz·cos²β − u)·tanφ]/(γz·sinβ·cosβ)`；`z = 3 + 12(1 − hardness)`、`c′ = 2000 + 15000·hardness` Pa、`γ = 1800 kg/m³`、`φ` 为安息角、`u = ρw·g·max(0, 地下水位 − (地表 − z))`；`FS < 1` 时失稳深度 `z·min(1, 0.5(1−FS)) + 0.2`。
+- 失稳体积沿最陡下降路径搬运，直到坡度小于 `tan(0.6φ)`，沿程按 `1/(1 + 距离/(3Δx))` 权重沉积并记录 `LandslideEroded/DepositedCubicMeters`（相等，质量守恒）；边缘仍做边界混合。
+
+#### 3.12.5 海岸、冰川、风成、岩溶与土壤
+
+- **海岸** `CoastalPhysics` / `PhysicalCoastalErosion`（`CoastalErosionProcess` v5）：`H = 0.283U²/g·tanh(0.4(gF/U²)^0.75)`、`T = 2πU/g·max(0.2, tanh(0.077(gF/U²)^0.25))`；CERC `Q = 0.39·(ρw g H²/8)·(gT/4π)·sinαcosα / ((ρs−ρw)g(1−p))`；沿岸方向取风向旋转 90°（按半球），通量梯度 `∂Q/∂s` 驱动 `Δz = −(∂Q/∂s)·Δt/(1−p)`（单步上限 0.75/0.5 个垂直体素），记录侵蚀/沉积/输出体积。
+- **冰川** `GlacialPhysics` / `PhysicalGlacier`（`GlacialErosionProcess` v4）：`u = (2A/(n+2))(ρg)^n H^(n+1) S^n·秒/年`（上限 2000 m/yr）；年物质平衡 `= P·0.001·雪比例·0.9 − max(0, T − 5.5)·0.2`；`ELA = (T_sea − 5.5)/0.0065`；逐迭代累计积累/消融并沿最陡表面坡输运，入海即崩解；严格 `积累 − 消融 − 崩解 = 期末冰体积`。
+- **风成** `AeolianPhysics`（`AeolianErosionProcess` v4）：`u*t = 0.1√((ρs−ρa)/ρa·g·d)`、`Q = 1.8(ρa/g)u*³(1 − (u*t/u*)²)`、粉尘通量 `F = 1e-4·Q·细粒含量`，记录 `DustEmitted/DepositedKilograms`（50% 近源沉降）。
+- **岩溶** `KarstPhysics`（`KarstChemicalWeatheringProcess` v5）：`Pco2 = 4e-4·(1 + 30·SmoothStep(−5,20,T)·湿度)`；`Ceq = cbrt(K1·Kc·KH·Pco2/(4K2))`（`KH` 随温度降低、`K1/K2` 随温度升高，呈逆行溶解度）；溶蚀速率 `= 2e-5·Ceq/Ceq_ref·(1 + 0.5u)·(1 − Ω)`。
+- **土壤雏形** `SoilPhysics` / `SoilProcess`：水分桶 `(P − min(E, 0.8P))/(0.08 + 0.22·黏粒比例)`；风化 `湿润度·(0.3 + 0.7·SmoothStep(−5,25,T))·(1 − 0.4h)`；有机质 `0.6·生产力/(0.02·e^{0.07(T−10)}·(1+0.5θ))`；盐分 `(0.2 + 3·干旱度)·(0.25 + 0.75·风化)·(1 + 2·近岸)·(1 − 0.7·min(1,P/1.5))`。
+
+#### 3.12.6 耦合闭环 `TerrainWorld.BuildRegion`
+
+- 轮数 `R = clamp(CoupledIterations, 1, 5)`；若管线无 `ParticipatesInCoupling` 过程则退化为 1 轮。
+- 第 0 轮执行全部区域过程；第 r>0 轮仅重执行参与过程（河流侵蚀、重力地貌、地下水、地表水文、均衡、土壤），每轮之间 `RefreshRegionalClimate` 按当前高程以 2 格步长采样气候并双线性插值刷新降水、气温与蒸发（气候↔地形反馈）。
+- 参与过程按轮次均分迭代次数与单步时间（`iterations = round(total/R)`，`stepYears = 总时间/(iterations·R)`），总地质时间守恒；均衡与地下水为幂等重算（均衡记录上次调整量并只施加增量）。
+
 ---
 
 ## 4. 体素层过程

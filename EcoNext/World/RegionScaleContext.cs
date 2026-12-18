@@ -40,6 +40,10 @@ public sealed class RegionGrid
         CrustalRootMeters = new float[length];
         BurialTemperature = new float[length];
         ThermalMaturity = new float[length];
+        SoilMoisture = new float[length];
+        SoilOrganicMatter = new float[length];
+        SoilSalinity = new float[length];
+        WeatheringIndex = new float[length];
     }
 
     /// <summary>获取模拟区坐标。</summary>
@@ -116,6 +120,50 @@ public sealed class RegionGrid
     public double MagmaExportedCubicMeters { get; set; }
     /// <summary>破火山口塌陷体积（m³）。</summary>
     public double CalderaCollapseCubicMeters { get; set; }
+    /// <summary>土壤体积含水量（0..1）。</summary>
+    public float[] SoilMoisture { get; }
+    /// <summary>土壤有机质面密度（kg/m²）。</summary>
+    public float[] SoilOrganicMatter { get; }
+    /// <summary>土壤盐分（dS/m）。</summary>
+    public float[] SoilSalinity { get; }
+    /// <summary>化学风化强度指数（0..1）。</summary>
+    public float[] WeatheringIndex { get; }
+    /// <summary>滑坡/泥石流侵蚀体积（m³，核心区）。</summary>
+    public double LandslideErodedCubicMeters { get; set; }
+    /// <summary>滑坡/泥石流堆积体积（m³，核心区）。</summary>
+    public double LandslideDepositedCubicMeters { get; set; }
+    /// <summary>沿岸输沙侵蚀体积（m³，核心区）。</summary>
+    public double CoastalErodedCubicMeters { get; set; }
+    /// <summary>沿岸输沙沉积体积（m³，核心区）。</summary>
+    public double CoastalDepositedCubicMeters { get; set; }
+    /// <summary>沿岸输沙输出核心区体积（m³）。</summary>
+    public double CoastalExportedCubicMeters { get; set; }
+    /// <summary>冰川累积体积（m³ 冰当量，核心区）。</summary>
+    public double GlacierAccumulationCubicMeters { get; set; }
+    /// <summary>冰川消融体积（m³ 冰当量，核心区）。</summary>
+    public double GlacierAblationCubicMeters { get; set; }
+    /// <summary>冰川崩解入海体积（m³ 冰当量）。</summary>
+    public double GlacierCalvedCubicMeters { get; set; }
+    /// <summary>期末冰川冰体积（m³ 冰当量，全模拟网格）。</summary>
+    public double GlacierIceVolumeCubicMeters { get; set; }
+    /// <summary>沙尘起沙量（kg，核心区）。</summary>
+    public double DustEmittedKilograms { get; set; }
+    /// <summary>沙尘沉降量（kg，核心区）。</summary>
+    public double DustDepositedKilograms { get; set; }
+    /// <summary>年降水总体积（m³/yr，核心区）。</summary>
+    public double HydrologyPrecipitationCubicMetersPerYear { get; set; }
+    /// <summary>年实际蒸散发总体积（m³/yr，核心区，含湖面蒸发）。</summary>
+    public double HydrologyEvaporationCubicMetersPerYear { get; set; }
+    /// <summary>年入渗补给总体积（m³/yr，核心区）。</summary>
+    public double HydrologyInfiltrationCubicMetersPerYear { get; set; }
+    /// <summary>年流出模拟区（含河道与地下）总体积（m³/yr）。</summary>
+    public double HydrologyOutflowCubicMetersPerYear { get; set; }
+    /// <summary>年湖泊蓄水变化总体积（m³/yr，核心区，正为蓄水增加）。</summary>
+    public double HydrologyStorageChangeCubicMetersPerYear { get; set; }
+    /// <summary>年融雪径流总体积（m³/yr，核心区）。</summary>
+    public double HydrologyMeltCubicMetersPerYear { get; set; }
+    /// <summary>年邻区边界入流总体积（m³/yr）。</summary>
+    public double HydrologyBoundaryInflowCubicMetersPerYear { get; set; }
 
     /// <summary>取得含 halo 网格坐标的连续数组索引。</summary>
     public int Index(int x, int y)
@@ -178,5 +226,9 @@ public sealed class RegionScaleContext
     public RegionBoundaryState Boundaries { get; }
     /// <summary>获取或设置区域质量收支。</summary>
     public RegionMassBalance MassBalance { get; set; } = new(0, 0, 0, 0, 0, 0);
+    /// <summary>当前耦合闭环轮次（从 0 开始）。</summary>
+    public int CouplingRound { get; internal set; }
+    /// <summary>耦合闭环总轮数。</summary>
+    public int CouplingRounds { get; internal set; } = 1;
     internal TerrainRegionData? Result { get; set; }
 }

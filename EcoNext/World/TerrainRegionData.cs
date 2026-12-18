@@ -53,6 +53,14 @@ public readonly record struct RegionSample(
     public double CrustalRootThicknessMeters { get; init; }
     /// <summary>均衡调整量（米，向下为正的挠曲量）。</summary>
     public double IsostaticAdjustmentMeters { get; init; }
+    /// <summary>土壤体积含水量（0..1）。</summary>
+    public double SoilMoisture { get; init; }
+    /// <summary>土壤有机质面密度（kg/m²）。</summary>
+    public double SoilOrganicMatterKgPerSquareMeter { get; init; }
+    /// <summary>土壤盐分（电导率 dS/m）。</summary>
+    public double SoilSalinityDecisiemensPerMeter { get; init; }
+    /// <summary>化学风化强度指数（0..1）。</summary>
+    public double WeatheringIndex { get; init; }
 }
 
 internal sealed class TerrainRegionData
@@ -80,6 +88,10 @@ internal sealed class TerrainRegionData
         CrustalRoot = Copy(context.Grid.CrustalRootMeters, context.Grid);
         BurialTemperature = Copy(context.Grid.BurialTemperature, context.Grid);
         ThermalMaturity = Copy(context.Grid.ThermalMaturity, context.Grid);
+        SoilMoisture = Copy(context.Grid.SoilMoisture, context.Grid);
+        SoilOrganicMatter = Copy(context.Grid.SoilOrganicMatter, context.Grid);
+        SoilSalinity = Copy(context.Grid.SoilSalinity, context.Grid);
+        WeatheringIndex = Copy(context.Grid.WeatheringIndex, context.Grid);
         Hardness = Copy(context.Grid.Hardness, context.Grid);
         Solubility = Copy(context.Grid.Solubility, context.Grid);
         TalusAngle = Copy(context.Grid.TalusAngleDegrees, context.Grid);
@@ -113,6 +125,10 @@ internal sealed class TerrainRegionData
     public float[] CrustalRoot { get; }
     public float[] BurialTemperature { get; }
     public float[] ThermalMaturity { get; }
+    public float[] SoilMoisture { get; }
+    public float[] SoilOrganicMatter { get; }
+    public float[] SoilSalinity { get; }
+    public float[] WeatheringIndex { get; }
     public float[] Hardness { get; }
     public float[] Solubility { get; }
     public float[] TalusAngle { get; }
@@ -147,7 +163,11 @@ internal sealed class TerrainRegionData
             BurialTemperatureCelsius = BurialTemperature[index],
             ThermalMaturity = ThermalMaturity[index],
             CrustalRootThicknessMeters = CrustalRoot[index],
-            IsostaticAdjustmentMeters = IsostaticAdjustment[index]
+            IsostaticAdjustmentMeters = IsostaticAdjustment[index],
+            SoilMoisture = SoilMoisture[index],
+            SoilOrganicMatterKgPerSquareMeter = SoilOrganicMatter[index],
+            SoilSalinityDecisiemensPerMeter = SoilSalinity[index],
+            WeatheringIndex = WeatheringIndex[index]
         };
     }
 
