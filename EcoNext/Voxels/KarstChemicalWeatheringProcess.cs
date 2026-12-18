@@ -14,11 +14,16 @@ public sealed class KarstChemicalWeatheringProcess : IChemicalWeatheringProcess
     private const double TensileStrength = 2e6;           // Pa，灰岩抗拉强度
     private const double FractureMinimum = 0.25;
 
+    /// <inheritdoc/>
     public string Id => "terrain.voxel.karst";
+    /// <inheritdoc/>
     public int Version => 2;
+    /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.material"];
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["voxel.chemical_weathering"];
 
+    /// <inheritdoc/>
     public void Execute(VoxelBuildContext context, CancellationToken cancellationToken)
     {
         var definition = context.World.Definition;

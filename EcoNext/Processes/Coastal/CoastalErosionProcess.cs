@@ -17,12 +17,18 @@ public sealed class CoastalErosionProcess : ICoastalProcess
     private const double WaveErosionEfficiency = 0.004; // 波能转化为破碎岩石的比例
     private const double RockEnergyDensity = 5e7;       // J/m³，岩石破碎能密度量级
 
+    /// <inheritdoc/>
     public string Id => "terrain.coastal.marine";
+    /// <inheritdoc/>
     public int Version => 3;
+    /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.erosion.mass_wasting"];
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.coastal"];
+    /// <inheritdoc/>
     public TerrainProcessCapabilities Capabilities { get; } = new() { SupportsOceanCoupling = true };
 
+    /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
         var grid = context.Grid;

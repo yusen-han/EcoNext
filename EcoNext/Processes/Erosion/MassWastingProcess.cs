@@ -8,11 +8,16 @@ public sealed class MassWastingProcess : IMassWastingProcess
 {
     private const double BaseDiffusivity = 0.006; // m²/yr，坡面扩散系数基准
 
+    /// <inheritdoc/>
     public string Id => "terrain.erosion.mass_wasting";
+    /// <inheritdoc/>
     public int Version => 3;
+    /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.erosion.fluvial"];
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.mass_wasting"];
 
+    /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
         var grid = context.Grid;

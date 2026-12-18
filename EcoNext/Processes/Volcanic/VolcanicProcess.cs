@@ -6,9 +6,13 @@ namespace EcoNext.Processes;
 /// </summary>
 public sealed class VolcanicProcess : IVolcanicProcess
 {
+    /// <inheritdoc/>
     public string Id => "terrain.volcanic.arcs";
+    /// <inheritdoc/>
     public int Version => 2;
+    /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.region.initialize"];
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.volcanism"];
 
     private const double CenterSpacingMeters = 3000;
@@ -16,6 +20,7 @@ public sealed class VolcanicProcess : IVolcanicProcess
     private const double LavaDensity = 2600;
     private const double Gravity = 9.81;
 
+    /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
         var grid = context.Grid;

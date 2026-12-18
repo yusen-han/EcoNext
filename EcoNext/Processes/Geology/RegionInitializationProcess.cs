@@ -1,11 +1,16 @@
 namespace EcoNext.Processes;
 
+/// <summary>将宏观地形、气候与连续岩性物性初始化到模拟区网格。</summary>
 public sealed class RegionInitializationProcess : IRegionScaleProcess
 {
+    /// <inheritdoc/>
     public string Id => "terrain.region.initialize";
+    /// <inheritdoc/>
     public int Version => 1;
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.initialized"];
 
+    /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
         var grid = context.Grid;

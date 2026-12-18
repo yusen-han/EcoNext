@@ -74,7 +74,7 @@
 
 1. 校验 Z 范围与取消。
 2. 先查 `IChunkStore`（键为 `ConfigurationFingerprint + coord`），命中即返回。
-3. 在 `_chunks` 字典中用 `Lazy<Task<VoxelChunk>>`（`ExecutionAndPublication`）合并并发请求；失败时移除该条目以允许重试。
+3. 在 `_chunks` 字典中用 `Lazy<Task<VoxelChunk>>`（`ExecutionAndPublication`）合并并发请求；构建失败时移除该条目以允许重试，单个等待者取消不影响共享任务或其他等待者。
 4. `BuildChunk` 依次执行 `Pipeline.VoxelScaleProcesses`，之后校验密度有限、材料 ID 在调色板内，再 `BuildChunk()`。
 5. 结果写入 `IChunkStore` 并返回。
 
@@ -145,7 +145,7 @@
 
 ### 6.3 契约报告
 
-`TerrainPipeline.Contracts` 对 17 个契约接口逐一报告是否有注册实现。默认管线全部为 `IsImplemented = true`。未实现的自然过程应保留接口并如实报告，不得以空实现冒充。
+`TerrainPipeline.Contracts` 对 17 个契约接口逐一报告是否存在 `Capabilities.IsImplemented = true` 的注册实现。默认管线全部为 `IsImplemented = true`。未实现的自然过程应保留接口并如实报告，不得以空实现冒充。
 
 ### 6.4 扩展方式
 

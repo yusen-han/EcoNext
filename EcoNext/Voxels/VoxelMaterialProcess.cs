@@ -1,5 +1,6 @@
 namespace EcoNext.Processes;
 
+/// <summary>按连续岩性、土壤形成、水文和地表覆盖条件为体素赋予材料。</summary>
 public sealed class VoxelMaterialProcess : ISoilFormationProcess
 {
     private static readonly ushort[] MixMaterials =
@@ -9,11 +10,16 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess
         VoxelMaterials.Marble, VoxelMaterials.Gneiss
     ];
 
+    /// <inheritdoc/>
     public string Id => "terrain.voxel.material";
+    /// <inheritdoc/>
     public int Version => 7;
+    /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.density"];
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["voxel.material", "voxel.soil"];
 
+    /// <inheritdoc/>
     public void Execute(VoxelBuildContext context, CancellationToken cancellationToken)
     {
         var definition = context.World.Definition;

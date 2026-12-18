@@ -15,11 +15,16 @@ public sealed class GroundwaterProcess : IRegionScaleProcess
     private const float MaximumConductivity = 1e-2f;   // m/s（砾石/强岩溶量级）
     private const float MinimumSaturatedThickness = 2f; // m
 
+    /// <inheritdoc/>
     public string Id => "terrain.groundwater.recharge";
+    /// <inheritdoc/>
     public int Version => 2;
+    /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.glacial.ice"];
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.groundwater"];
 
+    /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
         var grid = context.Grid;

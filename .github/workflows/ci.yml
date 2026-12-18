@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.x
+      - name: Restore
+        run: dotnet restore EcoNext.slnx
+      - name: Build
+        run: dotnet build EcoNext.slnx -c Release --no-restore
+      - name: Test
+        run: dotnet test EcoNext.slnx -c Release --no-build

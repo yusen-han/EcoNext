@@ -1,11 +1,13 @@
 namespace EcoNext;
 
+/// <summary>按全局水平采样坐标读取已求解模拟区的连续场。</summary>
 public sealed class RegionSampler
 {
     private readonly TerrainWorld _world;
 
     internal RegionSampler(TerrainWorld world) => _world = world;
 
+    /// <summary>读取整数全局采样坐标处的区域结果。</summary>
     public RegionSample Sample(long globalSampleX, long globalSampleY)
     {
         var definition = _world.Definition;
@@ -17,6 +19,7 @@ public sealed class RegionSampler
         return sample with { Slope = sample.Slope / definition.Settings.HorizontalVoxelSizeMeters };
     }
 
+    /// <summary>以双线性插值读取浮点全局采样坐标处的区域结果。</summary>
     public RegionSample Sample(double globalSampleX, double globalSampleY)
     {
         var x0 = (long)Math.Floor(globalSampleX);

@@ -16,11 +16,16 @@ public sealed class AnalyticOceanCirculationModel : IOceanCirculationModel
     private const double ThermalExpansion = 2.5e-4;   // 1/°C
     private const double HalineContraction = 7.6e-4;  // 1/psu
 
+    /// <inheritdoc/>
     public string Id => "terrain.ocean.analytic";
+    /// <inheritdoc/>
     public int Version => 2;
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["field.ocean_circulation"];
+    /// <inheritdoc/>
     public TerrainProcessCapabilities Capabilities { get; } = new() { SupportsOceanCoupling = true };
 
+    /// <inheritdoc/>
     public OceanCurrentSample Sample(WorldPosition position, double time, WorldDefinition definition)
     {
         var settings = definition.Settings;

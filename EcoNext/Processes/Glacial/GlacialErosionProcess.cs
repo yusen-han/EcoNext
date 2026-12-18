@@ -26,13 +26,19 @@ public sealed class GlacialErosionProcess : IGlacialProcess
     private static readonly int[] DirectionX = [1, 1, 0, -1, -1, -1, 0, 1];
     private static readonly int[] DirectionY = [0, 1, 1, 1, 0, -1, -1, -1];
 
+    /// <inheritdoc/>
     public string Id => "terrain.glacial.ice";
+    /// <inheritdoc/>
     public int Version => 2;
+    /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine"];
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.glacier"];
+    /// <inheritdoc/>
     public TerrainProcessCapabilities Capabilities { get; } = new() { SupportsOceanCoupling = true };
 
+    /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
         var grid = context.Grid;

@@ -1,5 +1,19 @@
 namespace EcoNext;
 
+/// <summary>一个水平位置的区域演化、地质、气候与水文采样。</summary>
+/// <param name="ElevationMeters">地表高程，单位米。</param>
+/// <param name="WaterSurfaceElevationMeters">水面高程，单位米。</param>
+/// <param name="WaterDepthMeters">水深，单位米。</param>
+/// <param name="Flow">等效地表径流深度，单位米/年。</param>
+/// <param name="Slope">无量纲地表坡度。</param>
+/// <param name="RockHardness">岩石硬度。</param>
+/// <param name="RockSolubility">岩石溶解度。</param>
+/// <param name="TalusAngleDegrees">安息角，单位度。</param>
+/// <param name="StratigraphicCoordinate">连续地层坐标。</param>
+/// <param name="BedrockMaterialId">优势基岩材料 ID。</param>
+/// <param name="SedimentGrainSizeMeters">沉积物粒径，单位米。</param>
+/// <param name="PrecipitationMillimetersPerYear">年降水量，单位毫米/年。</param>
+/// <param name="TemperatureCelsius">气温，单位摄氏度。</param>
 public readonly record struct RegionSample(
     double ElevationMeters,
     double WaterSurfaceElevationMeters,

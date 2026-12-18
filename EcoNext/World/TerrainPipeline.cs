@@ -4,6 +4,7 @@ using EcoNext.Processes;
 
 namespace EcoNext;
 
+/// <summary>经过依赖与字段冲突校验的不可变地形过程管线。</summary>
 public sealed class TerrainPipeline
 {
     internal TerrainPipeline(
@@ -34,20 +35,34 @@ public sealed class TerrainPipeline
         Fingerprint = BuildFingerprint();
     }
 
+    /// <summary>获取宏观地形模型。</summary>
     public IMacroTerrainModel MacroTerrain { get; }
+    /// <summary>获取地质模型。</summary>
     public IGeologyModel Geology { get; }
+    /// <summary>获取气候模型。</summary>
     public IClimateModel Climate { get; }
+    /// <summary>获取可选大气模型。</summary>
     public IAtmosphereModel? Atmosphere { get; }
+    /// <summary>获取可选洋流模型。</summary>
     public IOceanCirculationModel? OceanCirculation { get; }
+    /// <summary>获取可选地下水解析模型。</summary>
     public IGroundwaterModel? Groundwater { get; }
+    /// <summary>获取可选板块构造模型。</summary>
     public ITectonicModel? Tectonics { get; }
+    /// <summary>获取区块材料调色板。</summary>
     public MaterialPalette MaterialPalette { get; }
+    /// <summary>获取按依赖拓扑排序的世界级过程。</summary>
     public IReadOnlyList<IWorldScaleProcess> WorldScaleProcesses { get; }
+    /// <summary>获取按依赖拓扑排序的区域级过程。</summary>
     public IReadOnlyList<IRegionScaleProcess> RegionScaleProcesses { get; }
+    /// <summary>获取按依赖拓扑排序的体素级过程。</summary>
     public IReadOnlyList<IVoxelScaleProcess> VoxelScaleProcesses { get; }
+    /// <summary>获取各扩展契约的实现状态。</summary>
     public IReadOnlyList<TerrainProcessContract> Contracts { get; }
+    /// <summary>获取由过程 ID、版本和材料属性计算的管线指纹。</summary>
     public string Fingerprint { get; }
 
+    /// <summary>创建包含全部默认地貌过程的管线。</summary>
     public static TerrainPipeline CreateDefault() => TerrainPipelineBuilder.CreateDefault().Build();
 
     private IReadOnlyList<TerrainProcessContract> BuildContracts()
@@ -65,7 +80,7 @@ public sealed class TerrainPipeline
         return contractTypes.Select(type => new TerrainProcessContract(
             type.Name,
             type,
-            active.Any(type.IsInstanceOfType))).ToArray();
+            active.Any(process => type.IsInstanceOfType(process) && process.Capabilities.IsImplemented))).ToArray();
     }
 
     private IEnumerable<ITerrainProcess> AllProcesses()
@@ -93,6 +108,7 @@ public sealed class TerrainPipeline
     }
 }
 
+/// <summary>配置、替换并校验地形模型与分层过程的可变构建器。</summary>
 public sealed class TerrainPipelineBuilder
 {
     private IMacroTerrainModel? _macroTerrain;
@@ -107,6 +123,7 @@ public sealed class TerrainPipelineBuilder
     private readonly List<IRegionScaleProcess> _regionProcesses = [];
     private readonly List<IVoxelScaleProcess> _voxelProcesses = [];
 
+    /// <summary>创建注册全部默认模型与过程的构建器。</summary>
     public static TerrainPipelineBuilder CreateDefault()
     {
         var builder = new TerrainPipelineBuilder();
@@ -129,19 +146,31 @@ public sealed class TerrainPipelineBuilder
         return builder;
     }
 
+    /// <summary>设置宏观地形模型。</summary>
     public TerrainPipelineBuilder UseMacroTerrainModel(IMacroTerrainModel model) { _macroTerrain = model ?? throw new ArgumentNullException(nameof(model)); return this; }
+    /// <summary>设置板块构造模型；传入 null 可移除。</summary>
     public TerrainPipelineBuilder UseTectonicModel(ITectonicModel? model) { _tectonics = model; return this; }
+    /// <summary>设置地质模型。</summary>
     public TerrainPipelineBuilder UseGeologyModel(IGeologyModel model) { _geology = model ?? throw new ArgumentNullException(nameof(model)); return this; }
+    /// <summary>设置气候模型。</summary>
     public TerrainPipelineBuilder UseClimateModel(IClimateModel model) { _climate = model ?? throw new ArgumentNullException(nameof(model)); return this; }
+    /// <summary>设置大气模型；传入 null 可移除。</summary>
     public TerrainPipelineBuilder UseAtmosphereModel(IAtmosphereModel? model) { _atmosphere = model; return this; }
+    /// <summary>设置洋流模型；传入 null 可移除。</summary>
     public TerrainPipelineBuilder UseOceanCirculationModel(IOceanCirculationModel? model) { _oceanCirculation = model; return this; }
+    /// <summary>设置地下水解析模型；传入 null 可移除。</summary>
     public TerrainPipelineBuilder UseGroundwaterModel(IGroundwaterModel? model) { _groundwater = model; return this; }
+    /// <summary>设置材料调色板。</summary>
     public TerrainPipelineBuilder UseMaterialPalette(MaterialPalette palette) { _materialPalette = palette ?? throw new ArgumentNullException(nameof(palette)); return this; }
 
+    /// <summary>追加世界级过程。</summary>
     public TerrainPipelineBuilder AddWorldScaleProcess(IWorldScaleProcess process) { _worldProcesses.Add(process ?? throw new ArgumentNullException(nameof(process))); return this; }
+    /// <summary>追加区域级过程。</summary>
     public TerrainPipelineBuilder AddRegionScaleProcess(IRegionScaleProcess process) { _regionProcesses.Add(process ?? throw new ArgumentNullException(nameof(process))); return this; }
+    /// <summary>追加体素级过程。</summary>
     public TerrainPipelineBuilder AddVoxelScaleProcess(IVoxelScaleProcess process) { _voxelProcesses.Add(process ?? throw new ArgumentNullException(nameof(process))); return this; }
 
+    /// <summary>按稳定 ID 替换已注册的区域级过程。</summary>
     public TerrainPipelineBuilder ReplaceRegionProcess(string id, IRegionScaleProcess process)
     {
         var index = _regionProcesses.FindIndex(p => p.Id == id);
@@ -150,6 +179,7 @@ public sealed class TerrainPipelineBuilder
         return this;
     }
 
+    /// <summary>按稳定 ID 替换已注册的体素级过程。</summary>
     public TerrainPipelineBuilder ReplaceVoxelProcess(string id, IVoxelScaleProcess process)
     {
         var index = _voxelProcesses.FindIndex(p => p.Id == id);
@@ -158,6 +188,7 @@ public sealed class TerrainPipelineBuilder
         return this;
     }
 
+    /// <summary>按稳定 ID 移除已注册的过程；Build 会验证由此产生的缺失依赖。</summary>
     public TerrainPipelineBuilder RemoveProcess(string id)
     {
         var removed = _worldProcesses.RemoveAll(p => p.Id == id) + _regionProcesses.RemoveAll(p => p.Id == id) +
@@ -166,6 +197,7 @@ public sealed class TerrainPipelineBuilder
         return this;
     }
 
+    /// <summary>验证 ID、字段、缺失依赖和循环依赖，并生成不可变管线。</summary>
     public TerrainPipeline Build()
     {
         var macroTerrain = _macroTerrain ?? new ContinuousMacroTerrainModel(_tectonics);

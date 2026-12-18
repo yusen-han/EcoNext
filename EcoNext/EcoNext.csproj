@@ -4,6 +4,20 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <Version>0.2.0</Version>
+    <PackageId>EcoNext</PackageId>
+    <Description>Deterministic procedural 3D terrain generation with voxel densities, materials and geological processes.</Description>
+    <Authors>EcoNext contributors</Authors>
+    <PackageTags>terrain;voxel;procedural-generation;dotnet</PackageTags>
+    <RepositoryUrl>https://github.com/yusen-han/EcoNext.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/yusen-han/EcoNext</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
 </Project>

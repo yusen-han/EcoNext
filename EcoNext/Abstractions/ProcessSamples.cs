@@ -2,6 +2,15 @@ using System.Numerics;
 
 namespace EcoNext;
 
+/// <summary>宏观地形与地壳状态的连续采样。</summary>
+/// <param name="CrustalThicknessMeters">地壳厚度，单位米。</param>
+/// <param name="OceanicCrustFraction">洋壳占比。</param>
+/// <param name="UpliftRateMetersPerYear">构造抬升速率，单位米/年。</param>
+/// <param name="SubsidenceRateMetersPerYear">沉降速率，单位米/年。</param>
+/// <param name="BaseLevelMeters">侵蚀基准面高程，单位米。</param>
+/// <param name="ReliefPotential">连续起伏潜力。</param>
+/// <param name="SedimentSupply">沉积物供给强度。</param>
+/// <param name="InitialElevationMeters">区域演化前的初始高程，单位米。</param>
 public readonly record struct MacroTerrainSample(
     double CrustalThicknessMeters,
     double OceanicCrustFraction,
@@ -12,6 +21,10 @@ public readonly record struct MacroTerrainSample(
     double SedimentSupply,
     double InitialElevationMeters);
 
+/// <summary>一次地质采样所需的世界、位置及可选耦合场。</summary>
+/// <param name="Definition">不可变世界定义。</param>
+/// <param name="Position">采样世界坐标。</param>
+/// <param name="MacroTerrain">同一位置的宏观地形采样。</param>
 public readonly record struct GeologySampleContext(
     WorldDefinition Definition,
     WorldPosition Position,
@@ -27,13 +40,26 @@ public readonly record struct GeologySampleContext(
 /// <summary>岩性大类。</summary>
 public enum LithologyClass
 {
+    /// <summary>侵入火成岩。</summary>
     IgneousIntrusive,
+    /// <summary>喷出火成岩。</summary>
     IgneousExtrusive,
+    /// <summary>沉积岩。</summary>
     Sedimentary,
+    /// <summary>变质岩。</summary>
     Metamorphic
 }
 
 /// <summary>同一位置多种岩性的占比（各分量之和为 1）。</summary>
+/// <param name="Granite">花岗岩占比。</param>
+/// <param name="Basalt">玄武岩占比。</param>
+/// <param name="Andesite">安山岩占比。</param>
+/// <param name="Tuff">凝灰岩占比。</param>
+/// <param name="Sandstone">砂岩占比。</param>
+/// <param name="Limestone">石灰岩占比。</param>
+/// <param name="Shale">页岩占比。</param>
+/// <param name="Marble">大理岩占比。</param>
+/// <param name="Gneiss">片麻岩占比。</param>
 public readonly record struct LithologyMix(
     double Granite,
     double Basalt,
@@ -45,6 +71,7 @@ public readonly record struct LithologyMix(
     double Marble,
     double Gneiss)
 {
+    /// <summary>取得指定岩性材料 ID 的占比；非岩性材料返回零。</summary>
     public double Get(ushort materialId) => materialId switch
     {
         VoxelMaterials.Granite => Granite,
@@ -59,8 +86,10 @@ public readonly record struct LithologyMix(
         _ => 0
     };
 
+    /// <summary>获取全部岩性占比之和。</summary>
     public double Total => Granite + Basalt + Andesite + Tuff + Sandstone + Limestone + Shale + Marble + Gneiss;
 
+    /// <summary>返回占比最大的岩性材料 ID；并列时按材料声明顺序选择。</summary>
     public ushort DominantMaterialId()
     {
         var best = VoxelMaterials.Granite;
@@ -77,6 +106,13 @@ public readonly record struct LithologyMix(
     }
 }
 
+/// <summary>地质采样结果及连续岩性物性。</summary>
+/// <param name="Hardness">岩石硬度。</param>
+/// <param name="Solubility">岩石溶解度。</param>
+/// <param name="TalusAngleDegrees">安息角，单位度。</param>
+/// <param name="StratigraphicCoordinate">连续地层坐标。</param>
+/// <param name="BedrockMaterialId">优势基岩材料 ID。</param>
+/// <param name="SedimentGrainSizeMeters">沉积物粒径，单位米。</param>
 public readonly record struct GeologySample(
     double Hardness,
     double Solubility,
@@ -98,12 +134,28 @@ public readonly record struct GeologySample(
 /// <summary>板块边界类型。</summary>
 public enum PlateBoundaryKind
 {
+    /// <summary>板块内部。</summary>
     Interior,
+    /// <summary>张裂边界。</summary>
     Divergent,
+    /// <summary>会聚边界。</summary>
     Convergent,
+    /// <summary>转换边界。</summary>
     Transform
 }
 
+/// <summary>板块构造状态的连续采样。</summary>
+/// <param name="PlateId">稳定板块标识。</param>
+/// <param name="BoundaryKind">板块边界类型。</param>
+/// <param name="BoundaryDistanceMeters">到最近板块边界的距离，单位米。</param>
+/// <param name="ConvergenceRate">会聚速率；负值表示张裂。</param>
+/// <param name="ShearRate">转换剪切速率。</param>
+/// <param name="OceanicCrustFraction">洋壳占比。</param>
+/// <param name="CrustalThicknessMeters">地壳厚度，单位米。</param>
+/// <param name="UpliftRateMetersPerYear">抬升速率，单位米/年。</param>
+/// <param name="SubsidenceRateMetersPerYear">沉降速率，单位米/年。</param>
+/// <param name="VolcanicActivity">火山活动强度。</param>
+/// <param name="SeismicActivity">地震活动强度。</param>
 public readonly record struct TectonicSample(
     int PlateId,
     PlateBoundaryKind BoundaryKind,
@@ -117,6 +169,13 @@ public readonly record struct TectonicSample(
     double VolcanicActivity,
     double SeismicActivity);
 
+/// <summary>一次气候采样所需的位置、地形及可选大气和海洋耦合场。</summary>
+/// <param name="Definition">不可变世界定义。</param>
+/// <param name="Position">采样世界坐标。</param>
+/// <param name="Time">模型时间参数。</param>
+/// <param name="OceanicCrustFraction">当前位置洋壳占比。</param>
+/// <param name="UpwindSlope">上风方向地形坡度。</param>
+/// <param name="UpwindOceanicFraction">上风位置洋壳占比。</param>
 public readonly record struct ClimateSampleContext(
     WorldDefinition Definition,
     WorldPosition Position,
@@ -132,6 +191,15 @@ public readonly record struct ClimateSampleContext(
     public AtmosphereSample? Atmosphere { get; init; }
 }
 
+/// <summary>稳态气候采样结果。</summary>
+/// <param name="TemperatureCelsius">气温，单位摄氏度。</param>
+/// <param name="PressurePascals">气压，单位帕斯卡。</param>
+/// <param name="RelativeHumidity">相对湿度。</param>
+/// <param name="WindMetersPerSecond">近地面风矢量，单位米/秒。</param>
+/// <param name="PrecipitationMillimetersPerYear">年降水量，单位毫米/年。</param>
+/// <param name="EvaporationMillimetersPerYear">年潜在蒸发量，单位毫米/年。</param>
+/// <param name="SnowAccumulationMillimetersPerYear">年积雪量，单位毫米/年水当量。</param>
+/// <param name="SnowMeltMillimetersPerYear">年融雪量，单位毫米/年水当量。</param>
 public readonly record struct ClimateSample(
     double TemperatureCelsius,
     double PressurePascals,
@@ -142,6 +210,12 @@ public readonly record struct ClimateSample(
     double SnowAccumulationMillimetersPerYear,
     double SnowMeltMillimetersPerYear);
 
+/// <summary>一次地下水解析采样所需的上下文。</summary>
+/// <param name="Definition">不可变世界定义。</param>
+/// <param name="Position">采样世界坐标。</param>
+/// <param name="SurfaceElevationMeters">地表高程，单位米。</param>
+/// <param name="RockSolubility">岩石溶解度。</param>
+/// <param name="PrecipitationMillimetersPerYear">年降水量，单位毫米/年。</param>
 public readonly record struct GroundwaterSampleContext(
     WorldDefinition Definition,
     WorldPosition Position,
@@ -149,17 +223,30 @@ public readonly record struct GroundwaterSampleContext(
     double RockSolubility,
     double PrecipitationMillimetersPerYear);
 
+/// <summary>地下水解析采样结果。</summary>
+/// <param name="WaterTableElevationMeters">地下水位高程，单位米。</param>
+/// <param name="Saturation">饱和度。</param>
+/// <param name="FlowMetersPerYear">达西流速矢量，单位米/年。</param>
 public readonly record struct GroundwaterSample(
     double WaterTableElevationMeters,
     double Saturation,
     Vector2 FlowMetersPerYear);
 
+/// <summary>大气环流采样结果。</summary>
+/// <param name="TemperatureCelsius">气温，单位摄氏度。</param>
+/// <param name="PressurePascals">气压，单位帕斯卡。</param>
+/// <param name="RelativeHumidity">相对湿度。</param>
+/// <param name="WindMetersPerSecond">近地面风矢量，单位米/秒。</param>
 public readonly record struct AtmosphereSample(
     double TemperatureCelsius,
     double PressurePascals,
     double RelativeHumidity,
     Vector2 WindMetersPerSecond);
 
+/// <summary>大洋环流采样结果。</summary>
+/// <param name="CurrentMetersPerSecond">海流矢量，单位米/秒。</param>
+/// <param name="TemperatureCelsius">海表温度，单位摄氏度。</param>
+/// <param name="Salinity">盐度。</param>
 public readonly record struct OceanCurrentSample(
     Vector2 CurrentMetersPerSecond,
     double TemperatureCelsius,

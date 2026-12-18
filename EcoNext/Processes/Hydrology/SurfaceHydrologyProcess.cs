@@ -21,14 +21,20 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
 
     private const float BaseflowReturnFraction = 0.6f;
 
+    /// <inheritdoc/>
     public string Id => "terrain.hydrology.surface";
+    /// <inheritdoc/>
     public int Version => 7;
+    /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine", "terrain.glacial.ice", "terrain.groundwater.recharge"];
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } =
         ["region.drainage", "region.surface_water", "region.river_network"];
+    /// <inheritdoc/>
     public TerrainProcessCapabilities Capabilities { get; } = new() { RequiresNonLocalDrainage = true };
 
+    /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
         var grid = context.Grid;

@@ -13,10 +13,14 @@ namespace EcoNext.Processes
             VoxelMaterials.Marble, VoxelMaterials.Gneiss
         ];
 
+        /// <inheritdoc/>
         public string Id => "terrain.geology.layered";
+        /// <inheritdoc/>
         public int Version => 3;
+        /// <inheritdoc/>
         public IReadOnlyList<string> ProvidedFields { get; } = ["field.lithology", "field.resistance"];
 
+        /// <inheritdoc/>
         public GeologySample Sample(GeologySampleContext context)
         {
             var definition = context.Definition;

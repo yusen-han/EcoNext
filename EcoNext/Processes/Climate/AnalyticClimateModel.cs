@@ -2,11 +2,16 @@ using System.Numerics;
 
 namespace EcoNext.Processes
 {
+    /// <summary>耦合大气与洋流、包含地形抬升和雨影效应的解析式稳态气候模型。</summary>
     public sealed class AnalyticClimateModel : IClimateModel
     {
+        /// <inheritdoc/>
         public string Id => "terrain.climate.analytic";
+        /// <inheritdoc/>
         public int Version => 4;
+        /// <inheritdoc/>
         public IReadOnlyList<string> ProvidedFields { get; } = ["field.climate"];
+        /// <inheritdoc/>
         public TerrainProcessCapabilities Capabilities { get; } = new()
         {
             SupportsSeasons = false,
@@ -14,6 +19,7 @@ namespace EcoNext.Processes
             SupportsOceanCoupling = true
         };
 
+        /// <inheritdoc/>
         public ClimateSample Sample(ClimateSampleContext context)
         {
             var definition = context.Definition;

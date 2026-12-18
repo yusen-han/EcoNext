@@ -1,7 +1,9 @@
 namespace EcoNext;
 
+/// <summary>固定模拟区的二维高度、地质、水文与材料网格。</summary>
 public sealed class RegionGrid
 {
+    /// <summary>创建包含核心区及四周 halo 的模拟区网格。</summary>
     public RegionGrid(RegionCoordinate coordinate, int coreSize, int haloSize)
     {
         if (coreSize < 1) throw new ArgumentOutOfRangeException(nameof(coreSize));
@@ -35,24 +37,41 @@ public sealed class RegionGrid
         WindDeposit = new float[length];
     }
 
+    /// <summary>获取模拟区坐标。</summary>
     public RegionCoordinate Coordinate { get; }
+    /// <summary>获取核心区每轴采样数。</summary>
     public int CoreSize { get; }
+    /// <summary>获取每侧 halo 采样数。</summary>
     public int HaloSize { get; }
+    /// <summary>获取包含 halo 的网格每轴采样数。</summary>
     public int Size { get; }
+    /// <summary>获取区域演化前的基准高程（米）。</summary>
     public float[] BaseElevation { get; }
+    /// <summary>获取当前地表高程（米）。</summary>
     public float[] Elevation { get; }
+    /// <summary>获取岩石硬度。</summary>
     public float[] Hardness { get; }
+    /// <summary>获取岩石溶解度。</summary>
     public float[] Solubility { get; }
+    /// <summary>获取安息角（度）。</summary>
     public float[] TalusAngleDegrees { get; }
+    /// <summary>获取连续地层坐标。</summary>
     public float[] StratigraphicCoordinate { get; }
+    /// <summary>获取基岩材料 ID。</summary>
     public ushort[] BedrockMaterialId { get; }
+    /// <summary>获取沉积物粒径（米）。</summary>
     public float[] SedimentGrainSize { get; }
+    /// <summary>获取年降水量（mm/yr）。</summary>
     public float[] Precipitation { get; }
+    /// <summary>获取气温（摄氏度）。</summary>
     public float[] Temperature { get; }
     /// <summary>年潜在蒸发量（mm/yr）。</summary>
     public float[] Evaporation { get; }
+    /// <summary>获取地表水深（米）。</summary>
     public float[] WaterDepth { get; }
+    /// <summary>获取水面高程（米）。</summary>
     public float[] WaterSurface { get; }
+    /// <summary>获取地表径流强度。</summary>
     public float[] Flow { get; }
     /// <summary>冰川冰厚度（米），0 表示无冰川。</summary>
     public float[] GlacierThickness { get; }
@@ -71,6 +90,7 @@ public sealed class RegionGrid
     /// <summary>风成沉积厚度（米），0 表示无风成沉积。</summary>
     public float[] WindDeposit { get; }
 
+    /// <summary>取得含 halo 网格坐标的连续数组索引。</summary>
     public int Index(int x, int y)
     {
         if ((uint)x >= (uint)Size) throw new ArgumentOutOfRangeException(nameof(x));
@@ -78,15 +98,26 @@ public sealed class RegionGrid
         return x + y * Size;
     }
 
+    /// <summary>取得核心网格坐标的连续数组索引。</summary>
     public int CoreIndex(int x, int y) => Index(x + HaloSize, y + HaloSize);
 
+    /// <summary>判断含 halo 网格坐标是否位于核心区。</summary>
     public bool IsCore(int x, int y) =>
         x >= HaloSize && y >= HaloSize && x < HaloSize + CoreSize && y < HaloSize + CoreSize;
 
+    /// <summary>将网格 X 坐标换算为全局采样坐标。</summary>
     public long GlobalSampleX(int x) => (long)Coordinate.X * CoreSize + x - HaloSize;
+    /// <summary>将网格 Y 坐标换算为全局采样坐标。</summary>
     public long GlobalSampleY(int y) => (long)Coordinate.Y * CoreSize + y - HaloSize;
 }
 
+/// <summary>区域水力侵蚀与沉积的体积质量收支。</summary>
+/// <param name="Eroded">侵蚀体积。</param>
+/// <param name="Deposited">沉积体积。</param>
+/// <param name="Exported">输出模拟区的沉积物体积。</param>
+/// <param name="Suspended">以悬移质输出的体积。</param>
+/// <param name="BoundaryAdjustment">区域边界混合产生的高程调整量之和。</param>
+/// <param name="Residual">收支残差。</param>
 public sealed record RegionMassBalance(
     double Eroded,
     double Deposited,
@@ -95,6 +126,7 @@ public sealed record RegionMassBalance(
     double BoundaryAdjustment,
     double Residual);
 
+/// <summary>区域级过程共享的世界、网格、边界与质量收支上下文。</summary>
 public sealed class RegionScaleContext
 {
     internal RegionScaleContext(
@@ -109,10 +141,15 @@ public sealed class RegionScaleContext
         Boundaries = boundaries;
     }
 
+    /// <summary>获取当前世界上下文。</summary>
     public WorldScaleContext World { get; }
+    /// <summary>获取当前模拟区坐标。</summary>
     public RegionCoordinate Coordinate { get; }
+    /// <summary>获取可写模拟区网格。</summary>
     public RegionGrid Grid { get; }
+    /// <summary>获取四边共享边界状态。</summary>
     public RegionBoundaryState Boundaries { get; }
+    /// <summary>获取或设置区域质量收支。</summary>
     public RegionMassBalance MassBalance { get; set; } = new(0, 0, 0, 0, 0, 0);
     internal TerrainRegionData? Result { get; set; }
 }

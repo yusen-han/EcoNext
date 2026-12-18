@@ -146,7 +146,7 @@ public static TerrainWorld Create(
 
 | 契约 | 层级 | 默认实现 | Id / Version |
 | --- | --- | --- | --- |
-| `IMacroTerrainModel` | 世界 | `ContinuousMacroTerrainModel` | `terrain.macro.continuous` v4 |
+| `IMacroTerrainModel` | 世界 | `ContinuousMacroTerrainModel` | `terrain.macro.continuous` v5 |
 | `ITectonicModel` + `ITectonicProcess` | 世界 | `PlateTectonicsModel` | `terrain.tectonic.plates` v1 |
 | `IGeologyModel` | 世界 | `LayeredGeologyModel` | `terrain.geology.layered` v3 |
 | `IAtmosphereModel` | 世界 | `AnalyticAtmosphereModel` | `terrain.atmosphere.analytic` v2 |
@@ -155,15 +155,15 @@ public static TerrainWorld Create(
 | `IGroundwaterModel` | 世界 | `AnalyticGroundwaterModel` | `terrain.groundwater.analytic` v1 |
 | `IVolcanicProcess` | 区域 | `VolcanicProcess` | `terrain.volcanic.arcs` v2 |
 | `IRegionScaleProcess`（初始化） | 区域 | `RegionInitializationProcess` | `terrain.region.initialize` v1 |
-| `IFluvialErosionProcess` + `ISedimentTransportProcess` | 区域 | `FluvialErosionProcess` | `terrain.erosion.fluvial` v4 |
-| `IMassWastingProcess` | 区域 | `MassWastingProcess` | `terrain.erosion.mass_wasting` v2 |
+| `IFluvialErosionProcess` + `ISedimentTransportProcess` | 区域 | `FluvialErosionProcess` | `terrain.erosion.fluvial` v5 |
+| `IMassWastingProcess` | 区域 | `MassWastingProcess` | `terrain.erosion.mass_wasting` v3 |
 | `ICoastalProcess` | 区域 | `CoastalErosionProcess` | `terrain.coastal.marine` v3 |
 | `IGlacialProcess` | 区域 | `GlacialErosionProcess` | `terrain.glacial.ice` v2 |
 | `IAeolianProcess` | 区域 | `AeolianErosionProcess` | `terrain.erosion.aeolian` v2 |
 | `IGroundwaterModel` 区域过程 | 区域 | `GroundwaterProcess` | `terrain.groundwater.recharge` v2 |
-| `ISurfaceHydrologyModel` | 区域 | `SurfaceHydrologyProcess` | `terrain.hydrology.surface` v6 |
-| `IVoxelScaleProcess`（密度） | 体素 | `VoxelDensityProcess` | `terrain.voxel.density` v2 |
-| `ISoilFormationProcess`（材料） | 体素 | `VoxelMaterialProcess` | `terrain.voxel.material` v6 |
+| `ISurfaceHydrologyModel` | 区域 | `SurfaceHydrologyProcess` | `terrain.hydrology.surface` v7 |
+| `IVoxelScaleProcess`（密度） | 体素 | `VoxelDensityProcess` | `terrain.voxel.density` v3 |
+| `ISoilFormationProcess`（材料） | 体素 | `VoxelMaterialProcess` | `terrain.voxel.material` v7 |
 | `IChemicalWeatheringProcess` | 体素 | `KarstChemicalWeatheringProcess` | `terrain.voxel.karst` v2 |
 
 所有过程实现 `ITerrainProcess`：

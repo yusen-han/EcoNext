@@ -385,7 +385,7 @@
 ### 3.4 水力侵蚀与泥沙输运 `FluvialErosionProcess`
 
 **位置**：`EcoNext/Processes/Erosion/FluvialErosionProcess.cs`  
-**接口**：`IFluvialErosionProcess`、`ISedimentTransportProcess`；`Id = terrain.erosion.fluvial`，`Version = 4`；`RequiresNonLocalDrainage = true`
+**接口**：`IFluvialErosionProcess`、`ISedimentTransportProcess`；`Id = terrain.erosion.fluvial`，`Version = 5`；`RequiresNonLocalDrainage = true`
 
 **参数**：`m = 0.5`，`n = 1.0`，`K0 = 3.6e-6`，输沙系数 `Kc = 0.25`，悬移比例 `0.12`，Courant 限制 `0.45`，MFD 分流指数 `p = 1.1`；迭代 `GeologicalTime.Iterations(settings, 40, 160)`，单步 `StepYears = GeologicalTimeYears / iterations`。
 
@@ -407,7 +407,7 @@
 
 ### 3.5 重力地貌过程 `MassWastingProcess`
 
-**位置**：`EcoNext/Processes/Erosion/MassWastingProcess.cs`；`Id = terrain.erosion.mass_wasting`，`Version = 2`，依赖 `terrain.erosion.fluvial`
+**位置**：`EcoNext/Processes/Erosion/MassWastingProcess.cs`；`Id = terrain.erosion.mass_wasting`，`Version = 3`，依赖 `terrain.erosion.fluvial`
 
 **算法**：迭代 `GeologicalTime.Iterations(settings, 40, 160)`，单步 `stepYears`。
 
@@ -518,7 +518,7 @@
 
 ### 3.10 地表水文 `SurfaceHydrologyProcess`
 
-**位置**：`EcoNext/Processes/Hydrology/SurfaceHydrologyProcess.cs`；`Id = terrain.hydrology.surface`，`Version = 6`，依赖滑塌、海岸、冰川、地下水
+**位置**：`EcoNext/Processes/Hydrology/SurfaceHydrologyProcess.cs`；`Id = terrain.hydrology.surface`，`Version = 7`，依赖滑塌、海岸、冰川、地下水
 
 **参数**：填洼增量 `5e-4`，蒸发损失系数 `0.55`，最小产流 `0.05 m`，河道阈值 `7e5`，湖泊阈值 `1.5` 体素，最小水深 `1.0` 体素，河道水面 `1.0` 体素，基流回归比例 `0.6`，河岸过渡宽度 `3.0` 格，曲流偏移幅度 `0.6` 格。
 
@@ -556,7 +556,7 @@
 
 ### 4.1 体素密度 `VoxelDensityProcess`
 
-**位置**：`EcoNext/Voxels/VoxelDensityProcess.cs`；`Id = terrain.voxel.density`，`Version = 2`，依赖 `terrain.hydrology.surface`
+**位置**：`EcoNext/Voxels/VoxelDensityProcess.cs`；`Id = terrain.voxel.density`，`Version = 3`，依赖 `terrain.hydrology.surface`
 
 **算法**（遍历存储区含 halo 的每列）：
 
@@ -578,7 +578,7 @@
 ### 4.2 体素材料与土壤 `VoxelMaterialProcess`
 
 **位置**：`EcoNext/Voxels/VoxelMaterialProcess.cs`  
-**接口**：`ISoilFormationProcess`；`Id = terrain.voxel.material`，`Version = 6`，依赖 `terrain.voxel.density`
+**接口**：`ISoilFormationProcess`；`Id = terrain.voxel.material`，`Version = 7`，依赖 `terrain.voxel.density`
 
 **算法**（逐列）：
 

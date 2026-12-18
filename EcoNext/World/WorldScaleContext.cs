@@ -1,5 +1,6 @@
 namespace EcoNext;
 
+/// <summary>世界级模型、不可变定义与共享边界服务的聚合上下文。</summary>
 public sealed class WorldScaleContext
 {
     private Func<RegionCoordinate, RegionBoundaryState>? _boundaryProvider;
@@ -24,21 +25,32 @@ public sealed class WorldScaleContext
         Tectonics = tectonics;
     }
 
+    /// <summary>获取当前世界定义。</summary>
     public WorldDefinition Definition { get; }
+    /// <summary>获取或设置宏观地形模型。</summary>
     public IMacroTerrainModel MacroTerrain { get; set; }
+    /// <summary>获取或设置地质模型。</summary>
     public IGeologyModel Geology { get; set; }
+    /// <summary>获取或设置气候模型。</summary>
     public IClimateModel Climate { get; set; }
+    /// <summary>获取或设置可选大气模型。</summary>
     public IAtmosphereModel? Atmosphere { get; set; }
+    /// <summary>获取或设置可选洋流模型。</summary>
     public IOceanCirculationModel? OceanCirculation { get; set; }
+    /// <summary>获取或设置可选地下水解析模型。</summary>
     public IGroundwaterModel? Groundwater { get; set; }
+    /// <summary>获取或设置可选板块构造模型。</summary>
     public ITectonicModel? Tectonics { get; set; }
 
+    /// <summary>采样指定世界坐标的宏观地形。</summary>
     public MacroTerrainSample SampleMacro(double worldX, double worldY) =>
         MacroTerrain.Sample(new WorldPosition(worldX, worldY, 0), Definition);
 
+    /// <summary>采样指定世界坐标的板块构造；未配置模型时返回默认值。</summary>
     public TectonicSample SampleTectonics(double worldX, double worldY) =>
         Tectonics?.Sample(new WorldPosition(worldX, worldY, 0), Definition) ?? default;
 
+    /// <summary>按指定高程和宏观地形采样稳态气候。</summary>
     public ClimateSample SampleClimate(double worldX, double worldY, double elevation, MacroTerrainSample macro)
     {
         var wind = Definition.Settings.PrevailingWind;
@@ -64,6 +76,7 @@ public sealed class WorldScaleContext
         return Climate.Sample(context);
     }
 
+    /// <summary>采样指定世界坐标和高程的大气；未配置模型时返回 null。</summary>
     public AtmosphereSample? SampleAtmosphere(double worldX, double worldY, double elevation = 0)
     {
         if (Atmosphere is null) return null;
@@ -77,9 +90,11 @@ public sealed class WorldScaleContext
         return Atmosphere.Sample(context);
     }
 
+    /// <summary>采样指定世界坐标和时间的洋流；未配置模型时返回 null。</summary>
     public OceanCurrentSample? SampleOceanCurrent(double worldX, double worldY, double time = 0) =>
         OceanCirculation?.Sample(new WorldPosition(worldX, worldY, Definition.Settings.SeaLevelMeters), time, Definition);
 
+    /// <summary>取得或计算指定模拟区的共享边界状态。</summary>
     public RegionBoundaryState GetBoundaryState(RegionCoordinate coordinate) =>
         (_boundaryProvider ?? throw new InvalidOperationException("The world boundary provider is not initialized."))(coordinate);
 

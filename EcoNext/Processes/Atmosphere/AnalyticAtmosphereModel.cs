@@ -19,9 +19,13 @@ public sealed class AnalyticAtmosphereModel : IAtmosphereModel
     private const double SurfaceFriction = 0.62;      // 地表风速衰减系数
     private const double EkmanRotationDegrees = 25;   // 地表风偏向低压角度
 
+    /// <inheritdoc/>
     public string Id => "terrain.atmosphere.analytic";
+    /// <inheritdoc/>
     public int Version => 2;
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["field.atmosphere"];
+    /// <inheritdoc/>
     public TerrainProcessCapabilities Capabilities { get; } = new()
     {
         SupportsSeasons = false,
@@ -29,6 +33,7 @@ public sealed class AnalyticAtmosphereModel : IAtmosphereModel
         SupportsOceanCoupling = true
     };
 
+    /// <inheritdoc/>
     public AtmosphereSample Sample(ClimateSampleContext context)
     {
         var definition = context.Definition;

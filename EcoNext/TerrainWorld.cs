@@ -5,6 +5,7 @@ using EcoNext.Internal;
 
 namespace EcoNext;
 
+/// <summary>不可变世界配置的生成会话，负责区域求解、区块调度、缓存和异步流式输出。</summary>
 public sealed class TerrainWorld : IDisposable
 {
     private readonly ConcurrentDictionary<RegionCoordinate, Lazy<Task<TerrainRegionData>>> _regions = new();
@@ -30,7 +31,9 @@ public sealed class TerrainWorld : IDisposable
             process.Execute(WorldContext, _disposeCancellation.Token);
     }
 
+    /// <summary>获取当前会话的不可变世界定义。</summary>
     public WorldDefinition Definition { get; }
+    /// <summary>获取区域高程、水文、地质和气候场采样器。</summary>
     public RegionSampler Sampler { get; }
 
     /// <summary>采样指定世界坐标处的大洋环流（海流、海表温度、盐度）；未配置洋流模型时返回 null。</summary>
@@ -58,6 +61,7 @@ public sealed class TerrainWorld : IDisposable
     internal TerrainPipeline Pipeline { get; }
     internal WorldScaleContext WorldContext { get; }
 
+    /// <summary>验证配置并创建世界会话，可选择自定义管线和存储实现。</summary>
     public static TerrainWorld Create(WorldSettings settings, TerrainPipeline? pipeline = null,
         IChunkStore? chunkStore = null, IWorldStateStore? worldStateStore = null)
     {
@@ -69,6 +73,7 @@ public sealed class TerrainWorld : IDisposable
             worldStateStore ?? new MemoryWorldStateStore());
     }
 
+    /// <summary>生成或读取一个区块；相同坐标的并发请求共享同一次构建。</summary>
     public async Task<VoxelChunk> GenerateChunkAsync(ChunkCoordinate coordinate,
         CancellationToken cancellationToken = default)
     {
@@ -81,19 +86,25 @@ public sealed class TerrainWorld : IDisposable
         var lazy = _chunks.GetOrAdd(coordinate, key => new Lazy<Task<VoxelChunk>>(
             () => Task.Run(() => BuildChunk(key), _disposeCancellation.Token),
             LazyThreadSafetyMode.ExecutionAndPublication));
+        VoxelChunk chunk;
         try
         {
-            var chunk = await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
-            _chunkStore.Store(Definition.ConfigurationFingerprint, chunk);
-            return chunk;
+            chunk = await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch
         {
             _chunks.TryRemove(new KeyValuePair<ChunkCoordinate, Lazy<Task<VoxelChunk>>>(coordinate, lazy));
             throw;
         }
+        _chunkStore.Store(Definition.ConfigurationFingerprint, chunk);
+        return chunk;
     }
 
+    /// <summary>并行生成去重后的坐标，并按完成顺序流式返回；提前停止会取消生产者。</summary>
     public async IAsyncEnumerable<VoxelChunk> StreamChunksAsync(IEnumerable<ChunkCoordinate> coordinates,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
@@ -128,6 +139,7 @@ public sealed class TerrainWorld : IDisposable
         }
     }
 
+    /// <summary>清除当前世界的区块、模拟区和区块存储缓存，保留世界定义。</summary>
     public void ClearVolatileCaches()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -223,6 +235,7 @@ public sealed class TerrainWorld : IDisposable
         return computed;
     }
 
+    /// <summary>取消会话内的后台构建并释放资源。</summary>
     public void Dispose()
     {
         if (_disposed) return;

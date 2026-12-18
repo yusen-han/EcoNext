@@ -41,6 +41,9 @@ EcoNext/                 核心类库（net11.0，无 UI 依赖）
   Streaming/             区块存储接口与内存实现
 EcoNext.Viewer/          WinForms 地形查看器（net11.0-windows）
 EcoNext.Headless/        无窗口命令行截图工具
+EcoNext.Tests/           MSTest 自动化验收与黄金快照
+.github/workflows/       Windows/.NET 11 持续集成
+CHANGELOG.md             版本变更记录
 docs/
   ARCHITECTURE.md        架构、数据流、确定性、缓存与扩展机制
   ALGORITHMS.md          全部算法的原理、公式、参数与实现位置
@@ -60,11 +63,12 @@ EcoNext.slnx             解决方案
 
 ```bash
 dotnet build EcoNext.slnx -c Release
+dotnet test EcoNext.slnx -c Release --no-build
 # 或仅构建核心库
 dotnet build EcoNext/EcoNext.csproj -c Release
 ```
 
-仓库当前不包含自动化测试项目，修改后至少应通过 `dotnet build`，并可用查看器或 Headless 截图做人工验证。
+`EcoNext.Tests` 使用 MSTest，覆盖 PRD 验收、并发取消与缓存、管线校验及默认世界黄金快照。算法有意改变输出时，应递增对应过程 `Version`，记录 `CHANGELOG.md`，并用 `ECONEXT_UPDATE_GOLDEN=1 dotnet test EcoNext.Tests -c Release --filter FullyQualifiedName~GoldenSnapshotTests` 更新快照后重新运行完整测试。
 
 ## 快速开始
 
@@ -166,5 +170,6 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：分层架构、世界/区域/体素三级数据流、确定性、缓存与并行模型、扩展机制。
 - [docs/ALGORITHMS.md](docs/ALGORITHMS.md)：逐一讲解库内全部算法（噪声、板块构造、宏观地形、岩性、火山、大气、洋流、气候、侵蚀、水文、地下水、岩溶、体素、渲染等）。
 - [docs/API.md](docs/API.md)：公共 API、配置项、材料表、过程清单与使用示例。
-- [docs/ROADMAP.md](docs/ROADMAP.md)：版本计划（v0.1 基线 → v1.0 发布）。
+- [docs/ROADMAP.md](docs/ROADMAP.md)：版本计划（当前 v0.2 → v1.0 发布）。
+- [CHANGELOG.md](CHANGELOG.md)：版本变更与过程基线更新记录。
 - [PRD.md](PRD.md)：产品定位、约束、实现范围与验收标准。

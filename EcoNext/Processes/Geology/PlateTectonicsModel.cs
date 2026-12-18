@@ -8,8 +8,11 @@ namespace EcoNext.Processes;
 /// </summary>
 public sealed class PlateTectonicsModel : ITectonicModel, ITectonicProcess
 {
+    /// <inheritdoc/>
     public string Id => "terrain.tectonic.plates";
+    /// <inheritdoc/>
     public int Version => 1;
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["field.tectonics"];
 
     private const double PlateCellMeters = 200000;
@@ -21,11 +24,13 @@ public sealed class PlateTectonicsModel : ITectonicModel, ITectonicProcess
     private const double ReferenceSpeed = 0.06;
     private const double OceanicPlateProbability = 0.78;
 
+    /// <inheritdoc/>
     public void Execute(WorldScaleContext context, CancellationToken cancellationToken)
     {
         // 解析式模型无需预计算；作为世界级过程注册以便契约报告与指纹包含板块系统。
     }
 
+    /// <inheritdoc/>
     public TectonicSample Sample(WorldPosition position, WorldDefinition definition)
     {
         var seed = definition.Settings.Seed;

@@ -7,10 +7,14 @@ namespace EcoNext.Processes;
 /// </summary>
 public sealed class AnalyticGroundwaterModel : IGroundwaterModel
 {
+    /// <inheritdoc/>
     public string Id => "terrain.groundwater.analytic";
+    /// <inheritdoc/>
     public int Version => 1;
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["field.groundwater"];
 
+    /// <inheritdoc/>
     public GroundwaterSample Sample(GroundwaterSampleContext context)
     {
         var settings = context.Definition.Settings;

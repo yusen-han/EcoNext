@@ -1,12 +1,18 @@
 namespace EcoNext.Processes;
 
+/// <summary>依据区域地表高程、坡度和三维细节场构建有符号体素密度。</summary>
 public sealed class VoxelDensityProcess : IVoxelScaleProcess
 {
+    /// <inheritdoc/>
     public string Id => "terrain.voxel.density";
+    /// <inheritdoc/>
     public int Version => 3;
+    /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.hydrology.surface"];
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["voxel.density"];
 
+    /// <inheritdoc/>
     public void Execute(VoxelBuildContext context, CancellationToken cancellationToken)
     {
         var definition = context.World.Definition;

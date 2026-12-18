@@ -8,12 +8,17 @@ namespace EcoNext.Processes
     {
         private readonly ITectonicModel? _tectonics;
 
+        /// <summary>创建连续宏观地形模型，并可选择耦合板块构造采样。</summary>
         public ContinuousMacroTerrainModel(ITectonicModel? tectonics = null) => _tectonics = tectonics;
 
+        /// <inheritdoc/>
         public string Id => "terrain.macro.continuous";
+        /// <inheritdoc/>
         public int Version => 5;
+        /// <inheritdoc/>
         public IReadOnlyList<string> ProvidedFields { get; } = ["field.crust", "field.uplift", "field.base_level"];
 
+        /// <inheritdoc/>
         public MacroTerrainSample Sample(WorldPosition position, WorldDefinition definition)
         {
             var seed = definition.Settings.Seed;

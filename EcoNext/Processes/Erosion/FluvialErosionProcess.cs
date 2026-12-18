@@ -22,12 +22,18 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
     private static readonly int[] NeighborY = [0, 1, 0, -1];
     private const double MultipleFlowExponent = 1.1;   // MFD 分流指数 p：坡度越陡分得越多
 
+    /// <inheritdoc/>
     public string Id => "terrain.erosion.fluvial";
+    /// <inheritdoc/>
     public int Version => 5;
+    /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = [InitializationId];
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.fluvial_erosion", "region.sediment_transport"];
+    /// <inheritdoc/>
     public TerrainProcessCapabilities Capabilities { get; } = new() { RequiresNonLocalDrainage = true };
 
+    /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
         var settings = context.World.Definition.Settings;

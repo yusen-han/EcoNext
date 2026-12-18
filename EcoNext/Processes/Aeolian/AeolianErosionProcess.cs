@@ -17,12 +17,17 @@ public sealed class AeolianErosionProcess : IAeolianProcess
     private const float SecondsPerYear = 31557600f;
     private const float MaximumErodePerStep = 0.6f;    // m/step，单步风蚀上限（数值稳定）
 
+    /// <inheritdoc/>
     public string Id => "terrain.erosion.aeolian";
+    /// <inheritdoc/>
     public int Version => 2;
+    /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine", "terrain.glacial.ice"];
+    /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.aeolian"];
 
+    /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
         var grid = context.Grid;
