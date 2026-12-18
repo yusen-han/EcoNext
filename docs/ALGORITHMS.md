@@ -150,7 +150,7 @@
 ### 2.2 宏观地形 `ContinuousMacroTerrainModel`
 
 **位置**：`EcoNext/Processes/Geology/ContinuousMacroTerrainModel.cs`  
-**接口**：`IMacroTerrainModel`；`Id = terrain.macro.continuous`，`Version = 5`
+**接口**：`IMacroTerrainModel`；`Id = terrain.macro.continuous`，`Version = 6`
 
 **输入**：世界坐标 `(x, y)`、`WorldDefinition`、可选 `ITectonicModel`。
 
@@ -300,7 +300,7 @@
 
 ### 3.1 区域初始化 `RegionInitializationProcess`
 
-**位置**：`EcoNext/Processes/Geology/RegionInitializationProcess.cs`；`Id = terrain.region.initialize`
+**位置**：`EcoNext/Processes/Geology/RegionInitializationProcess.cs`；`Id = terrain.region.initialize`，`Version = 2`
 
 **算法**：遍历区域网格（含 halo）每个格点：
 
@@ -355,7 +355,7 @@
 ### 3.3 火山过程 `VolcanicProcess`
 
 **位置**：`EcoNext/Processes/Volcanic/VolcanicProcess.cs`  
-**接口**：`IVolcanicProcess`；`Id = terrain.volcanic.arcs`，`Version = 2`
+**接口**：`IVolcanicProcess`；`Id = terrain.volcanic.arcs`，`Version = 3`
 
 **常量**：火山中心网格间距 `3000 m`，最低活动度 `0.12`，熔岩密度 `2600 kg/m³`。
 
@@ -385,7 +385,7 @@
 ### 3.4 水力侵蚀与泥沙输运 `FluvialErosionProcess`
 
 **位置**：`EcoNext/Processes/Erosion/FluvialErosionProcess.cs`  
-**接口**：`IFluvialErosionProcess`、`ISedimentTransportProcess`；`Id = terrain.erosion.fluvial`，`Version = 5`；`RequiresNonLocalDrainage = true`
+**接口**：`IFluvialErosionProcess`、`ISedimentTransportProcess`；`Id = terrain.erosion.fluvial`，`Version = 6`；`RequiresNonLocalDrainage = true`
 
 **参数**：`m = 0.5`，`n = 1.0`，`K0 = 3.6e-6`，输沙系数 `Kc = 0.25`，悬移比例 `0.12`，Courant 限制 `0.45`，MFD 分流指数 `p = 1.1`；迭代 `GeologicalTime.Iterations(settings, 40, 160)`，单步 `StepYears = GeologicalTimeYears / iterations`。
 
@@ -407,7 +407,7 @@
 
 ### 3.5 重力地貌过程 `MassWastingProcess`
 
-**位置**：`EcoNext/Processes/Erosion/MassWastingProcess.cs`；`Id = terrain.erosion.mass_wasting`，`Version = 3`，依赖 `terrain.erosion.fluvial`
+**位置**：`EcoNext/Processes/Erosion/MassWastingProcess.cs`；`Id = terrain.erosion.mass_wasting`，`Version = 4`，依赖 `terrain.erosion.fluvial`
 
 **算法**：迭代 `GeologicalTime.Iterations(settings, 40, 160)`，单步 `stepYears`。
 
@@ -424,7 +424,7 @@
 
 ### 3.6 海岸过程 `CoastalErosionProcess`
 
-**位置**：`EcoNext/Processes/Coastal/CoastalErosionProcess.cs`；`Id = terrain.coastal.marine`，`Version = 3`，依赖 `terrain.erosion.mass_wasting`
+**位置**：`EcoNext/Processes/Coastal/CoastalErosionProcess.cs`；`Id = terrain.coastal.marine`，`Version = 4`，依赖 `terrain.erosion.mass_wasting`
 
 **参数**：开阔度半径 `2` 格，开阔度阈值 `0.08`，等效风区 `F0 = 50 km`，波能效率 `0.004`，岩石破碎能密度 `5e7 J/m³`，时长 `durationYears = 30·√Scale`。
 
@@ -448,7 +448,7 @@
 
 ### 3.7 冰川过程 `GlacialErosionProcess`
 
-**位置**：`EcoNext/Processes/Glacial/GlacialErosionProcess.cs`；`Id = terrain.glacial.ice`，`Version = 2`，依赖 `terrain.erosion.mass_wasting`、`terrain.coastal.marine`
+**位置**：`EcoNext/Processes/Glacial/GlacialErosionProcess.cs`；`Id = terrain.glacial.ice`，`Version = 3`，依赖 `terrain.erosion.mass_wasting`、`terrain.coastal.marine`
 
 **参数**：雪线 `SmoothStep(10, 2, T)`，融化阈值 `5.5 °C`，度日因子 `0.2 m/yr/°C`，冰密度 `900 kg/m³`，Glen 指数 `n=3`，`A = 2.4e-24 Pa⁻³s⁻¹`，伪时间步 `10 yr`，磨蚀系数 `1.2e-5`，单步最大侵蚀 `2.2` 体素，最小冰厚 `3 m`，冰碛阈值 `30 m`。
 
@@ -475,7 +475,7 @@
 
 ### 3.8 风成过程 `AeolianErosionProcess`
 
-**位置**：`EcoNext/Processes/Aeolian/AeolianErosionProcess.cs`；`Id = terrain.erosion.aeolian`，`Version = 2`，依赖滑塌、海岸、冰川
+**位置**：`EcoNext/Processes/Aeolian/AeolianErosionProcess.cs`；`Id = terrain.erosion.aeolian`，`Version = 3`，依赖滑塌、海岸、冰川
 
 **参数**：海平面空气密度 `1.225 kg/m³`，大气标高 `8400 m`，颗粒密度 `2650`，拖曳系数 `Cd = 0.003`，Bagnold `A = 0.1`、`C = 1.8`，单步风蚀上限 `0.6 m`；迭代 `Iterations(settings, 24, 120)`，单步 `StepYears`。
 
@@ -498,7 +498,7 @@
 
 ### 3.9 区域地下水 `GroundwaterProcess`
 
-**位置**：`EcoNext/Processes/Hydrology/GroundwaterProcess.cs`；`Id = terrain.groundwater.recharge`，`Version = 2`，依赖 `terrain.glacial.ice`
+**位置**：`EcoNext/Processes/Hydrology/GroundwaterProcess.cs`；`Id = terrain.groundwater.recharge`，`Version = 3`，依赖 `terrain.glacial.ice`
 
 **参数**：蒸发对入渗的扣除系数 `0.35`，`K_min = 1e-8 m/s`，`K_max = 1e-2 m/s`，最小饱和厚度 `2 m`；迭代 `GeologicalTime.Iterations(settings, 60, 200)`。
 
@@ -518,9 +518,9 @@
 
 ### 3.10 地表水文 `SurfaceHydrologyProcess`
 
-**位置**：`EcoNext/Processes/Hydrology/SurfaceHydrologyProcess.cs`；`Id = terrain.hydrology.surface`，`Version = 7`，依赖滑塌、海岸、冰川、地下水
+**位置**：`EcoNext/Processes/Hydrology/SurfaceHydrologyProcess.cs`；`Id = terrain.hydrology.surface`，`Version = 8`，依赖滑塌、海岸、冰川、地下水
 
-**参数**：填洼增量 `5e-4`，蒸发损失系数 `0.55`，最小产流 `0.05 m`，河道阈值 `7e5`，湖泊阈值 `1.5` 体素，最小水深 `1.0` 体素，河道水面 `1.0` 体素，基流回归比例 `0.6`，河岸过渡宽度 `3.0` 格，曲流偏移幅度 `0.6` 格。
+**参数**：填洼增量 `5e-4 m`，蒸发损失系数 `0.55`，最小产流 `0.05 m`，河道阈值 `7e5 m³/yr`，湖泊阈值 `24 m`，最小水深与河道水深 `16 m`，基流回归比例 `0.6`，河岸过渡宽度 `48 m`，曲流偏移幅度 `9.6 m`。
 
 **算法**：
 
@@ -537,9 +537,9 @@
    - 否则在 8 邻域中找 `filled` 最低且低于自身 `1e-6` 的格作为接收点，流量交给它；无接收点则交给 `parent`（或流出区域）。
 4. **河网提取与河道刻蚀**：
    - 跳过静水格；`discharge < 7e5 m³/yr` 不形成河道；仅核心区河道参与刻蚀；
-   - 河宽 `width = clamp(0.62·(Q/1e5)^0.42, 1.4, 5.5)` 格；
-   - 河深 `depth = clamp(0.25 + 0.55·√(Q/7e5), 0.3, 2.4)·垂直体素`（随流量渐增，源头浅于一个体素只刻干谷）；
-   - 半宽 `radius = width/2`，河岸过渡 `bank = 3.0` 格；河槽中心叠加平滑噪声曲流偏移 `meander = 0.6·Fbm2(x/19, y/19)`；在 `ceil(radius + bank)+1` 半径内对核心区格计算横向权重 `w = SmoothStep(radius + bank, radius − 0.4, distance)`，`carve = max(carve, depth·w)`，并记录最高水面 `riverSurface = max(riverSurface, filled[cell])`。
+   - 河宽 `width = clamp(9.92·(Q/1e5)^0.42, 22.4, 88) m`，再除以模拟网格间距换算为采样半径；
+   - 河深 `depth = clamp(0.25 + 0.55·√(Q/7e5), 0.3, 2.4)·16 m`；
+   - 河岸过渡宽度 `48 m`；曲流偏移幅度 `9.6 m`、噪声尺度 `304 m`。横向权重按物理距离平滑衰减，并记录最高水面。
 5. **写回核心区**：
    - 静水格：水面 = `filled`；若现有水深不足 `1·垂直体素`，下切到 `filled − 垂直体素` 保证至少一个体素水深（浅海、湖泊）；干洼地（`filled − elevation` 不够或产流不足）保持干地；
    - 有河道刻蚀的格：`carved = newElevation − carve`：
@@ -556,7 +556,7 @@
 
 ### 4.1 体素密度 `VoxelDensityProcess`
 
-**位置**：`EcoNext/Voxels/VoxelDensityProcess.cs`；`Id = terrain.voxel.density`，`Version = 3`，依赖 `terrain.hydrology.surface`
+**位置**：`EcoNext/Voxels/VoxelDensityProcess.cs`；`Id = terrain.voxel.density`，`Version = 4`，依赖 `terrain.hydrology.surface`
 
 **算法**（遍历存储区含 halo 的每列）：
 
@@ -564,13 +564,13 @@
 2. **细节振幅**：
    - 安息角对应坡度 `talusSlope = tan(安息角)`；
    - 出露因子 `exposed = SmoothStep(0.12·talusSlope, 0.85·talusSlope, 坡度)`（平坦处细节弱，中等以上坡度即有起伏）；
-   - `amplitude = HorizontalVoxelSize·0.42·SurfaceDetailStrength·exposed·(0.5 + 0.5·hardness)`；
+   - `amplitude = 6.72 m·SurfaceDetailStrength·exposed·(0.5 + 0.5·hardness)`；
    - 冰川覆盖处（`iceThickness > 0`）振幅乘 0.3，冰面更平滑。
 3. **顶面高程**：`surface = elevation + iceThickness`。
 4. **每个体素 z**：
    - 有符号距离 `baseDensity = surface − worldZ`；
-   - 垂直衰减 `attenuation = exp(−|baseDensity|/(1.5·垂直体素))`（远离地表处细节消失）；
-   - 三维细节 `detail = Fbm3(worldX/(2.7·水平体素), worldY/(2.7·水平体素), worldZ/(3.5·垂直体素), seed+131, 3)`；
+   - 垂直衰减 `attenuation = exp(−|baseDensity|/24 m)`；
+   - 三维细节使用固定物理尺度：水平 `43.2 m`、垂直 `56 m`，不随输出精度改变；
    - `density = baseDensity + detail·amplitude·attenuation`；
    - 边界保护：`worldZ > MaximumElevation` 强制 `≤ −1`（空气），`worldZ < MinimumElevation` 强制 `≥ 1`（实体）。
 5. 写入 `Densities`（此时材料 ID 尚未赋值）。
@@ -578,7 +578,7 @@
 ### 4.2 体素材料与土壤 `VoxelMaterialProcess`
 
 **位置**：`EcoNext/Voxels/VoxelMaterialProcess.cs`  
-**接口**：`ISoilFormationProcess`；`Id = terrain.voxel.material`，`Version = 7`，依赖 `terrain.voxel.density`
+**接口**：`ISoilFormationProcess`；`Id = terrain.voxel.material`，`Version = 8`，依赖 `terrain.voxel.density`
 
 **算法**（逐列）：
 
@@ -587,13 +587,13 @@
    - `deposition = SmoothStep(1.1, 0.04, slope) · SmoothStep(1.0, 8.0, Flow)`（平缓且流量大处沉积强）；
    - **成土速率** `soilProduction = 4e-4·(0.2 + 0.8·moisture)·(0.4 + 0.6·permeability)`（m/yr）；
    - **侵蚀速率** `erosionRate = 1e-5·slope·(1 + 0.5·√(max(0, Flow)/1e5))`；
-   - **Heimsath 稳态土壤厚度**：`h = (1/k)·ln(1 + k·P0/(ρ_s·E))`，实现中 `k = 3.3 /m`（特征深度约 0.3 m），`h = min(6, ln(1 + 3.3·soilProduction/max(1e-6, erosionRate))/3.3) + 0.8·deposition + 0.5·WindDeposit`；再乘陡坡折减 `(1 − SmoothStep(0.35, 1.8, slope))`。
+   - **Heimsath 稳态土壤厚度**：`h = (1/k)·ln(1 + k·P0/(ρ_s·E))`，实现中 `k = 3.3 /m`（特征深度约 0.3 m），`h = min(8, ln(1 + 3.3·soilProduction/max(1e-6, erosionRate))/3.3) + 1.2·deposition + 0.5·WindDeposit`；再乘陡坡折减 `(1 − SmoothStep(0.45, 1.9, slope))`。
 2. **逐体素**：
    - **密度 ≤ 0（非实体）**：`worldZ ≤ seaLevel` → `SaltWater`；否则若 `WaterDepth > 0` 且 `worldZ ≤ WaterSurface` → `FreshWater`；否则 `Air`。
    - **密度 > 0**：按世界坐标采样 `Geology.Sample` 得 `LithologyMix`；
      - **岩性选择** `SelectFromMix`：取占比 > 0.04 的前 4 种岩性（插入排序维护降序）；对每个候选计算三维连贯噪声分数 `score = fraction·(1 + 0.7·Simplex2(x/160 + mat·19.7, (y + 0.7z)/160 − mat·11.3, seed+613))`，取分数最高者；无候选则用 `DominantMaterialId`。这样同一位置可混合多种岩性，又不会退化为逐体素随机噪点。
      - **覆盖优先规则**：
-       1. 冰川：`GlacierThickness > 0` 且 `worldZ > elevation + 0.01` 时，顶部 0.6 体素厚为 `Snow`，其下为 `Ice`；
+       1. 冰川：`GlacierThickness > 0` 且 `worldZ > elevation + 0.01` 时，顶部 9.6 m 为 `Snow`，其下为 `Ice`；
        2. 火山：`VolcanicThickness > 0` 且 `worldZ > (elevation − VolcanicThickness) − 0.01` 时用 `BedrockMaterialId`（火山过程写入的岩性）；
        3. 土壤带：`depth = elevation − worldZ ≤ soilDepth` 时用 `SelectSurfaceMaterial`；
        4. 否则为 `bedrock`（岩性选择结果）。
@@ -605,30 +605,35 @@
    - 冲积区：`deposition = SmoothStep(0.10, 0.02, slope)·SmoothStep(600, 1500, Flow)`；`deposition > 0.62+0.3·wobble` 或 `WaterDepth > 0` 时按粒径分选：`< 0.0006` → `Clay`，否则 `Sand`；
    - 陡坡露岩：`exposed = SmoothStep(0.85, 2.3, slope)`，`> 0.62+0.10·wobble` → 基岩；
    - 植被覆盖：`cover = SmoothStep(−4, 12, T)·SmoothStep(0.06, 0.45, moisture)·(1 − aridity)`，`cover + wobble > 0.12` → `GrassSod`，否则 `Soil`。
-   - 土层厚度下限 `max(soilDepth·(1−SmoothStep(0.45,1.9,slope)), 1.15·垂直体素)`，保证顶层体素始终是土壤/草皮/沙等覆盖物而非基岩。
+   - 土层厚度下限 `max(soilDepth·(1−SmoothStep(0.45,1.9,slope)), 18.4 m)`，使用固定米制覆盖厚度。
 
 ### 4.3 岩溶化学溶蚀 `KarstChemicalWeatheringProcess`
 
 **位置**：`EcoNext/Voxels/KarstChemicalWeatheringProcess.cs`  
-**接口**：`IChemicalWeatheringProcess`；`Id = terrain.voxel.karst`，`Version = 2`，依赖 `terrain.voxel.material`
+**接口**：`IChemicalWeatheringProcess`；`Id = terrain.voxel.karst`，`Version = 3`，依赖 `terrain.voxel.material`
 
 **参数**：灰岩溶蚀基准速率 `2e-5 m/yr`（约 0.02 mm/yr），岩石密度 `2650 kg/m³`，抗拉强度 `σ_t = 2e6 Pa`，最小裂隙开度 `0.25`，`CaveStrength`（`WorldSettings`，默认 0.65）为全局强度系数。
 
 **算法**（遍历存储区每列，`CaveStrength ≤ 0` 或地质时间为 0 时跳过）：
 
 1. **列级量**：`rechargeFactor = clamp(0.2 + P/1200, 0.1, 1.6)·(0.5 + 0.5·permeability)`；取区域地下水位 `waterTable`。
-2. **逐体素**（仅实体，`depth = elevation − worldZ` 在 `[max(30, 4·垂直体素), 1400 m]` 内）：
-   - 采样岩性 `geology.Solubility`，`< 0.15`（非碳酸盐岩）跳过；
-   - **潜流带/包气带分布**：`belowWater = worldZ ≤ waterTable`；距潜水面距离 `d = |worldZ − waterTable|`；
-     - 饱和带：`zoneFactor = 0.45 + 0.55·exp(−d/(8·垂直体素))`（潜流带附近最强）；
-     - 包气带：`zoneFactor = exp(−d/(4·垂直体素))`（随深度减弱）；
-   - **累计溶蚀深度**：`dissolutionDepth = 2e-5·solubility·rechargeFactor·zoneFactor·GeologicalTimeYears·CaveStrength`（m）；
-   - **三维裂隙网络**：`fracture = Fbm3(x/220, y/220, z/140, seed+151, 3)·0.5 + 0.5`；`< 0.25` 无裂隙跳过；所需张开宽度 `requiredWidth = 垂直体素·(1 − fracture)`；`dissolutionDepth < requiredWidth` 时裂隙尚未贯通成洞；
-   - **顶板稳定性（梁弯曲）**：溶洞半跨度 `a = 垂直体素·(0.5 + 1.5·fracture)`；临界顶板厚度 `t_crit = ρ·g·a²/σ_t`（将顶板视为两端固支梁，弯曲拉应力达到抗拉强度即失稳）；顶板厚度 `roof = elevation − worldZ − 垂直体素`；
-     - `roof < t_crit`：**塌陷**，以角砾回填：`Density = +0.2·垂直体素`，材料为基岩；
-     - 否则**成洞**：`Density = −0.25·垂直体素`，材料为 `FreshWater`（饱和带）或 `Air`（包气带）。
+2. **逐体素**（仅实体，深度范围为 `64..1400 m`）：
+   - 采样岩性并跳过溶解度 `< 0.15` 的位置；饱和带与包气带的特征距离分别为固定 `128 m`、`64 m`。
+   - **累计溶蚀深度**：`2e-5·solubility·rechargeFactor·zoneFactor·GeologicalTimeYears·CaveStrength`（m）。
+   - **三维裂隙网络**：`fracture = Fbm3(x/220, y/220, z/140, seed+151, 3)·0.5 + 0.5`；所需张开宽度为 `16 m·(1−fracture)`。
+   - **顶板稳定性**：半跨度 `a = 16 m·(0.5+1.5·fracture)`，`t_crit = ρga²/σ_t`；顶板不足时以基岩角砾回填，否则形成空气或淡水洞穴。所有长度均不随输出精度变化。
 
 因此溶洞随地质时间自然经历“裂隙溶蚀 → 成洞 → 顶板变薄塌陷消失”的演化，不依赖地貌阶段枚举。
+
+### 4.4 整块减采样与逐采样生成
+
+**位置**：`EcoNext/Voxels/ChunkRepresentation.cs`、`VoxelSampleContext.cs`
+
+- 所有区块先在调用方精度下计算完整 `(N+2)³` 核心与 halo 采样。默认过程实现 `IVoxelSampleProcess`，按列复用区域、宏观地形、气候和岩性上下文，可直接向压缩器提供样本；含其他完整存储过程时使用 `VoxelBuildContext`。
+- 全部密度和材料相同则输出 `Constant`，仅保存一个样本。否则按 2 的幂从最大倍率开始尝试 `M=N/2、N/4…`，整个区块只选一种 M。
+- 候选核心取自确定的原始网格点，正 halo 保留世界坐标中的共享边界样本。上采样密度采用三线性插值，材料采用最近样本。
+- 逐原始采样验证 `|density reconstructed−density source| ≤ ε` 且材料完全一致；首个满足条件的最低采样数候选成为 `Downsampled`，否则保持 `Full`。
+- `Core`、完整存储和 `GetCell` 按需重建 N 精度视图；缓存只保存压缩表示及其内容指纹。
 
 ---
 
@@ -638,9 +643,10 @@
 
 **位置**：`EcoNext/World/RegionSampler.cs`
 
-- **整数采样**：`regionCoord = (floorDiv(gx, RegionSize), floorDiv(gy, RegionSize))`；`local = (floorMod(gx, RegionSize), floorMod(gy, RegionSize))`；返回 `region.SampleLocal(local)`，并把 `SampleLocal` 返回的**总坡度**（高程差/格距）除以 `HorizontalVoxelSizeMeters` 转换为无量纲坡度（`Slope` 为 rise/run）。
-- **`SampleLocal` 的坡度**：中心差分 `√((h_E−h_W)² + (h_N−h_S)²)·0.5`（单位 m/格），边界钳制。
-- **浮点采样**：对所在格四角做双线性插值（`Bilerp` 依次 x 再 y），`BedrockMaterialId` 取最近角点（按 `tx<0.5`、`ty<0.5` 选择）。
+- **坐标换算**：`simulation = global · VoxelSizeMeters / SimulationVoxelSizeMeters`，输出精度只决定查询位置，不改变模拟区尺寸。
+- **区域定位**：`regionCoord = floorDiv(simulation, RegionSize)`，负坐标使用数学向下取整；区内采样由 `TerrainRegionData` 返回。
+- **坡度**：`SampleLocal` 使用中心差分 `√((h_E−h_W)² + (h_N−h_S)²)·0.5`，再除以 `SimulationVoxelSizeMeters` 得到无量纲坡度。
+- **插值**：整数与浮点输出坐标都映射到模拟网格；非整数位置对四角做双线性插值，`BedrockMaterialId` 取最近角点。
 
 ### 5.2 管线校验与指纹 `TerrainPipelineBuilder`
 
@@ -655,11 +661,11 @@
 
 **位置**：`EcoNext/TerrainWorld.cs`
 
-- `_chunks` / `_regions` 为 `ConcurrentDictionary<TKey, Lazy<Task<T>>>`，`LazyThreadSafetyMode.ExecutionAndPublication` 保证同一键只构建一次；构建异常时从字典移除该条目。
-- `GenerateChunkAsync` 先查 `IChunkStore`，未命中再走 `_chunks`；`await` 时用 `WaitAsync(cancellationToken)` 支持单个调用取消而不影响其他等待者。
-- `StreamChunksAsync` 去重 → 校验 → `Channel.CreateUnbounded` → `Parallel.ForEachAsync(MaxDegreeOfParallelism = MaxConcurrentChunks)` 生产 → 消费端流式 `yield`；提前退出时取消并等待生产者。
-- `ClearVolatileCaches` 清空内存与 `IChunkStore` 当前指纹条目。
-- `ValidateChunkData` 在区块返回前校验所有密度有限、材料 ID 有效。
+- `_chunks` / `_regions` 使用 `ConcurrentDictionary<TKey, Lazy<Task<T>>>` 合并同键构建；区块任务完成并写入存储后立即从 `_chunks` 移除，失败也可重试。
+- `GenerateChunkAsync` 先查 `IChunkStore`，未命中再共享构建；`WaitAsync` 只取消当前等待者，不取消或移除其他调用仍在使用的任务。
+- 默认 `MemoryChunkStore` 以压缩字节数计量，在锁内维护 LRU 链表，超容量时从尾部淘汰；内容指纹包含 N、M、类型、密度与材料。
+- `StreamChunksAsync` 去重、校验并通过 Channel 按完成顺序输出；提前退出会取消等待并收尾。
+- `ClearVolatileCaches` 清空内存与当前世界的存储条目；压缩前后均验证密度和材料有效性。
 
 ### 5.4 查看器渲染
 
@@ -704,7 +710,7 @@
 | 冰川 | 度日因子 / Glen A, n / 伪时间步 | 0.2 m/yr/°C / 2.4e-24, 3 / 10 yr |
 | 风成 | A, C / Cd / 单步上限 | 0.1, 1.8 / 0.003 / 0.6 m |
 | 地下水 | K 范围 / 最小饱和厚度 / 蒸发扣除 | 1e-8..1e-2 m/s / 2 m / 0.35 |
-| 地表水文 | 河道阈值 / 湖泊阈值 / 基流回归 / 河岸宽 / 曲流偏移 | 7e5 m³/yr / 1.5 体素 / 0.6 / 3.0 格 / 0.6 格 |
-| 体素密度 | 细节系数 / 出露坡度区间 / 冰川平滑 | 0.42 / 0.12–0.85·安息角 / ×0.3 |
-| 体素材料 | 成土 k / 土壤上限 / 覆盖噪声 | 3.3 /m / 8 m（下限 1.15 体素） / 1.4 km + 260 m |
-| 岩溶 | 溶蚀速率 / 抗拉强度 / 裂隙下限 | 2e-5 m/yr / 2 MPa / 0.25 |
+| 地表水文 | 河道阈值 / 湖泊阈值 / 基流回归 / 河岸宽 / 曲流偏移 | 7e5 m³/yr / 24 m / 0.6 / 48 m / 9.6 m |
+| 体素密度 | 细节振幅 / 衰减 / 水平与垂直尺度 | 6.72 m / 24 m / 43.2 m、56 m |
+| 体素材料 | 成土 k / 稳态上限 / 最小覆盖 / 覆盖噪声 | 3.3 /m / 8 m / 18.4 m / 1.4 km + 260 m |
+| 岩溶 | 溶蚀速率 / 抗拉强度 / 固定参考尺度 | 2e-5 m/yr / 2 MPa / 16 m |

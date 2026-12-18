@@ -8,8 +8,8 @@ public sealed class GoldenSnapshotTests
     private const string UpdateVariable = "ECONEXT_UPDATE_GOLDEN";
     private static readonly string ProjectDirectory = Path.GetFullPath(
         Path.Combine(AppContext.BaseDirectory, "..", "..", ".."));
-    private static readonly string SourceSnapshotPath = Path.Combine(ProjectDirectory, "Snapshots", "v0.2.json");
-    private static readonly string OutputSnapshotPath = Path.Combine(AppContext.BaseDirectory, "Snapshots", "v0.2.json");
+    private static readonly string SourceSnapshotPath = Path.Combine(ProjectDirectory, "Snapshots", "v0.3.json");
+    private static readonly string OutputSnapshotPath = Path.Combine(AppContext.BaseDirectory, "Snapshots", "v0.3.json");
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     [TestMethod]
@@ -40,6 +40,9 @@ public sealed class GoldenSnapshotTests
         {
             Assert.AreEqual(expected.Chunks[i].Coordinate, actual.Chunks[i].Coordinate);
             Assert.AreEqual(expected.Chunks[i].Sha256, actual.Chunks[i].Sha256);
+            Assert.AreEqual(expected.Chunks[i].OutputSamples, actual.Chunks[i].OutputSamples);
+            Assert.AreEqual(expected.Chunks[i].RepresentationKind, actual.Chunks[i].RepresentationKind);
+            Assert.AreEqual(expected.Chunks[i].ContentFingerprint, actual.Chunks[i].ContentFingerprint);
             CollectionAssert.AreEqual(expected.Chunks[i].MaterialCounts, actual.Chunks[i].MaterialCounts);
         }
     }
@@ -68,14 +71,15 @@ public sealed class GoldenSnapshotTests
             precipitationTotal += sample.PrecipitationMillimetersPerYear;
         }
 
-        ChunkCoordinate[] coordinates = [new(0, 0, 1), new(-1, -1, 1), new(1, -1, 1)];
+        ChunkCoordinate[] coordinates = [new(0, 0, 32), new(-1, -1, 32), new(1, -1, 32)];
         var chunks = new List<ChunkSnapshot>();
         foreach (var coordinate in coordinates)
         {
             var chunk = await world.GenerateChunkAsync(coordinate);
             var counts = new long[MaterialPalette.Default.Materials.Max(material => material.Id) + 1];
             foreach (var material in chunk.Core.MaterialIds.Span) counts[material]++;
-            chunks.Add(new ChunkSnapshot(coordinate, TestWorld.Hash(chunk), counts));
+            chunks.Add(new ChunkSnapshot(coordinate, TestWorld.Hash(chunk), chunk.OutputSampleCountPerAxis,
+                chunk.Representation.Kind.ToString(), chunk.Representation.ContentFingerprint, counts));
         }
 
         return new GoldenSnapshot(
@@ -103,5 +107,8 @@ public sealed class GoldenSnapshotTests
     private sealed record ChunkSnapshot(
         ChunkCoordinate Coordinate,
         string Sha256,
+        int OutputSamples,
+        string RepresentationKind,
+        string ContentFingerprint,
         long[] MaterialCounts);
 }

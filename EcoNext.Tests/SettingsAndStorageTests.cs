@@ -7,11 +7,11 @@ public sealed class SettingsAndStorageTests
     public void InvalidSettingsAreRejected()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => TerrainWorld.Create(
-            new WorldSettings { ChunkSize = 3 }));
+            new WorldSettings { VoxelSizeMeters = 0.04 }));
         Assert.Throws<ArgumentOutOfRangeException>(() => TerrainWorld.Create(
-            new WorldSettings { HorizontalVoxelSizeMeters = double.NaN }));
+            new WorldSettings { VoxelSizeMeters = double.NaN }));
         Assert.Throws<ArgumentOutOfRangeException>(() => TerrainWorld.Create(
-            new WorldSettings { VerticalVoxelSizeMeters = 0 }));
+            new WorldSettings { SimulationVoxelSizeMeters = 0 }));
         Assert.Throws<ArgumentException>(() => TerrainWorld.Create(
             new WorldSettings { MinimumElevationMeters = 10, MaximumElevationMeters = 0 }));
         Assert.Throws<ArgumentException>(() => TerrainWorld.Create(

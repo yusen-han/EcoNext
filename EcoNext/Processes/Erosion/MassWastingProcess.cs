@@ -11,7 +11,7 @@ public sealed class MassWastingProcess : IMassWastingProcess
     /// <inheritdoc/>
     public string Id => "terrain.erosion.mass_wasting";
     /// <inheritdoc/>
-    public int Version => 3;
+    public int Version => 4;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.erosion.fluvial"];
     /// <inheritdoc/>
@@ -22,7 +22,7 @@ public sealed class MassWastingProcess : IMassWastingProcess
     {
         var grid = context.Grid;
         var settings = context.World.Definition.Settings;
-        var spacing = settings.HorizontalVoxelSizeMeters;
+        var spacing = context.World.Definition.SimulationVoxelSizeMeters;
         var iterations = GeologicalTime.Iterations(settings, 40, 160);
         var stepYears = GeologicalTime.StepYears(settings, iterations);
         var delta = new float[grid.Elevation.Length];

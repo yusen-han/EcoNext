@@ -15,9 +15,9 @@ EcoNext 是一个独立的 C# 程序化地形生成库（`.NET 11`）。它以�
 - **侵蚀、沉积与水文**：河流功率侵蚀 `E = K·A^m·S^n` 与 Exner 淤积、坡面扩散与安息角滑塌、SMB 风浪波功率海岸侵蚀、Glen 流变冰川与磨蚀、Bagnold 风成输沙、Darcy 稳态地下水与基流、优先队列填洼 + D8 汇流河网与湖泊。
 - **土壤与岩溶**：Heimsath 稳态成土厚度函数；灰岩溶蚀 + 三维裂隙网络 + 梁弯曲顶板塌陷形成溶洞。
 - **地质时间**：`WorldSettings.GeologicalTimeYears` 只调节各过程的迭代次数与强度，不切换地貌阶段；洞穴等特征随时间自然形成、成熟与塌陷消失。
-- **三维体素**：`64³` 区块核心 + 1 格 halo，逐体素密度与 19 种材料（花岗岩、玄武岩、安山岩、凝灰岩、砂岩、石灰岩、页岩、大理岩、片麻岩、土壤、沙、砾石、雪、冰、淡水、咸水、黏土、草皮、空气）。
+- **三维体素与压缩**：区块物理尺寸固定为 `64 m` 立方，统一精度完整生成 `N³` 采样 + 1 格 halo；输出按整块内容使用单样本、统一降采样或全精度表示，并可惰性上采样读取。内置 19 种材料。
 - **流式生成与缓存**：固定世界坐标的模拟区与输出区块分离，支持正负坐标动态扩展、并行流式生成、确定性缓存键与可替换存储接口。
-- **图形化查看器**：正上方正交投影 2D 地图（缩放、平移、种子切换、14 个调试图层、低倍宏观概览）与透视投影 3D 地形视图（左键平移、右键旋转视角、滚轮缩放），另有无窗口截图。
+- **图形化查看器**：正上方正交投影 2D 地图（缩放、平移、种子与精度切换、16 个调试图层、低倍宏观概览）与透视投影 3D 地形视图；支持输出采样数、压缩误差诊断和无窗口截图。
 
 ## 仓库结构
 
@@ -48,7 +48,8 @@ docs/
   ARCHITECTURE.md        架构、数据流、确定性、缓存与扩展机制
   ALGORITHMS.md          全部算法的原理、公式、参数与实现位置
   API.md                 公共 API、配置项、材料表与示例
-  ROADMAP.md             版本计划：v0.2 至 v1.0 的目标、范围与验收标准
+  ROADMAP.md             版本计划：v0.3 至 v1.0 的目标、范围与验收标准
+  PERFORMANCE.md         多精度生成、压缩与吞吐实测基线
 PRD.md                   产品需求与验收标准
 EcoNext.slnx             解决方案
 ```
@@ -105,12 +106,14 @@ var current = world.SampleOceanCurrent(2048, 2048);
 
 ```bash
 dotnet run --project EcoNext.Viewer -c Release
+# 指定统一体素精度
+dotnet run --project EcoNext.Viewer -c Release -- --voxelSize 0.5
 ```
 
 - 滚轮以鼠标位置为锚点缩放（`0.0625–64 px/体素`），左键拖动平移，`Home` 重置视图，`+`/`-` 键盘缩放。
 - 缩放低于 `0.5 px/体素` 时自动切换为宏观概览（以区块列为单元直接采样解析模型），可查看数百公里范围；放大后自动切回精细瓦片。
 - 工具栏「3D 视图」切换到透视投影渲染：高度场网格由 `RegionSampler` 采样，软件光栅化（z-buffer、Gouraud 着色、距离雾），左键拖动平移相机目标，右键拖动旋转方位/俯仰，滚轮缩放视距，Home 重置。
-- 工具栏可切换 14 个图层：地表材料、高程、水深、河网流量、降水、气温、潜在蒸发、气压、相对湿度、近地面风、洋流、板块构造、火山活动、地下密度。
+- 工具栏可切换 16 个图层：地表材料、高程、水深、河网流量、降水、气温、潜在蒸发、气压、相对湿度、近地面风、洋流、板块构造、火山活动、地下密度、输出采样数、压缩误差。
 - 第二行滑块：地表材料图层支持“从截面向下扫描”（截面高度滑块，观察地下岩层）；地下密度图层可设置统计高度区间（如 `-200~100 m`），以该列区间内非空气、非水固体体素占比着色。
 - 状态栏显示采样坐标、世界坐标、当前图层数值与加载进度。
 
@@ -118,7 +121,9 @@ dotnet run --project EcoNext.Viewer -c Release
 
 ```bash
 dotnet run --project EcoNext.Headless -c Release -- shot.png --layer Elevation --centerX 64 --centerY 64 --scale 1.26 --width 1306 --height 800
-# 支持 --seed / --section / --densityMin / --densityMax / --time
+# 支持 --seed / --section / --densityMin / --densityMax / --time / --voxelSize
+# 五档真实地形性能基准
+dotnet run --project EcoNext.Headless -c Release -- --bench
 ```
 
 `--scale` 小于 1 时使用宏观概览渲染，否则按瓦片渲染并输出 PNG。
@@ -139,7 +144,7 @@ dotnet run --project EcoNext.Headless -c Release -- shot.png --layer Elevation -
 | 区域过程 | `RegionInitializationProcess` → `VolcanicProcess` → `FluvialErosionProcess` → `MassWastingProcess` → `CoastalErosionProcess` → `GlacialErosionProcess` → `AeolianErosionProcess` → `GroundwaterProcess` → `SurfaceHydrologyProcess` | 区域网格初始化、火山、侵蚀、风成、地下水、水文 |
 | 体素过程 | `VoxelDensityProcess` → `VoxelMaterialProcess` → `KarstChemicalWeatheringProcess` | 密度、材料与土壤、岩溶洞穴 |
 
-默认配置：种子 `5`，地质时间 `1,000,000` 年，区块核心 `64³` + halo `1`，体素尺寸 `16 m`，模拟区 `4×4` 区块 + 区域 halo `24`，垂直范围 `-2048..4096 m`，海平面 `0 m`。
+默认配置：种子 `5`，地质时间 `1,000,000` 年，64 m 区块以 `16 m` 精度完整生成 `4³` 核心采样 + halo `1`，模拟区物理尺寸 `4096 m`、模拟间距 `16 m`、halo `384 m`，垂直范围 `-2048..4096 m`（96 个垂直区块），海平面 `0 m`。
 
 ## 扩展方式
 
@@ -170,6 +175,7 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：分层架构、世界/区域/体素三级数据流、确定性、缓存与并行模型、扩展机制。
 - [docs/ALGORITHMS.md](docs/ALGORITHMS.md)：逐一讲解库内全部算法（噪声、板块构造、宏观地形、岩性、火山、大气、洋流、气候、侵蚀、水文、地下水、岩溶、体素、渲染等）。
 - [docs/API.md](docs/API.md)：公共 API、配置项、材料表、过程清单与使用示例。
-- [docs/ROADMAP.md](docs/ROADMAP.md)：版本计划（当前 v0.2 → v1.0 发布）。
+- [docs/ROADMAP.md](docs/ROADMAP.md)：版本计划（当前 v0.3 → v1.0 发布）。
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md)：多精度生成、压缩与吞吐实测基线。
 - [CHANGELOG.md](CHANGELOG.md)：版本变更与过程基线更新记录。
 - [PRD.md](PRD.md)：产品定位、约束、实现范围与验收标准。

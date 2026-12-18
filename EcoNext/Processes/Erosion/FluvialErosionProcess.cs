@@ -25,7 +25,7 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
     /// <inheritdoc/>
     public string Id => "terrain.erosion.fluvial";
     /// <inheritdoc/>
-    public int Version => 5;
+    public int Version => 6;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = [InitializationId];
     /// <inheritdoc/>
@@ -40,7 +40,7 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
         var grid = context.Grid;
         var size = grid.Size;
         var length = checked(size * size);
-        var spacing = (float)settings.HorizontalVoxelSizeMeters;
+        var spacing = (float)context.World.Definition.SimulationVoxelSizeMeters;
         var seaLevel = (float)settings.SeaLevelMeters;
         var cellArea = spacing * spacing;
         var iterations = GeologicalTime.Iterations(settings, 40, 160);

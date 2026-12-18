@@ -71,8 +71,8 @@ public sealed class Terrain3DControl : Control
         }
 
         var settings = world.Definition.Settings;
-        _targetX = centerSampleX * settings.HorizontalVoxelSizeMeters;
-        _targetY = centerSampleY * settings.HorizontalVoxelSizeMeters;
+        _targetX = centerSampleX * world.Definition.VoxelSizeMeters;
+        _targetY = centerSampleY * world.Definition.VoxelSizeMeters;
         _targetZ = 0;
         _distance = 10000;
         _yaw = -0.55;
@@ -121,7 +121,7 @@ public sealed class Terrain3DControl : Control
         var world = _world;
         if (world is null) return;
         var settings = world.Definition.Settings;
-        var hv = settings.HorizontalVoxelSizeMeters;
+        var hv = world.Definition.VoxelSizeMeters;
 
         // 网格间距随视距自适应：保证当前视野总被覆盖。
         var desiredCoverage = _distance * 1.5;
@@ -159,7 +159,7 @@ public sealed class Terrain3DControl : Control
         try
         {
             var settings = world.Definition.Settings;
-            var hv = settings.HorizontalVoxelSizeMeters;
+            var hv = world.Definition.VoxelSizeMeters;
             var cellMeters = step * hv;
             var n = GridPoints;
             var count = n * n;

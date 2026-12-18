@@ -69,7 +69,7 @@ public sealed class TerrainWorld : IDisposable
         settings.Validate();
         pipeline ??= TerrainPipeline.CreateDefault();
         var definition = new WorldDefinition(settings, pipeline.Fingerprint);
-        return new TerrainWorld(definition, pipeline, chunkStore ?? new MemoryChunkStore(),
+        return new TerrainWorld(definition, pipeline, chunkStore ?? new MemoryChunkStore(settings.MaxCacheSizeBytes),
             worldStateStore ?? new MemoryWorldStateStore());
     }
 
@@ -83,13 +83,10 @@ public sealed class TerrainWorld : IDisposable
         if (_chunkStore.TryGet(Definition.ConfigurationFingerprint, coordinate, out var cached) && cached is not null)
             return cached;
 
-        var lazy = _chunks.GetOrAdd(coordinate, key => new Lazy<Task<VoxelChunk>>(
-            () => Task.Run(() => BuildChunk(key), _disposeCancellation.Token),
-            LazyThreadSafetyMode.ExecutionAndPublication));
-        VoxelChunk chunk;
+        var lazy = _chunks.GetOrAdd(coordinate, CreateChunkBuild);
         try
         {
-            chunk = await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -100,8 +97,6 @@ public sealed class TerrainWorld : IDisposable
             _chunks.TryRemove(new KeyValuePair<ChunkCoordinate, Lazy<Task<VoxelChunk>>>(coordinate, lazy));
             throw;
         }
-        _chunkStore.Store(Definition.ConfigurationFingerprint, chunk);
-        return chunk;
     }
 
     /// <summary>并行生成去重后的坐标，并按完成顺序流式返回；提前停止会取消生产者。</summary>
@@ -171,8 +166,32 @@ public sealed class TerrainWorld : IDisposable
         }
     }
 
+    private Lazy<Task<VoxelChunk>> CreateChunkBuild(ChunkCoordinate coordinate)
+    {
+        Lazy<Task<VoxelChunk>>? lazy = null;
+        lazy = new Lazy<Task<VoxelChunk>>(() =>
+        {
+            var task = BuildAndCache(coordinate);
+            _ = task.ContinueWith(_ => _chunks.TryRemove(
+                    new KeyValuePair<ChunkCoordinate, Lazy<Task<VoxelChunk>>>(coordinate, lazy!)),
+                CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return task;
+        }, LazyThreadSafetyMode.ExecutionAndPublication);
+        return lazy;
+    }
+
+    private async Task<VoxelChunk> BuildAndCache(ChunkCoordinate coordinate)
+    {
+        var chunk = await Task.Run(() => BuildChunk(coordinate), _disposeCancellation.Token).ConfigureAwait(false);
+        _chunkStore.Store(Definition.ConfigurationFingerprint, chunk);
+        return chunk;
+    }
+
     private VoxelChunk BuildChunk(ChunkCoordinate coordinate)
     {
+        if (Pipeline.VoxelScaleProcesses.Count > 0 &&
+            Pipeline.VoxelScaleProcesses.All(process => process is IVoxelSampleProcess))
+            return BuildSampledChunk(coordinate);
         var context = new VoxelBuildContext(this, coordinate);
         foreach (var process in Pipeline.VoxelScaleProcesses)
         {
@@ -180,7 +199,45 @@ public sealed class TerrainWorld : IDisposable
             process.Execute(context, _disposeCancellation.Token);
         }
         ValidateChunkData(context);
-        return context.BuildChunk();
+        return context.BuildChunk(_disposeCancellation.Token);
+    }
+
+    private VoxelChunk BuildSampledChunk(ChunkCoordinate coordinate)
+    {
+        var processes = Pipeline.VoxelScaleProcesses.Cast<IVoxelSampleProcess>().ToArray();
+        VoxelColumnData? column = null;
+        var columnX = int.MinValue;
+        var columnY = int.MinValue;
+        VoxelCell Generate(int x, int y, int z)
+        {
+            _disposeCancellation.Token.ThrowIfCancellationRequested();
+            if (column is null || columnX != x || columnY != y)
+            {
+                column = new VoxelColumnData(WorldContext, Sampler, coordinate, x, y);
+                columnX = x;
+                columnY = y;
+            }
+            var cell = default(VoxelCell);
+            foreach (var process in processes)
+            {
+                var context = new VoxelSampleContext(WorldContext, Sampler, Pipeline.MaterialPalette,
+                    coordinate, x, y, z, cell, column);
+                cell = process.Sample(context, _disposeCancellation.Token);
+            }
+            if (!float.IsFinite(cell.Density) || !Pipeline.MaterialPalette.Contains(cell.MaterialId))
+                throw new InvalidOperationException($"Invalid voxel data was generated for chunk {coordinate}.");
+            return cell;
+        }
+
+        var settings = Definition.Settings;
+        var representation = ChunkRepresentation.CompressGenerated(Generate, Definition.SamplesPerChunk,
+            settings.ChunkCompressionEnabled, settings.CompressionDensityToleranceMeters, _disposeCancellation.Token);
+        var origin = new WorldPosition(
+            Definition.GetWorldX(Definition.GetGlobalSampleX(coordinate, 0)),
+            Definition.GetWorldY(Definition.GetGlobalSampleY(coordinate, 0)),
+            Definition.GetWorldZ(coordinate, 0));
+        return new VoxelChunk(coordinate, Definition.ConfigurationFingerprint, Definition.SamplesPerChunk,
+            representation, origin, Pipeline.MaterialPalette);
     }
 
     private static void ValidateChunkData(VoxelBuildContext context)
@@ -213,7 +270,7 @@ public sealed class TerrainWorld : IDisposable
 
     private TerrainRegionData BuildRegion(RegionCoordinate coordinate)
     {
-        var grid = new RegionGrid(coordinate, Definition.RegionSize, Definition.Settings.RegionHaloSize);
+        var grid = new RegionGrid(coordinate, Definition.RegionSize, Definition.RegionHaloSize);
         var context = new RegionScaleContext(WorldContext, coordinate, grid, GetRegionBoundaries(coordinate));
         foreach (var process in Pipeline.RegionScaleProcesses)
         {

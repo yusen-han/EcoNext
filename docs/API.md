@@ -19,11 +19,14 @@ public static TerrainWorld Create(
 | 属性 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `Seed` | `int` | `5` | 世界种子 |
-| `ChunkSize` | `int` | `64` | 区块核心边长（4..1024） |
-| `RegionSizeInChunks` | `int` | `4` | 模拟区边长（区块数，1..32） |
-| `RegionHaloSize` | `int` | `24` | 区域网格 halo（2..128） |
-| `HorizontalVoxelSizeMeters` | `double` | `16` | 水平体素尺寸 |
-| `VerticalVoxelSizeMeters` | `double` | `16` | 垂直体素尺寸 |
+| `VoxelSizeMeters` | `double` | `16` | 世界统一体素尺寸；支持 16/8/4/2/1/0.5/0.25/0.125/0.0625/0.05 m 及自定义值，读取为 `64/N` 归一化间距 |
+| `SamplesPerAxis` | `int` | `4` | 只读完整生成采样数 N；0.5 m→128、0.25 m→256 |
+| `SimulationVoxelSizeMeters` | `double` | `16` | 独立区域模拟网格间距（米） |
+| `RegionSizeMeters` | `double` | `4096` | 模拟区物理边长（米） |
+| `RegionHaloMeters` | `double` | `384` | 模拟区 halo 物理宽度（米） |
+| `ChunkCompressionEnabled` | `bool` | `true` | 是否在完整生成后执行整块减采样 |
+| `CompressionDensityToleranceMeters` | `double` | `0.25` | 上采样允许的最大密度绝对误差（米） |
+| `MaxCacheSizeBytes` | `long` | `1e9` | 默认内存缓存的压缩字节上限；0 禁用 |
 | `MinimumElevationMeters` | `double` | `-2048` | 垂直范围下限 |
 | `MaximumElevationMeters` | `double` | `4096` | 垂直范围上限 |
 | `SeaLevelMeters` | `double` | `0` | 海平面 |
@@ -37,14 +40,18 @@ public static TerrainWorld Create(
 | `GeologicalTimeYears` | `double` | `1_000_000` | 地质演化时间（0..1e9） |
 | `MaxConcurrentChunks` | `int` | `CPU/2` | 并行流式生成最大并发（1..256） |
 
-`Validate()` 会检查以上全部约束，并校验 `ChunkSize*RegionSizeInChunks + 2*RegionHaloSize` 与 `(ChunkSize+2)³` 不发生溢出。`TerrainWorld.Create` 自动调用 `Validate()`。
+`ChunkSize`、`HorizontalVoxelSizeMeters`、`VerticalVoxelSizeMeters`、`RegionSizeInChunks`、`RegionHaloSize` 是兼容配置入口，内部统一换算到上述物理模型。`Validate()` 检查全部范围、归一化采样数和数组尺寸。`TerrainWorld.Create` 自动调用 `Validate()`。
+
+`TerrainResolution.Meters16`、`Meters8`、`Meters4`、`Meters2`、`Meters1`、`Meters0_5`、`Meters0_25`、`Meters0_125`、`Meters0_0625`、`Meters0_05` 是可直接赋给 `VoxelSizeMeters` 的预设，例如 `VoxelSizeMeters = TerrainResolution.Meters0_5`。
 
 ### WorldDefinition
 
 - `Settings`：原始 `WorldSettings`。
 - `ConfigurationFingerprint`：`配置 SHA-256 : 管线 SHA-256`，用作缓存键。
-- `RegionSize`：`ChunkSize * RegionSizeInChunks`。
-- `VerticalChunkCount`：`ceil((Max − Min) / (ChunkSize * VerticalVoxelSize))`，默认 `ceil(6144/2048) = 3`。
+- `SamplesPerChunk` / `VoxelSizeMeters`：完整生成采样数 N 与归一化间距。
+- `SimulationVoxelSizeMeters` / `RegionSize` / `RegionHaloSize`：独立模拟网格的间距、核心与 halo 采样数。
+- `RegionPhysicalSizeMeters`：模拟区实际物理边长。
+- `VerticalChunkCount`：`ceil((Max − Min) / 64 m)`，默认 `96`。
 - `GetGlobalSampleX/Y(chunk, local)`、`GetWorldX/Y(globalSample)`、`GetWorldZ(chunk, localZ)`、`ValidateChunkCoordinate(coord)`。
 
 ## 2. 生成与采样
@@ -66,8 +73,8 @@ public static TerrainWorld Create(
 
 ### RegionSampler
 
-- `RegionSample Sample(long globalSampleX, long globalSampleY)`：整数格点采样，`Slope` 为无量纲坡度。
-- `RegionSample Sample(double globalSampleX, double globalSampleY)`：双线性插值采样。
+- `RegionSample Sample(long globalSampleX, long globalSampleY)`：按原始输出采样坐标读取，并映射到独立模拟网格。
+- `RegionSample Sample(double globalSampleX, double globalSampleY)`：换算到模拟网格后双线性插值，`Slope` 为无量纲坡度。
 
 ### RegionSample 字段
 
@@ -87,14 +94,26 @@ public static TerrainWorld Create(
 | --- | --- |
 | `Coordinate` | 区块坐标 |
 | `WorldFingerprint` | 世界指纹 |
-| `CoreSize` / `HaloSize` / `StorageSize` | 64 / 1 / 66 |
+| `CoreSize` / `HaloSize` / `StorageSize` | 原始精度 N / 1 / N+2 |
 | `Origin` | 核心 `(0,0,0)` 体素中心的世界坐标 |
-| `HorizontalVoxelSizeMeters` / `VerticalVoxelSizeMeters` | 体素尺寸 |
+| `HorizontalVoxelSizeMeters` / `VerticalVoxelSizeMeters` | 原始统一体素尺寸 |
+| `Representation` | 实际缓存的 `ChunkRepresentation` |
+| `OutputSampleCountPerAxis` / `EffectiveVoxelSizeMeters` | 输出 M 与压缩核心有效间距 |
+| `CacheFingerprint` / `CompressedSizeInBytes` | 含 M 和内容哈希的缓存标识 / 压缩字节数 |
 | `Palette` | `MaterialPalette` |
-| `StorageDensities` / `StorageMaterialIds` | 含 halo 的只读存储（`ReadOnlyMemory<T>`） |
-| `Core` | 惰性提取的 `VoxelVolume`（仅核心区） |
-| `GetCell(x, y, z)` / `GetDensity` / `GetMaterialId` | 接受 `-1..CoreSize` 的 halo 坐标 |
+| `StorageDensities` / `StorageMaterialIds` | 惰性上采样的完整 halo 只读存储 |
+| `Core` | 惰性提取的原始精度 `VoxelVolume` |
+| `GetCell(x, y, z)` / `GetDensity` / `GetMaterialId` | 按原始精度接受 `-1..CoreSize` |
 | `GetSamplePosition(x, y, z)` | 相对核心原点的世界坐标 |
+
+### ChunkRepresentation / ChunkCompression
+
+- `Kind`：`Constant`、`Downsampled`、`Full`。
+- `SourceSampleCountPerAxis` / `SampleCountPerAxis`：N / M；常量块只存 1 个密度与材料样本，其余表示含 M 核心和一格输出 halo。
+- `Densities`、`MaterialIds`、`LocalMaterialIds`：压缩数据与局部材料集合。
+- `ContentFingerprint`、`CompressionRatio`、`MaxDensityErrorMeters`、`MaterialMismatchCount`：内容哈希与误差指标。
+- `GetCell` 读取压缩核心；`SampleSource` 按原始 N 精度上采样读取，密度三线性插值、材料取最近样本。
+- `ChunkCompression.Compress` 可独立压缩完整 `(N+2)³` 存储；每个候选逐原始采样验证密度容差和材料一致性。
 
 ### VoxelVolume / VoxelCell
 
@@ -146,25 +165,25 @@ public static TerrainWorld Create(
 
 | 契约 | 层级 | 默认实现 | Id / Version |
 | --- | --- | --- | --- |
-| `IMacroTerrainModel` | 世界 | `ContinuousMacroTerrainModel` | `terrain.macro.continuous` v5 |
+| `IMacroTerrainModel` | 世界 | `ContinuousMacroTerrainModel` | `terrain.macro.continuous` v6 |
 | `ITectonicModel` + `ITectonicProcess` | 世界 | `PlateTectonicsModel` | `terrain.tectonic.plates` v1 |
 | `IGeologyModel` | 世界 | `LayeredGeologyModel` | `terrain.geology.layered` v3 |
 | `IAtmosphereModel` | 世界 | `AnalyticAtmosphereModel` | `terrain.atmosphere.analytic` v2 |
 | `IOceanCirculationModel` | 世界 | `AnalyticOceanCirculationModel` | `terrain.ocean.analytic` v2 |
 | `IClimateModel` | 世界 | `AnalyticClimateModel` | `terrain.climate.analytic` v4 |
 | `IGroundwaterModel` | 世界 | `AnalyticGroundwaterModel` | `terrain.groundwater.analytic` v1 |
-| `IVolcanicProcess` | 区域 | `VolcanicProcess` | `terrain.volcanic.arcs` v2 |
-| `IRegionScaleProcess`（初始化） | 区域 | `RegionInitializationProcess` | `terrain.region.initialize` v1 |
-| `IFluvialErosionProcess` + `ISedimentTransportProcess` | 区域 | `FluvialErosionProcess` | `terrain.erosion.fluvial` v5 |
-| `IMassWastingProcess` | 区域 | `MassWastingProcess` | `terrain.erosion.mass_wasting` v3 |
-| `ICoastalProcess` | 区域 | `CoastalErosionProcess` | `terrain.coastal.marine` v3 |
-| `IGlacialProcess` | 区域 | `GlacialErosionProcess` | `terrain.glacial.ice` v2 |
-| `IAeolianProcess` | 区域 | `AeolianErosionProcess` | `terrain.erosion.aeolian` v2 |
-| `IGroundwaterModel` 区域过程 | 区域 | `GroundwaterProcess` | `terrain.groundwater.recharge` v2 |
-| `ISurfaceHydrologyModel` | 区域 | `SurfaceHydrologyProcess` | `terrain.hydrology.surface` v7 |
-| `IVoxelScaleProcess`（密度） | 体素 | `VoxelDensityProcess` | `terrain.voxel.density` v3 |
-| `ISoilFormationProcess`（材料） | 体素 | `VoxelMaterialProcess` | `terrain.voxel.material` v7 |
-| `IChemicalWeatheringProcess` | 体素 | `KarstChemicalWeatheringProcess` | `terrain.voxel.karst` v2 |
+| `IVolcanicProcess` | 区域 | `VolcanicProcess` | `terrain.volcanic.arcs` v3 |
+| `IRegionScaleProcess`（初始化） | 区域 | `RegionInitializationProcess` | `terrain.region.initialize` v2 |
+| `IFluvialErosionProcess` + `ISedimentTransportProcess` | 区域 | `FluvialErosionProcess` | `terrain.erosion.fluvial` v6 |
+| `IMassWastingProcess` | 区域 | `MassWastingProcess` | `terrain.erosion.mass_wasting` v4 |
+| `ICoastalProcess` | 区域 | `CoastalErosionProcess` | `terrain.coastal.marine` v4 |
+| `IGlacialProcess` | 区域 | `GlacialErosionProcess` | `terrain.glacial.ice` v3 |
+| `IAeolianProcess` | 区域 | `AeolianErosionProcess` | `terrain.erosion.aeolian` v3 |
+| `IGroundwaterModel` 区域过程 | 区域 | `GroundwaterProcess` | `terrain.groundwater.recharge` v3 |
+| `ISurfaceHydrologyModel` | 区域 | `SurfaceHydrologyProcess` | `terrain.hydrology.surface` v8 |
+| `IVoxelScaleProcess` + `IVoxelSampleProcess`（密度） | 体素 | `VoxelDensityProcess` | `terrain.voxel.density` v4 |
+| `ISoilFormationProcess` + `IVoxelSampleProcess`（材料） | 体素 | `VoxelMaterialProcess` | `terrain.voxel.material` v8 |
+| `IChemicalWeatheringProcess` + `IVoxelSampleProcess` | 体素 | `KarstChemicalWeatheringProcess` | `terrain.voxel.karst` v3 |
 
 所有过程实现 `ITerrainProcess`：
 
@@ -227,7 +246,7 @@ public sealed class RidgeBoostProcess : IRegionScaleProcess
 }
 ```
 
-自定义体素过程可直接读写 `context.Densities`/`context.MaterialIds`（`Span`），材料 ID 必须存在于调色板，密度必须有限，否则区块构建抛异常。
+自定义体素过程可直接读写 `context.Densities`/`context.MaterialIds`（`Span`），材料 ID 必须存在于调色板，密度必须有限，否则区块构建抛异常。纯函数过程还可实现 `IVoxelSampleProcess.Sample(VoxelSampleContext, CancellationToken)`；当全部体素过程支持该接口时，默认逐采样路径无需为纯内容块保留完整中间数组。
 
 ## 7. 存储接口
 
@@ -254,7 +273,7 @@ public interface IWorldStateStore
 ### 查看器操作
 
 - 滚轮缩放（锚定鼠标）、左键拖动平移、`Home` 重置、`+`/`-` 缩放。
-- 图层枚举 `MapLayer`：`SurfaceMaterial`、`Elevation`、`WaterDepth`、`Flow`、`Precipitation`、`Temperature`、`Evaporation`、`Pressure`、`Humidity`、`Wind`、`OceanCurrent`、`Tectonics`、`Volcanism`、`UndergroundDensity`。
+- 图层枚举 `MapLayer`：`SurfaceMaterial`、`Elevation`、`WaterDepth`、`Flow`、`Precipitation`、`Temperature`、`Evaporation`、`Pressure`、`Humidity`、`Wind`、`OceanCurrent`、`Tectonics`、`Volcanism`、`UndergroundDensity`、`OutputSamples`、`CompressionError`。
 - 控件公开属性：`Layer`、`SectionHeightMeters`、`DensityMinZ`、`DensityMaxZ`、`Seed`；方法 `LoadWorld(seed)`、`ResetView()`、`ZoomBy(factor)`、`PanBySamples(dx, dy)`；事件 `StatusChanged`。
 
 ### Headless 参数
@@ -270,6 +289,8 @@ public interface IWorldStateStore
 | `--section` | `4096` | 材料图层截面高度（米） |
 | `--densityMin` / `--densityMax` | `-200` / `100` | 地下密度统计区间（米） |
 | `--time` | `1000000` | 地质时间（年） |
+| `--voxelSize` | `16` | 世界统一体素尺寸（米），支持预设与自定义值 |
+| `--bench` | — | 运行 16/4/1/0.5/0.25 m 真实地形性能基准，无需输出路径 |
 
 ## 9. 完整示例
 

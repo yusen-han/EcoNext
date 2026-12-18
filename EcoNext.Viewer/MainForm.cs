@@ -8,11 +8,13 @@ public sealed class MainForm : Form
     private readonly ToolStripStatusLabel _statusLabel;
     private readonly ToolStripButton _viewToggle;
     private readonly ToolStrip _detailBar;
+    private readonly double _initialVoxelSize;
     private TerrainWorld? _boundWorld;
     private bool _threeDimensional;
 
-    public MainForm()
+    public MainForm(double voxelSizeMeters = 16)
     {
+        _initialVoxelSize = voxelSizeMeters;
         Text = "EcoNext 地形查看器";
         ClientSize = new Size(1280, 820);
         MinimumSize = new Size(720, 480);
@@ -20,11 +22,6 @@ public sealed class MainForm : Form
         KeyPreview = true;
 
         _map = new TerrainMapControl { Dock = DockStyle.Fill };
-        _view3d = new Terrain3DControl { Dock = DockStyle.Fill, Visible = false };
-        _view3d.StatusChanged += text =>
-        {
-            if (_threeDimensional && _statusLabel is not null) _statusLabel.Text = text;
-        };
         _view3d = new Terrain3DControl { Dock = DockStyle.Fill, Visible = false };
         _view3d.StatusChanged += text =>
         {
@@ -38,10 +35,19 @@ public sealed class MainForm : Form
             Value = new WorldSettings().Seed,
             Width = 120
         };
+        var resolutionBox = new NumericUpDown
+        {
+            Minimum = 0.05m,
+            Maximum = 16m,
+            DecimalPlaces = 4,
+            Increment = 0.25m,
+            Value = (decimal)Math.Clamp(_initialVoxelSize, 0.05, 16),
+            Width = 84
+        };
         var generateButton = new ToolStripButton("生成");
         generateButton.Click += (_, _) =>
         {
-            _map.LoadWorld((int)_seedBox.Value);
+            _map.LoadWorld((int)_seedBox.Value, (double)resolutionBox.Value);
             if (_threeDimensional)
             {
                 _boundWorld = _map.World;
@@ -86,6 +92,8 @@ public sealed class MainForm : Form
         };
         toolbar.Items.Add(new ToolStripLabel("种子"));
         toolbar.Items.Add(new ToolStripControlHost(_seedBox) { AutoSize = false, Width = 128 });
+        toolbar.Items.Add(new ToolStripLabel("体素 m"));
+        toolbar.Items.Add(new ToolStripControlHost(resolutionBox) { AutoSize = false, Width = 88 });
         toolbar.Items.Add(generateButton);
         toolbar.Items.Add(new ToolStripSeparator());
         toolbar.Items.Add(resetButton);
@@ -153,7 +161,7 @@ public sealed class MainForm : Form
 
         Load += (_, _) =>
         {
-            _map.LoadWorld((int)_seedBox.Value);
+            _map.LoadWorld((int)_seedBox.Value, (double)resolutionBox.Value);
             _map.Focus();
         };
     }

@@ -77,7 +77,10 @@ public sealed class TerrainAcceptanceTests
     public async Task DefaultChunkContainsBothSidesOfTerrainInterface()
     {
         using var world = TerrainWorld.Create(new WorldSettings());
-        var chunk = await world.GenerateChunkAsync(new ChunkCoordinate(0, 0, 1));
+        var surface = world.Sampler.Sample(0, 0).ElevationMeters;
+        var z = Math.Clamp((int)Math.Floor((surface - world.Definition.Settings.MinimumElevationMeters) /
+            WorldDefinition.ChunkPhysicalSizeMeters), 0, world.Definition.VerticalChunkCount - 1);
+        var chunk = await world.GenerateChunkAsync(new ChunkCoordinate(0, 0, z));
         var hasSolid = false;
         var hasNonSolid = false;
         for (var i = 0; i < chunk.Core.Densities.Length; i++)

@@ -7,29 +7,25 @@ public sealed class RegionSampler
 
     internal RegionSampler(TerrainWorld world) => _world = world;
 
-    /// <summary>读取整数全局采样坐标处的区域结果。</summary>
-    public RegionSample Sample(long globalSampleX, long globalSampleY)
-    {
-        var definition = _world.Definition;
-        var regionCoordinate = GridMath.GetRegionCoordinate(globalSampleX, globalSampleY, definition.RegionSize);
-        var region = _world.GetRegion(regionCoordinate);
-        var localX = GridMath.FloorMod(globalSampleX, definition.RegionSize);
-        var localY = GridMath.FloorMod(globalSampleY, definition.RegionSize);
-        var sample = region.SampleLocal(localX, localY);
-        return sample with { Slope = sample.Slope / definition.Settings.HorizontalVoxelSizeMeters };
-    }
+    /// <summary>读取整数全局输出采样坐标处的区域结果。</summary>
+    public RegionSample Sample(long globalSampleX, long globalSampleY) =>
+        Sample((double)globalSampleX, globalSampleY);
 
-    /// <summary>以双线性插值读取浮点全局采样坐标处的区域结果。</summary>
+    /// <summary>以固定物理模拟网格的双线性插值读取浮点全局输出采样坐标。</summary>
     public RegionSample Sample(double globalSampleX, double globalSampleY)
     {
-        var x0 = (long)Math.Floor(globalSampleX);
-        var y0 = (long)Math.Floor(globalSampleY);
-        var tx = globalSampleX - x0;
-        var ty = globalSampleY - y0;
-        var a = Sample(x0, y0);
-        var b = Sample(x0 + 1, y0);
-        var c = Sample(x0, y0 + 1);
-        var d = Sample(x0 + 1, y0 + 1);
+        var definition = _world.Definition;
+        var scale = definition.VoxelSizeMeters / definition.SimulationVoxelSizeMeters;
+        var simulationX = globalSampleX * scale;
+        var simulationY = globalSampleY * scale;
+        var x0 = (long)Math.Floor(simulationX);
+        var y0 = (long)Math.Floor(simulationY);
+        var tx = simulationX - x0;
+        var ty = simulationY - y0;
+        var a = SampleSimulation(x0, y0);
+        var b = SampleSimulation(x0 + 1, y0);
+        var c = SampleSimulation(x0, y0 + 1);
+        var d = SampleSimulation(x0 + 1, y0 + 1);
         return new RegionSample(
             Bilerp(a.ElevationMeters, b.ElevationMeters, c.ElevationMeters, d.ElevationMeters, tx, ty),
             Bilerp(a.WaterSurfaceElevationMeters, b.WaterSurfaceElevationMeters, c.WaterSurfaceElevationMeters, d.WaterSurfaceElevationMeters, tx, ty),
@@ -58,6 +54,17 @@ public sealed class RegionSampler
                 c.InfiltrationMillimetersPerYear, d.InfiltrationMillimetersPerYear, tx, ty),
             WindDepositMeters = Bilerp(a.WindDepositMeters, b.WindDepositMeters, c.WindDepositMeters, d.WindDepositMeters, tx, ty)
         };
+    }
+
+    private RegionSample SampleSimulation(long simulationX, long simulationY)
+    {
+        var definition = _world.Definition;
+        var regionCoordinate = GridMath.GetRegionCoordinate(simulationX, simulationY, definition.RegionSize);
+        var region = _world.GetRegion(regionCoordinate);
+        var localX = GridMath.FloorMod(simulationX, definition.RegionSize);
+        var localY = GridMath.FloorMod(simulationY, definition.RegionSize);
+        var sample = region.SampleLocal(localX, localY);
+        return sample with { Slope = sample.Slope / definition.SimulationVoxelSizeMeters };
     }
 
     private static double Bilerp(double a, double b, double c, double d, double tx, double ty) =>

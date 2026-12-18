@@ -20,7 +20,7 @@ public sealed class CoastalErosionProcess : ICoastalProcess
     /// <inheritdoc/>
     public string Id => "terrain.coastal.marine";
     /// <inheritdoc/>
-    public int Version => 3;
+    public int Version => 4;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.erosion.mass_wasting"];
     /// <inheritdoc/>
@@ -36,8 +36,8 @@ public sealed class CoastalErosionProcess : ICoastalProcess
         var definition = world.Definition;
         var settings = definition.Settings;
         var seaLevel = settings.SeaLevelMeters;
-        var vertical = (float)settings.VerticalVoxelSizeMeters;
-        var spacing = (float)settings.HorizontalVoxelSizeMeters;
+        var vertical = 16.0f;
+        var spacing = (float)definition.SimulationVoxelSizeMeters;
         var size = grid.Size;
         var halo = grid.HaloSize;
         var ocean = world.OceanCirculation;

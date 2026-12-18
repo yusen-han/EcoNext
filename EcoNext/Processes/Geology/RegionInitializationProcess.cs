@@ -6,7 +6,7 @@ public sealed class RegionInitializationProcess : IRegionScaleProcess
     /// <inheritdoc/>
     public string Id => "terrain.region.initialize";
     /// <inheritdoc/>
-    public int Version => 1;
+    public int Version => 2;
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.initialized"];
 
@@ -19,11 +19,11 @@ public sealed class RegionInitializationProcess : IRegionScaleProcess
         for (var y = 0; y < grid.Size; y++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var worldY = definition.GetWorldY(grid.GlobalSampleY(y));
+            var worldY = grid.GlobalSampleY(y) * definition.SimulationVoxelSizeMeters;
             for (var x = 0; x < grid.Size; x++)
             {
                 var index = grid.Index(x, y);
-                var worldX = definition.GetWorldX(grid.GlobalSampleX(x));
+                var worldX = grid.GlobalSampleX(x) * definition.SimulationVoxelSizeMeters;
                 var macro = world.SampleMacro(worldX, worldY);
                 var position = new WorldPosition(worldX, worldY, macro.InitialElevationMeters);
                 var climate = world.SampleClimate(worldX, worldY, macro.InitialElevationMeters, macro);

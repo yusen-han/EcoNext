@@ -20,7 +20,7 @@ internal sealed class CoarseDrainageModel
     {
         var definition = world.Definition;
         var size = definition.RegionSize;
-        var spacing = definition.Settings.HorizontalVoxelSizeMeters;
+        var spacing = definition.SimulationVoxelSizeMeters;
         var ax = ((long)a.X * size + size * 0.5) * spacing;
         var ay = ((long)a.Y * size + size * 0.5) * spacing;
         var bx = ((long)b.X * size + size * 0.5) * spacing;

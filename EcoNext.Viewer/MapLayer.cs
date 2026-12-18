@@ -17,7 +17,9 @@ public enum MapLayer
     OceanCurrent,
     Tectonics,
     Volcanism,
-    UndergroundDensity
+    UndergroundDensity,
+    OutputSamples,
+    CompressionError
 }
 
 /// <summary>图层名称、图例与色带。</summary>
@@ -41,6 +43,8 @@ public static class MapLayers
         MapLayer.Tectonics => "板块构造",
         MapLayer.Volcanism => "火山活动",
         MapLayer.UndergroundDensity => "地下密度",
+        MapLayer.OutputSamples => "输出采样数",
+        MapLayer.CompressionError => "压缩误差",
         _ => layer.ToString()
     };
 
@@ -60,6 +64,8 @@ public static class MapLayers
         MapLayer.Tectonics => "亮=陆壳板块，暗=洋壳板块；红=会聚，绿=张裂，黄=转换边界",
         MapLayer.Volcanism => "0–1（暗=无，橙红=俯冲弧/张裂/地幔柱热点）",
         MapLayer.UndergroundDensity => "所选高度区间内非空气、非水固体体素占比（蓝=低，红=高）",
+        MapLayer.OutputSamples => "当前截面区块压缩后的每轴采样数 M",
+        MapLayer.CompressionError => "当前截面区块减采样前后的最大密度误差（m）",
         _ => ""
     };
 
@@ -86,6 +92,8 @@ public static class MapLayers
             MapLayer.Tectonics => $"{value / 1000:0.0} km 至边界",
             MapLayer.Volcanism => $"{value:0.00}",
             MapLayer.UndergroundDensity => $"{value * 100:0.0}%",
+            MapLayer.OutputSamples => $"{value:0} 样本/轴",
+            MapLayer.CompressionError => $"{value:0.####} m",
             _ => $"{value:0.##}"
         };
     }
@@ -107,6 +115,8 @@ public static class MapLayers
             MapLayer.OceanCurrent => Ramp(value, OceanCurrentStops),
             MapLayer.Volcanism => Ramp(value, VolcanismStops),
             MapLayer.UndergroundDensity => Ramp(value, DensityStops),
+            MapLayer.OutputSamples => Ramp(value, OutputSampleStops),
+            MapLayer.CompressionError => Ramp(value, CompressionErrorStops),
             _ => Color.FromArgb(128, 128, 128)
         };
     }
@@ -240,6 +250,20 @@ public static class MapLayers
         (1, Color.FromArgb(214, 46, 38))
     ];
 
+    private static readonly (float Value, Color Color)[] OutputSampleStops =
+    [
+        (1, Color.FromArgb(24, 32, 54)), (4, Color.FromArgb(36, 86, 132)),
+        (16, Color.FromArgb(42, 156, 160)), (64, Color.FromArgb(126, 190, 92)),
+        (256, Color.FromArgb(236, 190, 70)), (1280, Color.FromArgb(230, 82, 50))
+    ];
+
+    private static readonly (float Value, Color Color)[] CompressionErrorStops =
+    [
+        (0, Color.FromArgb(20, 28, 42)), (0.01f, Color.FromArgb(40, 100, 140)),
+        (0.1f, Color.FromArgb(56, 170, 154)), (0.25f, Color.FromArgb(212, 198, 88)),
+        (0.5f, Color.FromArgb(230, 130, 58)), (1, Color.FromArgb(218, 54, 44))
+    ];
+
     private static Color Ramp(float value, (float Value, Color Color)[] stops)
     {
         if (value <= stops[0].Value) return stops[0].Color;
@@ -277,6 +301,9 @@ public static class OverviewSampler
                 var current = world.SampleOceanCurrent(worldX, worldY);
                 return MapLayers.Colorize(layer, current is { } c ? c.CurrentMetersPerSecond.Length() : float.NaN);
             }
+            case MapLayer.OutputSamples:
+            case MapLayer.CompressionError:
+                return MapLayers.Colorize(layer, float.NaN);
             case MapLayer.Tectonics:
                 return MapLayers.ColorizeTectonic(world.SampleTectonics(worldX, worldY));
             case MapLayer.Volcanism:
@@ -331,6 +358,9 @@ public static class OverviewSampler
     {
         switch (layer)
         {
+            case MapLayer.OutputSamples:
+            case MapLayer.CompressionError:
+                return "压缩诊断请在精细视图中查看";
             case MapLayer.UndergroundDensity:
             {
                 var surface = world.SampleMacroTerrain(worldX, worldY).InitialElevationMeters;

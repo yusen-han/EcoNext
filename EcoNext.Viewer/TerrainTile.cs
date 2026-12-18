@@ -54,6 +54,8 @@ public static class TerrainTileBuilder
             return BuildMaterialAsync(world, chunkX, chunkY, sectionTopMeters, cancellationToken);
         if (layer == MapLayer.UndergroundDensity)
             return BuildDensityAsync(world, chunkX, chunkY, densityMinZ, densityMaxZ, cancellationToken);
+        if (layer is MapLayer.OutputSamples or MapLayer.CompressionError)
+            return BuildCompressionAsync(world, layer, chunkX, chunkY, sectionTopMeters, cancellationToken);
         return Task.Run(() => BuildScalar(world, layer, chunkX, chunkY, cancellationToken), cancellationToken);
     }
 
@@ -62,7 +64,7 @@ public static class TerrainTileBuilder
     {
         var definition = world.Definition;
         var settings = definition.Settings;
-        var size = settings.ChunkSize;
+        var size = definition.SamplesPerChunk;
         var zCount = definition.VerticalChunkCount;
 
         var chunks = new VoxelChunk[zCount];
@@ -100,7 +102,7 @@ public static class TerrainTileBuilder
                 for (var z = size - 1; z >= 0; z--)
                 {
                     // 从截面高度向下扫描：忽略截面以上的体素。
-                    var worldZ = settings.MinimumElevationMeters + (chunkBaseZ + z) * settings.VerticalVoxelSizeMeters;
+                    var worldZ = settings.MinimumElevationMeters + (chunkBaseZ + z) * definition.VoxelSizeMeters;
                     if (worldZ > sectionTopMeters + 1e-6) continue;
                     var index = x + halo + storageSize * (y + halo + storageSize * (z + halo));
                     var id = materials[index];
@@ -145,7 +147,7 @@ public static class TerrainTileBuilder
                 (float)world.Sampler.Sample(gx, gy).ElevationMeters;
         }
 
-        var horizontalSpacing = (float)settings.HorizontalVoxelSizeMeters;
+        var horizontalSpacing = (float)definition.VoxelSizeMeters;
 
         // 超采样渲染：每列记录地表颜色（陆地）或水体深度，逐子像素做平滑高程晕渲与水色渐变。
         var columnColor = new int[length];
@@ -187,9 +189,9 @@ public static class TerrainTileBuilder
             var column = x + y * size;
             var hasGround = !float.IsNaN(groundZ[column]);
             groundElevation[column] = hasGround
-                ? (float)(settings.MinimumElevationMeters + groundZ[column] * settings.VerticalVoxelSizeMeters)
+                ? (float)(settings.MinimumElevationMeters + groundZ[column] * definition.VoxelSizeMeters)
                 : float.NaN;
-            waterDepth[column] = waterVoxels[column] * (float)settings.VerticalVoxelSizeMeters;
+            waterDepth[column] = waterVoxels[column] * (float)definition.VoxelSizeMeters;
         }
 
         float SampleHeight(float sx, float sy)
@@ -276,7 +278,7 @@ public static class TerrainTileBuilder
     {
         var definition = world.Definition;
         var settings = definition.Settings;
-        var size = settings.ChunkSize;
+        var size = definition.SamplesPerChunk;
         var zCount = definition.VerticalChunkCount;
         var chunks = new VoxelChunk[zCount];
         for (var z = 0; z < zCount; z++)
@@ -287,7 +289,7 @@ public static class TerrainTileBuilder
         var low = Math.Min(densityMinZ, densityMaxZ);
         var high = Math.Max(densityMinZ, densityMaxZ);
         var minElevation = settings.MinimumElevationMeters;
-        var vertical = settings.VerticalVoxelSizeMeters;
+        var vertical = definition.VoxelSizeMeters;
         var totalZ = zCount * size;
         var zStart = Math.Clamp((int)Math.Ceiling((low - minElevation) / vertical), 0, totalZ);
         var zEnd = Math.Clamp((int)Math.Ceiling((high - minElevation) / vertical), 0, totalZ);
@@ -328,14 +330,38 @@ public static class TerrainTileBuilder
         return new TerrainTile(chunkX, chunkY, size, MapLayer.UndergroundDensity, bitmap, values);
     }
 
+    private static async Task<TerrainTile> BuildCompressionAsync(TerrainWorld world, MapLayer layer,
+        int chunkX, int chunkY, double sectionTopMeters, CancellationToken cancellationToken)
+    {
+        var definition = world.Definition;
+        var size = definition.SamplesPerChunk;
+        var z = Math.Clamp((int)Math.Floor((sectionTopMeters - definition.Settings.MinimumElevationMeters) /
+            WorldDefinition.ChunkPhysicalSizeMeters), 0, definition.VerticalChunkCount - 1);
+        var chunk = await world.GenerateChunkAsync(new ChunkCoordinate(chunkX, chunkY, z), cancellationToken)
+            .ConfigureAwait(false);
+        var values = new float[size * size];
+        var value = layer == MapLayer.OutputSamples
+            ? chunk.OutputSampleCountPerAxis
+            : (float)chunk.Representation.MaxDensityErrorMeters;
+        Array.Fill(values, value);
+        var pixels = new int[values.Length];
+        for (var i = 0; i < values.Length; i++)
+        {
+            var color = MapLayers.Colorize(layer, values[i]);
+            pixels[i] = Pack(color.R, color.G, color.B, 1f);
+        }
+        var bitmap = CreateBitmap(size, size, pixels);
+        return new TerrainTile(chunkX, chunkY, size, layer, bitmap, values);
+    }
+
     private static TerrainTile BuildScalar(TerrainWorld world, MapLayer layer, int chunkX, int chunkY,
         CancellationToken cancellationToken)
     {
         var definition = world.Definition;
         var settings = definition.Settings;
-        var size = settings.ChunkSize;
+        var size = definition.SamplesPerChunk;
         var length = size * size;
-        var horizontalSpacing = (float)settings.HorizontalVoxelSizeMeters;
+        var horizontalSpacing = (float)definition.VoxelSizeMeters;
         var values = new float[length];
         // 高程图层的光照使用含外圈 1 像素的连续高程场，跨瓦片边缘一致，避免网格接缝。
         var elevationStride = size + 4;

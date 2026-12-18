@@ -18,7 +18,7 @@ public sealed class GroundwaterProcess : IRegionScaleProcess
     /// <inheritdoc/>
     public string Id => "terrain.groundwater.recharge";
     /// <inheritdoc/>
-    public int Version => 2;
+    public int Version => 3;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.glacial.ice"];
     /// <inheritdoc/>
@@ -32,7 +32,7 @@ public sealed class GroundwaterProcess : IRegionScaleProcess
         var size = grid.Size;
         var length = checked(size * size);
         var seaLevel = (float)settings.SeaLevelMeters;
-        var spacing = (float)settings.HorizontalVoxelSizeMeters;
+        var spacing = (float)context.World.Definition.SimulationVoxelSizeMeters;
         var cellArea = spacing * spacing;
         var iterations = GeologicalTime.Iterations(settings, 60, 200);
 

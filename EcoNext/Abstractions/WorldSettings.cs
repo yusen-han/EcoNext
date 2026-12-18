@@ -8,18 +8,74 @@ namespace EcoNext;
 /// <summary>创建世界会话所需的不可变初始化配置。</summary>
 public sealed record WorldSettings
 {
+    private double _voxelSizeMeters = 16;
+
     /// <summary>世界种子。</summary>
     public int Seed { get; init; } = 5;
-    /// <summary>区块核心每轴的体素数。</summary>
-    public int ChunkSize { get; init; } = 64;
-    /// <summary>每个模拟区每轴包含的区块数。</summary>
-    public int RegionSizeInChunks { get; init; } = 4;
-    /// <summary>模拟区每侧的高度网格 halo 采样数。</summary>
-    public int RegionHaloSize { get; init; } = 24;
-    /// <summary>水平体素尺寸，单位米。</summary>
-    public double HorizontalVoxelSizeMeters { get; init; } = 16;
-    /// <summary>垂直体素尺寸，单位米。</summary>
-    public double VerticalVoxelSizeMeters { get; init; } = 16;
+
+    /// <summary>请求的世界统一体素尺寸（米）；读取时返回按固定 64 m 区块归一化后的实际间距。</summary>
+    public double VoxelSizeMeters
+    {
+        get => SamplesPerAxis > 0 ? WorldDefinition.ChunkPhysicalSizeMeters / SamplesPerAxis : _voxelSizeMeters;
+        init => _voxelSizeMeters = value;
+    }
+
+    /// <summary>获取每个 64 m 区块每轴的完整生成采样数 N。</summary>
+    public int SamplesPerAxis
+    {
+        get
+        {
+            if (!double.IsFinite(_voxelSizeMeters) || _voxelSizeMeters <= 0) return 0;
+            var samples = WorldDefinition.ChunkPhysicalSizeMeters / _voxelSizeMeters;
+            if (samples > 1281) return 1281;
+            return Math.Max(1, (int)Math.Round(samples));
+        }
+    }
+
+    /// <summary>兼容入口：区块每轴采样数；设置时换算为世界统一体素尺寸。</summary>
+    public int ChunkSize
+    {
+        get => SamplesPerAxis;
+        init => _voxelSizeMeters = WorldDefinition.ChunkPhysicalSizeMeters / value;
+    }
+
+    /// <summary>兼容入口：水平体素尺寸；新世界应使用 <see cref="VoxelSizeMeters"/>。</summary>
+    public double HorizontalVoxelSizeMeters
+    {
+        get => VoxelSizeMeters;
+        init => _voxelSizeMeters = value;
+    }
+
+    /// <summary>兼容入口：垂直体素尺寸；新世界应使用 <see cref="VoxelSizeMeters"/>。</summary>
+    public double VerticalVoxelSizeMeters
+    {
+        get => VoxelSizeMeters;
+        init => _voxelSizeMeters = value;
+    }
+
+    /// <summary>区域模拟网格的物理间距（米），与输出体素精度无关。</summary>
+    public double SimulationVoxelSizeMeters { get; init; } = 16;
+
+    /// <summary>模拟区请求的物理边长（米）。</summary>
+    public double RegionSizeMeters { get; init; } = 4096;
+
+    /// <summary>模拟区 halo 的物理宽度（米）。</summary>
+    public double RegionHaloMeters { get; init; } = 384;
+
+    /// <summary>兼容入口：模拟区每轴包含的 64 m 区块数。</summary>
+    public int RegionSizeInChunks
+    {
+        get => (int)Math.Round(RegionSizeMeters / WorldDefinition.ChunkPhysicalSizeMeters);
+        init => RegionSizeMeters = value * WorldDefinition.ChunkPhysicalSizeMeters;
+    }
+
+    /// <summary>兼容入口：按模拟网格间距换算的区域 halo 采样数。</summary>
+    public int RegionHaloSize
+    {
+        get => (int)Math.Ceiling(RegionHaloMeters / SimulationVoxelSizeMeters);
+        init => RegionHaloMeters = value * SimulationVoxelSizeMeters;
+    }
+
     /// <summary>世界最低高程，单位米。</summary>
     public double MinimumElevationMeters { get; init; } = -2048;
     /// <summary>世界最高高程，单位米。</summary>
@@ -42,22 +98,34 @@ public sealed record WorldSettings
     public double BasePrecipitationMillimeters { get; init; } = 1000;
     /// <summary>地质演化时间（年）：作为各过程推演次数、侵蚀/沉积/溶蚀等强度的参考，不表示短期天气变化。</summary>
     public double GeologicalTimeYears { get; init; } = 1_000_000;
+
+    /// <summary>是否在完整生成后执行确定性整块减采样。</summary>
+    public bool ChunkCompressionEnabled { get; init; } = true;
+
+    /// <summary>减采样上采样视图允许的最大密度绝对误差（米）。</summary>
+    public double CompressionDensityToleranceMeters { get; init; } = 0.25;
+
+    /// <summary>默认内存区块缓存按压缩表示计算的最大字节数；零表示禁用默认缓存。</summary>
+    public long MaxCacheSizeBytes { get; init; } = 1_000_000_000;
+
     /// <summary>流式生成允许的最大区块并发数。</summary>
     public int MaxConcurrentChunks { get; init; } = Math.Max(1, Environment.ProcessorCount / 2);
 
     /// <summary>验证全部配置范围及数组尺寸是否可安全计算。</summary>
     public void Validate()
     {
-        if (ChunkSize < 4 || ChunkSize > 1024)
-            throw new ArgumentOutOfRangeException(nameof(ChunkSize));
-        if (RegionSizeInChunks < 1 || RegionSizeInChunks > 32)
-            throw new ArgumentOutOfRangeException(nameof(RegionSizeInChunks));
+        if (SamplesPerAxis < 1 || SamplesPerAxis > 1280)
+            throw new ArgumentOutOfRangeException(nameof(VoxelSizeMeters));
+        if (!double.IsFinite(SimulationVoxelSizeMeters) || SimulationVoxelSizeMeters < 1 ||
+            SimulationVoxelSizeMeters > WorldDefinition.ChunkPhysicalSizeMeters)
+            throw new ArgumentOutOfRangeException(nameof(SimulationVoxelSizeMeters));
+        if (!double.IsFinite(RegionSizeMeters) || RegionSizeMeters < WorldDefinition.ChunkPhysicalSizeMeters ||
+            RegionSizeMeters > 65536)
+            throw new ArgumentOutOfRangeException(nameof(RegionSizeMeters));
+        if (!double.IsFinite(RegionHaloMeters) || RegionHaloMeters <= 0)
+            throw new ArgumentOutOfRangeException(nameof(RegionHaloMeters));
         if (RegionHaloSize < 2 || RegionHaloSize > 128)
-            throw new ArgumentOutOfRangeException(nameof(RegionHaloSize));
-        if (!double.IsFinite(HorizontalVoxelSizeMeters) || HorizontalVoxelSizeMeters <= 0)
-            throw new ArgumentOutOfRangeException(nameof(HorizontalVoxelSizeMeters));
-        if (!double.IsFinite(VerticalVoxelSizeMeters) || VerticalVoxelSizeMeters <= 0)
-            throw new ArgumentOutOfRangeException(nameof(VerticalVoxelSizeMeters));
+            throw new ArgumentOutOfRangeException(nameof(RegionHaloMeters));
         if (!double.IsFinite(MinimumElevationMeters) || !double.IsFinite(MaximumElevationMeters) ||
             MaximumElevationMeters <= MinimumElevationMeters)
             throw new ArgumentException("The vertical world range is invalid.");
@@ -81,19 +149,28 @@ public sealed record WorldSettings
             throw new ArgumentOutOfRangeException(nameof(BasePrecipitationMillimeters));
         if (!double.IsFinite(GeologicalTimeYears) || GeologicalTimeYears < 0 || GeologicalTimeYears > 1_000_000_000)
             throw new ArgumentOutOfRangeException(nameof(GeologicalTimeYears));
+        if (!double.IsFinite(CompressionDensityToleranceMeters) || CompressionDensityToleranceMeters < 0 ||
+            CompressionDensityToleranceMeters > WorldDefinition.ChunkPhysicalSizeMeters)
+            throw new ArgumentOutOfRangeException(nameof(CompressionDensityToleranceMeters));
+        if (MaxCacheSizeBytes < 0 || MaxCacheSizeBytes > 1_000_000_000_000)
+            throw new ArgumentOutOfRangeException(nameof(MaxCacheSizeBytes));
         if (MaxConcurrentChunks < 1 || MaxConcurrentChunks > 256)
             throw new ArgumentOutOfRangeException(nameof(MaxConcurrentChunks));
 
-        _ = checked(ChunkSize * RegionSizeInChunks + 2 * RegionHaloSize);
-        _ = checked((ChunkSize + 2) * (ChunkSize + 2) * (ChunkSize + 2));
+        var regionSize = (int)Math.Round(RegionSizeMeters / SimulationVoxelSizeMeters);
+        if (regionSize < 1) throw new ArgumentOutOfRangeException(nameof(RegionSizeMeters));
+        _ = checked(regionSize + 2 * RegionHaloSize);
+        _ = checked((SamplesPerAxis + 2) * (SamplesPerAxis + 2) * (SamplesPerAxis + 2));
     }
 
     internal string GetConfigurationFingerprint()
     {
         var text = string.Join(';',
-            Seed, ChunkSize, RegionSizeInChunks, RegionHaloSize,
-            HorizontalVoxelSizeMeters.ToString("R", CultureInfo.InvariantCulture),
-            VerticalVoxelSizeMeters.ToString("R", CultureInfo.InvariantCulture),
+            Seed, SamplesPerAxis,
+            VoxelSizeMeters.ToString("R", CultureInfo.InvariantCulture),
+            SimulationVoxelSizeMeters.ToString("R", CultureInfo.InvariantCulture),
+            RegionSizeMeters.ToString("R", CultureInfo.InvariantCulture),
+            RegionHaloMeters.ToString("R", CultureInfo.InvariantCulture),
             MinimumElevationMeters.ToString("R", CultureInfo.InvariantCulture),
             MaximumElevationMeters.ToString("R", CultureInfo.InvariantCulture),
             SeaLevelMeters.ToString("R", CultureInfo.InvariantCulture),
@@ -103,7 +180,9 @@ public sealed record WorldSettings
             PrevailingWind.X.ToString("R", CultureInfo.InvariantCulture),
             PrevailingWind.Y.ToString("R", CultureInfo.InvariantCulture),
             BasePrecipitationMillimeters.ToString("R", CultureInfo.InvariantCulture),
-            GeologicalTimeYears.ToString("R", CultureInfo.InvariantCulture));
+            GeologicalTimeYears.ToString("R", CultureInfo.InvariantCulture),
+            ChunkCompressionEnabled,
+            CompressionDensityToleranceMeters.ToString("R", CultureInfo.InvariantCulture));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 }
@@ -111,37 +190,53 @@ public sealed record WorldSettings
 /// <summary>由世界配置和管线指纹构成的不可变世界定义。</summary>
 public sealed class WorldDefinition
 {
+    /// <summary>所有区块固定不变的物理边长（米）。</summary>
+    public const double ChunkPhysicalSizeMeters = 64;
+
     internal WorldDefinition(WorldSettings settings, string pipelineFingerprint)
     {
         Settings = settings;
         ConfigurationFingerprint = $"{settings.GetConfigurationFingerprint()}:{pipelineFingerprint}";
-        RegionSize = checked(settings.ChunkSize * settings.RegionSizeInChunks);
+        SamplesPerChunk = settings.SamplesPerAxis;
+        VoxelSizeMeters = settings.VoxelSizeMeters;
+        SimulationVoxelSizeMeters = settings.SimulationVoxelSizeMeters;
+        RegionSize = Math.Max(1, (int)Math.Round(settings.RegionSizeMeters / SimulationVoxelSizeMeters));
+        RegionHaloSize = settings.RegionHaloSize;
         VerticalChunkCount = checked((int)Math.Ceiling(
-            (settings.MaximumElevationMeters - settings.MinimumElevationMeters) /
-            (settings.ChunkSize * settings.VerticalVoxelSizeMeters)));
+            (settings.MaximumElevationMeters - settings.MinimumElevationMeters) / ChunkPhysicalSizeMeters));
     }
 
     /// <summary>获取创建本定义的世界配置。</summary>
     public WorldSettings Settings { get; }
     /// <summary>获取由配置与过程管线共同构成的缓存指纹。</summary>
     public string ConfigurationFingerprint { get; }
-    /// <summary>获取模拟区核心每轴的高度采样数。</summary>
+    /// <summary>获取完整生成时区块每轴的采样数 N。</summary>
+    public int SamplesPerChunk { get; }
+    /// <summary>获取归一化后的输出与生成体素间距（米）。</summary>
+    public double VoxelSizeMeters { get; }
+    /// <summary>获取区域模拟网格间距（米）。</summary>
+    public double SimulationVoxelSizeMeters { get; }
+    /// <summary>获取模拟区核心每轴的模拟采样数。</summary>
     public int RegionSize { get; }
+    /// <summary>获取模拟区每侧 halo 的模拟采样数。</summary>
+    public int RegionHaloSize { get; }
+    /// <summary>获取模拟区核心的实际物理边长（米）。</summary>
+    public double RegionPhysicalSizeMeters => RegionSize * SimulationVoxelSizeMeters;
     /// <summary>获取世界垂直区块数。</summary>
     public int VerticalChunkCount { get; }
 
     /// <summary>将区块内 X 坐标换算为全局水平采样坐标。</summary>
-    public long GetGlobalSampleX(ChunkCoordinate chunk, int localX) => checked((long)chunk.X * Settings.ChunkSize + localX);
+    public long GetGlobalSampleX(ChunkCoordinate chunk, int localX) => checked((long)chunk.X * SamplesPerChunk + localX);
     /// <summary>将区块内 Y 坐标换算为全局水平采样坐标。</summary>
-    public long GetGlobalSampleY(ChunkCoordinate chunk, int localY) => checked((long)chunk.Y * Settings.ChunkSize + localY);
+    public long GetGlobalSampleY(ChunkCoordinate chunk, int localY) => checked((long)chunk.Y * SamplesPerChunk + localY);
     /// <summary>将全局 X 采样坐标换算为米。</summary>
-    public double GetWorldX(long globalSampleX) => globalSampleX * Settings.HorizontalVoxelSizeMeters;
+    public double GetWorldX(long globalSampleX) => globalSampleX * VoxelSizeMeters;
     /// <summary>将全局 Y 采样坐标换算为米。</summary>
-    public double GetWorldY(long globalSampleY) => globalSampleY * Settings.HorizontalVoxelSizeMeters;
+    public double GetWorldY(long globalSampleY) => globalSampleY * VoxelSizeMeters;
 
     /// <summary>将区块内 Z 坐标换算为世界高程（米）。</summary>
     public double GetWorldZ(ChunkCoordinate chunk, int localZ) =>
-        Settings.MinimumElevationMeters + ((long)chunk.Z * Settings.ChunkSize + localZ) * Settings.VerticalVoxelSizeMeters;
+        Settings.MinimumElevationMeters + ((long)chunk.Z * SamplesPerChunk + localZ) * VoxelSizeMeters;
 
     /// <summary>验证区块垂直坐标是否位于世界范围内。</summary>
     public void ValidateChunkCoordinate(ChunkCoordinate coordinate)

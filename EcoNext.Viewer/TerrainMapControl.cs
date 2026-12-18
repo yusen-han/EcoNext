@@ -10,10 +10,7 @@ namespace EcoNext.Viewer;
 /// <summary>俯视正交投影地图控件：滚轮缩放、左键拖动平移，区块/标量瓦片按需异步生成，低倍缩放时使用宏观概览。</summary>
 public sealed class TerrainMapControl : Control
 {
-    private const double MinScale = 0.0625;
-    private const double MaxScale = 64.0;
-    // 仅在极小缩放（瓦片小于 32 像素/区块）时才退回宏观概览，更大范围仍按区块精细生成。
-    private const double OverviewScaleThreshold = 0.5;
+    private const double ReferenceVoxelSizeMeters = 16.0;
     private const int MaxPendingRequests = 12;
     private const int MaxOverviewCells = 80000;
     private const int VectorSpacing = 56;
@@ -56,6 +53,9 @@ public sealed class TerrainMapControl : Control
     public event Action<string>? StatusChanged;
 
     public int Seed { get; private set; }
+
+    /// <summary>当前世界实际使用的统一体素尺寸（米）。</summary>
+    public double VoxelSizeMeters { get; private set; } = 16;
 
     /// <summary>当前世界实例，供 3D 视图共享使用。</summary>
     internal TerrainWorld? World => _world;
@@ -125,7 +125,7 @@ public sealed class TerrainMapControl : Control
         }
     }
 
-    public void LoadWorld(int seed)
+    public void LoadWorld(int seed, double voxelSizeMeters = 16)
     {
         Seed = seed;
         _session?.Cancel();
@@ -141,10 +141,11 @@ public sealed class TerrainMapControl : Control
         _overviewKey = null;
         _world?.Dispose();
 
-        var settings = new WorldSettings { Seed = seed };
+        var settings = new WorldSettings { Seed = seed, VoxelSizeMeters = voxelSizeMeters };
         _world = TerrainWorld.Create(settings);
-        _chunkSize = settings.ChunkSize;
-        _defaultCenter = _world.Definition.RegionSize / 2;
+        VoxelSizeMeters = _world.Definition.VoxelSizeMeters;
+        _chunkSize = _world.Definition.SamplesPerChunk;
+        _defaultCenter = (int)Math.Round(_world.Definition.RegionPhysicalSizeMeters * 0.5 / VoxelSizeMeters);
         _gate = new SemaphoreSlim(Math.Max(1, Environment.ProcessorCount / 2));
         _session = new CancellationTokenSource();
         _layerSession = CancellationTokenSource.CreateLinkedTokenSource(_session.Token);
@@ -174,7 +175,7 @@ public sealed class TerrainMapControl : Control
     {
         _centerX = _defaultCenter;
         _centerY = _defaultCenter;
-        _scale = 6;
+        _scale = 6 * ReferenceVoxelSizeMeters / VoxelSizeMeters;
         Invalidate();
         UpdateStatus();
     }
@@ -224,7 +225,7 @@ public sealed class TerrainMapControl : Control
         g.InterpolationMode = InterpolationMode.NearestNeighbor;
         g.PixelOffsetMode = PixelOffsetMode.Half;
 
-        if (_scale < OverviewScaleThreshold)
+        if (_scale < (0.5 * ReferenceVoxelSizeMeters / VoxelSizeMeters))
             PaintOverview(g, world, cancellationToken, tileX0, tileX1, tileY0, tileY1);
         else
             PaintTiles(g, world, cancellationToken, tileX0, tileX1, tileY0, tileY1);
@@ -489,7 +490,8 @@ public sealed class TerrainMapControl : Control
     private void ZoomAt(Point location, double factor)
     {
         var (beforeX, beforeY) = ScreenToSample(location.X, location.Y);
-        _scale = Math.Clamp(_scale * factor, MinScale, MaxScale);
+        var scaleFactor = ReferenceVoxelSizeMeters / VoxelSizeMeters;
+        _scale = Math.Clamp(_scale * factor, 0.0625 * scaleFactor, 64.0 * scaleFactor);
         var (afterX, afterY) = ScreenToSample(location.X, location.Y);
         _centerX += beforeX - afterX;
         _centerY += beforeY - afterY;
@@ -581,7 +583,7 @@ public sealed class TerrainMapControl : Control
         var settings = world.Definition.Settings;
         var size = _chunkSize;
         var layer = _layer;
-        var overview = _scale < OverviewScaleThreshold;
+        var overview = _scale < (0.5 * ReferenceVoxelSizeMeters / VoxelSizeMeters);
 
         var parts = new List<string> { MapLayers.DisplayName(layer) };
         if (layer == MapLayer.SurfaceMaterial && _sectionHeightMeters < settings.MaximumElevationMeters - 1)
@@ -598,18 +600,18 @@ public sealed class TerrainMapControl : Control
             var localX = (int)(globalX - tileX * (long)size);
             var localY = (int)(globalY - tileY * (long)size);
             parts.Add($"采样 ({globalX}, {globalY})");
-            parts.Add($"世界 ({globalX * settings.HorizontalVoxelSizeMeters / 1000.0:0.00}, {globalY * settings.HorizontalVoxelSizeMeters / 1000.0:0.00}) km");
+            parts.Add($"世界 ({globalX * world.Definition.VoxelSizeMeters / 1000.0:0.00}, {globalY * world.Definition.VoxelSizeMeters / 1000.0:0.00}) km");
 
             if (overview)
             {
                 parts.Add(OverviewSampler.FormatAnalytic(world, layer,
-                    globalX * settings.HorizontalVoxelSizeMeters, globalY * settings.HorizontalVoxelSizeMeters,
+                    globalX * world.Definition.VoxelSizeMeters, globalY * world.Definition.VoxelSizeMeters,
                     _densityMinZ, _densityMaxZ));
             }
             else if (MapLayers.IsVector(layer) || MapLayers.IsAnalyticTile(layer))
             {
                 parts.Add(OverviewSampler.FormatAnalytic(world, layer,
-                    globalX * settings.HorizontalVoxelSizeMeters, globalY * settings.HorizontalVoxelSizeMeters,
+                    globalX * world.Definition.VoxelSizeMeters, globalY * world.Definition.VoxelSizeMeters,
                     _densityMinZ, _densityMaxZ));
             }
             else if (_tiles.TryGetValue((tileX, tileY), out var tile))
@@ -652,7 +654,7 @@ public sealed class TerrainMapControl : Control
 
         if (overview)
         {
-            parts.Add($"宏观概览（缩放 {_scale:0.###} px/体素，放大到 ≥{OverviewScaleThreshold:0.##} 查看精细数据）");
+            parts.Add($"宏观概览（缩放 {_scale:0.###} px/体素，放大到 ≥{(0.5 * ReferenceVoxelSizeMeters / VoxelSizeMeters):0.##} 查看精细数据）");
         }
         else
         {

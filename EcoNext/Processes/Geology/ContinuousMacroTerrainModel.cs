@@ -14,7 +14,7 @@ namespace EcoNext.Processes
         /// <inheritdoc/>
         public string Id => "terrain.macro.continuous";
         /// <inheritdoc/>
-        public int Version => 5;
+        public int Version => 6;
         /// <inheritdoc/>
         public IReadOnlyList<string> ProvidedFields { get; } = ["field.crust", "field.uplift", "field.base_level"];
 
@@ -93,8 +93,8 @@ namespace EcoNext.Processes
                             (gully - 0.35) * uplift * landness * 120 * quiet +
                             (dissected - 0.45) * (3.5 + 22 * relief * quiet);
 
-            var minimum = definition.Settings.MinimumElevationMeters + definition.Settings.VerticalVoxelSizeMeters;
-            var maximum = definition.Settings.MaximumElevationMeters - definition.Settings.VerticalVoxelSizeMeters;
+            var minimum = definition.Settings.MinimumElevationMeters + definition.SimulationVoxelSizeMeters;
+            var maximum = definition.Settings.MaximumElevationMeters - definition.SimulationVoxelSizeMeters;
             elevation = Math.Clamp(elevation, minimum, maximum);
             var crustalThickness = 24000 + continentalCrust * 19000 +
                                    Noise.Fbm2(wx / 34000, wy / 34000, seed + 31, 4) * 3500 + plateUplift * 2500;

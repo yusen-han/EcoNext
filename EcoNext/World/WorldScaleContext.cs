@@ -55,7 +55,7 @@ public sealed class WorldScaleContext
     {
         var wind = Definition.Settings.PrevailingWind;
         // 迎风坡抬升降水与雨影取约 3 km 的上风距离，形成大陆尺度的干湿分异而非逐像元噪声。
-        var upwindDistance = Math.Max(2000, Definition.Settings.HorizontalVoxelSizeMeters * 96);
+        var upwindDistance = Math.Max(2000, Definition.SimulationVoxelSizeMeters * 96);
         var upwindX = worldX - wind.X * upwindDistance;
         var upwindY = worldY - wind.Y * upwindDistance;
         var upwind = SampleMacro(upwindX, upwindY);

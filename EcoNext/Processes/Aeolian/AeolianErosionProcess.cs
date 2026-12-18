@@ -20,7 +20,7 @@ public sealed class AeolianErosionProcess : IAeolianProcess
     /// <inheritdoc/>
     public string Id => "terrain.erosion.aeolian";
     /// <inheritdoc/>
-    public int Version => 2;
+    public int Version => 3;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine", "terrain.glacial.ice"];
@@ -37,7 +37,7 @@ public sealed class AeolianErosionProcess : IAeolianProcess
         var size = grid.Size;
         var length = checked(size * size);
         var seaLevel = (float)settings.SeaLevelMeters;
-        var spacing = (float)settings.HorizontalVoxelSizeMeters;
+        var spacing = (float)definition.SimulationVoxelSizeMeters;
         var iterations = GeologicalTime.Iterations(settings, 24, 120);
         var stepYears = (float)GeologicalTime.StepYears(settings, iterations);
         var delta = new float[length];
@@ -128,8 +128,8 @@ public sealed class AeolianErosionProcess : IAeolianProcess
                 }
             }
 
-            var minimum = settings.MinimumElevationMeters + settings.VerticalVoxelSizeMeters;
-            var maximum = settings.MaximumElevationMeters - settings.VerticalVoxelSizeMeters;
+            var minimum = settings.MinimumElevationMeters + definition.SimulationVoxelSizeMeters;
+            var maximum = settings.MaximumElevationMeters - definition.SimulationVoxelSizeMeters;
             for (var i = 0; i < length; i++)
             {
                 if (delta[i] == 0) continue;

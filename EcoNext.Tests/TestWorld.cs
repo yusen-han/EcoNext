@@ -8,11 +8,9 @@ internal static class TestWorld
     public static WorldSettings FastSettings(int seed = 5) => new()
     {
         Seed = seed,
-        ChunkSize = 8,
-        RegionSizeInChunks = 2,
-        RegionHaloSize = 4,
-        HorizontalVoxelSizeMeters = 16,
-        VerticalVoxelSizeMeters = 16,
+        VoxelSizeMeters = 16,
+        RegionSizeMeters = 128,
+        RegionHaloMeters = 64,
         MinimumElevationMeters = -256,
         MaximumElevationMeters = 256,
         GeologicalTimeYears = 1000,

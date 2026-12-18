@@ -75,11 +75,12 @@ public sealed class VoxelBuildContext
         _materialIds[StorageIndex(x, y, z)] = value;
     }
 
-    internal VoxelChunk BuildChunk()
+    internal VoxelChunk BuildChunk(CancellationToken cancellationToken)
     {
         var origin = GetSamplePosition(HaloSize, HaloSize, HaloSize);
-        return new VoxelChunk(Coordinate, World.Definition.ConfigurationFingerprint, CoreSize, HaloSize,
-            _densities, _materialIds, origin, World.Definition.Settings.HorizontalVoxelSizeMeters,
-            World.Definition.Settings.VerticalVoxelSizeMeters, Palette);
+        var settings = World.Definition.Settings;
+        var representation = ChunkRepresentation.CompressOwned(_densities, _materialIds, CoreSize,
+            settings.ChunkCompressionEnabled, settings.CompressionDensityToleranceMeters, cancellationToken);
+        return new VoxelChunk(Coordinate, World.Definition.ConfigurationFingerprint, CoreSize, representation, origin, Palette);
     }
 }

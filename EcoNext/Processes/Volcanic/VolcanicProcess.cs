@@ -9,7 +9,7 @@ public sealed class VolcanicProcess : IVolcanicProcess
     /// <inheritdoc/>
     public string Id => "terrain.volcanic.arcs";
     /// <inheritdoc/>
-    public int Version => 2;
+    public int Version => 3;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.region.initialize"];
     /// <inheritdoc/>
@@ -28,8 +28,8 @@ public sealed class VolcanicProcess : IVolcanicProcess
         var definition = world.Definition;
         var settings = definition.Settings;
         var seed = settings.Seed;
-        var minimum = settings.MinimumElevationMeters + settings.VerticalVoxelSizeMeters;
-        var maximum = settings.MaximumElevationMeters - settings.VerticalVoxelSizeMeters;
+        var minimum = settings.MinimumElevationMeters + definition.SimulationVoxelSizeMeters;
+        var maximum = settings.MaximumElevationMeters - definition.SimulationVoxelSizeMeters;
         // 火山机构生长时间：地质时间越长，喷发堆积体越成熟（高度随时间的 0.15 次幂增长）。
         var timeFactor = Math.Pow(GeologicalTime.Scale(settings), 0.15);
 

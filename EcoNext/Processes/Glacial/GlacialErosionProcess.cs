@@ -29,7 +29,7 @@ public sealed class GlacialErosionProcess : IGlacialProcess
     /// <inheritdoc/>
     public string Id => "terrain.glacial.ice";
     /// <inheritdoc/>
-    public int Version => 2;
+    public int Version => 3;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine"];
@@ -46,8 +46,8 @@ public sealed class GlacialErosionProcess : IGlacialProcess
         var size = grid.Size;
         var length = size * size;
         var seaLevel = (float)settings.SeaLevelMeters;
-        var vertical = (float)settings.VerticalVoxelSizeMeters;
-        var spacing = (float)settings.HorizontalVoxelSizeMeters;
+        var vertical = 16.0f;
+        var spacing = (float)context.World.Definition.SimulationVoxelSizeMeters;
         var halo = grid.HaloSize;
 
         var elevation = new float[length];

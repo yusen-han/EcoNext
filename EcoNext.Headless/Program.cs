@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.Drawing.Imaging;
 using EcoNext;
 using EcoNext.Viewer;
@@ -10,15 +11,17 @@ namespace EcoNext.Headless;
 /// 无窗口截图工具：直接调用查看器的瓦片/概览渲染逻辑输出 PNG，可在后台命令行运行。
 /// 用法：EcoNext.Headless output.png [--layer Elevation] [--seed 5] [--centerX 64] [--centerY 64]
 ///       [--scale 1.26] [--width 1306] [--height 800] [--section 4096] [--densityMin -200] [--densityMax 100]
-///       [--time 1000000]
+///       [--time 1000000] [--voxelSize 16]
 /// </summary>
 internal static class Program
 {
     private static int Main(string[] args)
     {
+        if (args.Contains("--bench", StringComparer.OrdinalIgnoreCase)) return TerrainBenchmark.Run(args);
         if (args.Length == 0)
         {
-            Console.WriteLine("用法: EcoNext.Headless <output.png> [--layer 名称] [--seed 5] [--centerX 64] [--centerY 64] [--scale 1.26] [--width 1306] [--height 800] [--section 4096] [--densityMin -200] [--densityMax 100] [--time 1000000]");
+            Console.WriteLine("用法: EcoNext.Headless <output.png> [--layer 名称] [--seed 5] [--centerX 64] [--centerY 64] [--scale 1.26] [--width 1306] [--height 800] [--section 4096] [--densityMin -200] [--densityMax 100] [--time 1000000] [--voxelSize 16]");
+            Console.WriteLine("性能基准: EcoNext.Headless --bench [--seed 5] [--time 1000000] [--voxelSize 16]");
             return 1;
         }
 
@@ -28,6 +31,8 @@ internal static class Program
         var centerX = 64.0;
         var centerY = 64.0;
         var scale = 6.0;
+        var scaleExplicit = false;
+        var voxelSize = 16.0;
         var width = 1306;
         var height = 800;
         var section = 4096.0;
@@ -44,7 +49,8 @@ internal static class Program
                 case "--seed": seed = int.Parse(value); i++; break;
                 case "--centerX": centerX = double.Parse(value); i++; break;
                 case "--centerY": centerY = double.Parse(value); i++; break;
-                case "--scale": scale = double.Parse(value); i++; break;
+                case "--scale": scale = double.Parse(value, CultureInfo.InvariantCulture); scaleExplicit = true; i++; break;
+                case "--voxelSize": voxelSize = double.Parse(value, CultureInfo.InvariantCulture); i++; break;
                 case "--width": width = int.Parse(value); i++; break;
                 case "--height": height = int.Parse(value); i++; break;
                 case "--section": section = double.Parse(value); i++; break;
@@ -54,16 +60,18 @@ internal static class Program
             }
         }
 
-        var settings = new WorldSettings { Seed = seed, GeologicalTimeYears = timeYears };
+        var settings = new WorldSettings { Seed = seed, GeologicalTimeYears = timeYears, VoxelSizeMeters = voxelSize };
         using var world = TerrainWorld.Create(settings);
-        using var bitmap = scale < 1.0
+        if (!scaleExplicit) scale = 6 * 16 / world.Definition.VoxelSizeMeters;
+        var overviewThreshold = 0.5 * 16 / world.Definition.VoxelSizeMeters;
+        using var bitmap = scale < overviewThreshold
             ? RenderOverview(world, layer, centerX, centerY, scale, width, height, densityMin, densityMax)
             : RenderTiles(world, layer, centerX, centerY, scale, width, height, section, densityMin, densityMax).GetAwaiter().GetResult();
 
         var directory = Path.GetDirectoryName(Path.GetFullPath(output));
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
         bitmap.Save(output, ImageFormat.Png);
-        Console.WriteLine($"已保存 {output} ({width}x{height}, layer={layer}, scale={scale}, seed={seed})");
+        Console.WriteLine($"已保存 {output} ({width}x{height}, layer={layer}, scale={scale:0.###}, seed={seed}, voxel={world.Definition.VoxelSizeMeters:0.####} m)");
         return 0;
     }
 
@@ -72,7 +80,7 @@ internal static class Program
     {
         var definition = world.Definition;
         var settings = definition.Settings;
-        var size = settings.ChunkSize;
+        var size = definition.SamplesPerChunk;
         var left = centerX - width / 2.0 / scale;
         var top = centerY - height / 2.0 / scale;
         var tx0 = (int)Math.Floor(left / size);
@@ -129,7 +137,7 @@ internal static class Program
         double scale, int width, int height, double densityMin, double densityMax)
     {
         var definition = world.Definition;
-        var cellSize = world.Definition.Settings.ChunkSize;
+        var cellSize = world.Definition.SamplesPerChunk;
         var left = centerX - width / 2.0 / scale;
         var top = centerY - height / 2.0 / scale;
         var cellX0 = (int)Math.Floor(left / cellSize);

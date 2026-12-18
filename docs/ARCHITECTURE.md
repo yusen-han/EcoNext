@@ -31,15 +31,16 @@
 └───────────────────────────────┬──────────────────────────────────────┘
                                 │ TerrainRegionData / RegionSample
 ┌───────────────────────────────▼──────────────────────────────────────┐
-│ 体素层 VoxelBuildContext / VoxelChunk                                 │
-│  区块核心 64³ + halo 1：密度 → 材料与土壤 → 岩溶化学溶蚀               │
+│ 体素层 VoxelBuildContext / VoxelSampleContext / VoxelChunk            │
+│  64 m 区块，N³ + halo 1：密度 → 材料与土壤 → 岩溶 → 整块减采样         │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
 ### 2.1 世界层
 
-- `WorldSettings`：可变的记录类型配置（种子、区块尺寸、体素尺寸、高程范围、侵蚀迭代、地质时间等），`Validate()` 在创建世界时检查全部范围。
-- `WorldDefinition`：由 `WorldSettings` 与管线指纹生成的不可变定义。持有 `ConfigurationFingerprint`、`RegionSize = ChunkSize * RegionSizeInChunks`、`VerticalChunkCount`，并提供全局采样坐标 ↔ 世界坐标的换算。
+- `WorldSettings`：不可变初始化记录（种子、统一体素精度、模拟网格、高程范围、压缩误差、缓存容量、地质时间等），`Validate()` 在创建世界时检查全部范围。
+- `WorldDefinition`：由 `WorldSettings` 与管线指纹生成的不可变定义。区块物理边长恒为 64 m，`SamplesPerChunk = round(64 / VoxelSizeMeters)`，`VerticalChunkCount` 由垂直范围除以 64 m 推导。
+- 输出精度与区域求解解耦：`SimulationVoxelSizeMeters`、`RegionSizeMeters` 和 `RegionHaloMeters` 决定模拟网格；`RegionSize` 是模拟采样数而非输出体素数。
 - `WorldScaleContext`：世界层服务聚合点，向区域/体素过程提供 `SampleMacro`、`SampleTectonics`、`SampleClimate`、`SampleAtmosphere`、`SampleOceanCurrent`、`GetBoundaryState`。
 - `CoarseDrainageModel`：内部粗尺度排水模型，为每个模拟区计算四边共享的边界通量。
 
@@ -49,12 +50,14 @@
 - `RegionScaleContext`：区域过程共享上下文，包含 `World`、`Coordinate`、`Grid`、`Boundaries` 与可写的 `MassBalance`。
 - `TerrainRegionData`：区域求解完成后只复制核心区（不含 halo）的字段，供 `RegionSampler` 按全局采样坐标读取。
 
-模拟区按全局采样坐标划分：`regionX = floorDiv(globalSampleX, RegionSize)`，区内坐标 `local = floorMod(globalSampleX, RegionSize)`。负坐标使用数学向下取整，保证 `(-1,-1)` 与 `(0,0)` 各自归属正确区域。
+`RegionSampler` 先将全局输出采样换算为模拟采样坐标：`simulation = global * VoxelSizeMeters / SimulationVoxelSizeMeters`。模拟区按模拟坐标划分：`regionX = floorDiv(simulationX, RegionSize)`，负坐标使用数学向下取整，非整数位置在四个模拟格点间双线性插值。
 
 ### 2.3 体素层
 
-- `VoxelBuildContext`：一个区块的构建上下文，存储区为 `(ChunkSize + 2)³`（halo = 1），核心区位于 `[1, ChunkSize]`。提供 `Densities`/`MaterialIds` 跨区写入、`RegionSampler`、`World` 与坐标换算。
-- `VoxelChunk`：不可变输出。`Core` 是惰性提取的 `VoxelVolume`（仅核心体素），`StorageDensities`/`StorageMaterialIds` 是含 halo 的只读存储；`GetCell(x,y,z)` 接受 `-1..CoreSize` 的 halo 坐标。
+- `VoxelBuildContext`：完整存储路径的构建上下文，存储区为 `(N + 2)³`，提供可写密度、材料与坐标换算。
+- `IVoxelSampleProcess`：纯函数逐采样路径；默认密度、材料和岩溶过程同时实现两种执行接口。全部过程支持逐采样时，按列共享区域计算并直接流入压缩器。
+- `ChunkRepresentation`：实际缓存的常量、降采样或全精度表示，保存 N、M、局部材料、内容指纹与最大误差。
+- `VoxelChunk`：不可变输出。`Core`、`StorageDensities`、`StorageMaterialIds` 与 `GetCell` 惰性上采样到原始 N 精度；`Representation` 提供压缩数据。
 - `VoxelVolume`：核心体素批量只读数据，布局为 X 最快、Y 次之、Z 最慢。
 
 ## 3. 数据流与执行顺序
@@ -75,8 +78,8 @@
 1. 校验 Z 范围与取消。
 2. 先查 `IChunkStore`（键为 `ConfigurationFingerprint + coord`），命中即返回。
 3. 在 `_chunks` 字典中用 `Lazy<Task<VoxelChunk>>`（`ExecutionAndPublication`）合并并发请求；构建失败时移除该条目以允许重试，单个等待者取消不影响共享任务或其他等待者。
-4. `BuildChunk` 依次执行 `Pipeline.VoxelScaleProcesses`，之后校验密度有限、材料 ID 在调色板内，再 `BuildChunk()`。
-5. 结果写入 `IChunkStore` 并返回。
+4. `BuildChunk` 执行体素过程并校验有限密度和合法材料；全部过程实现 `IVoxelSampleProcess` 时逐采样生成，否则使用完整可写存储。
+5. 完整 `N³` 生成结束后执行整块减采样，将 `ChunkRepresentation` 写入 `IChunkStore` 并返回。
 
 ### 3.3 体素过程读取区域数据
 
@@ -96,19 +99,19 @@
 ### 3.5 缓存与清理
 
 - `_regions`：模拟区结果缓存（内存）。
-- `_chunks`：区块任务缓存（内存）。
-- `IChunkStore`：区块持久化抽象，默认 `MemoryChunkStore`（`ConcurrentDictionary`）。
+- `_chunks`：仅保留正在构建的区块任务，完成并写入存储后移除。
+- `IChunkStore`：区块持久化抽象，默认 `MemoryChunkStore` 按压缩表示字节数执行线程安全 LRU 淘汰。
 - `IWorldStateStore`：区域边界状态抽象，默认 `MemoryWorldStateStore`。
 - `ClearVolatileCaches()`：清空 `_chunks`、`_regions` 与 `IChunkStore` 中当前世界指纹的数据，世界定义保持不变，可按需重建。
 - `Dispose()`：取消内部 `CancellationTokenSource`，终止所有后台构建。
 
 ## 4. 坐标系统与数据布局
 
-- 水平坐标：全局采样坐标 `(long gx, gy)`，支持正负整数；世界坐标 `X = gx * HorizontalVoxelSizeMeters`，`Y = gy * HorizontalVoxelSizeMeters`。
+- 水平坐标：全局输出采样坐标 `(long gx, gy)` 支持正负整数；世界坐标 `X = gx * Definition.VoxelSizeMeters`，Y 同理。`RegionSampler` 先换算为独立模拟网格坐标，再双线性采样。
 - 纬度约定：`latitude = Y / 111320.0`（度），北半球 Y 为正。
-- 垂直坐标：`Z = MinimumElevationMeters + (chunk.Z * ChunkSize + localZ) * VerticalVoxelSizeMeters`，区块 Z 范围 `0..VerticalChunkCount-1`。
+- 垂直坐标：`Z = MinimumElevationMeters + (chunk.Z * N + localZ) * VoxelSizeMeters`，每个 Z 区块覆盖固定 64 m。
 - 区块原点 `VoxelChunk.Origin` 是核心区 `(0,0,0)` 体素中心对应的世界坐标。
-- 存储布局：`index = x + StorageSize * (y + StorageSize * z)`，X 最快、Y 次之、Z 最慢。
+- 原始精度视图布局：`index = x + (N+2) * (y + (N+2) * z)`；压缩表示使用各自的 M+2 布局，常量块仅一项。
 - 体素语义：`Density > 0` 实体，`Density < 0` 非实体（空气或水），`0` 为界面；水体的材料 ID 为 `FreshWater`/`SaltWater`，密度同样为负。
 - halo：每个区块在六个方向各多计算 1 格，用于跨区块等值面提取与边界一致性；相邻区块共享采样点的密度与材料逐体素一致，因为所有过程都是全局采样坐标的纯函数。
 

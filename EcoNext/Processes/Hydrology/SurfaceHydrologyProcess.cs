@@ -24,7 +24,7 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
     /// <inheritdoc/>
     public string Id => "terrain.hydrology.surface";
     /// <inheritdoc/>
-    public int Version => 7;
+    public int Version => 8;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine", "terrain.glacial.ice", "terrain.groundwater.recharge"];
@@ -42,8 +42,8 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
         var size = grid.Size;
         var length = checked(size * size);
         var seaLevel = (float)settings.SeaLevelMeters;
-        var horizontal = settings.HorizontalVoxelSizeMeters;
-        var vertical = (float)settings.VerticalVoxelSizeMeters;
+        var horizontal = context.World.Definition.SimulationVoxelSizeMeters;
+        var vertical = 16.0f;
         var cellArea = (float)(horizontal * horizontal);
         var minimumWaterDepth = MinimumWaterVoxels * vertical;
         var riverWaterDepth = RiverWaterVoxels * vertical;
@@ -163,17 +163,19 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
             var y = cell / size;
             // 仅核心区的河道参与刻蚀，避免邻区 halo 河段单侧切割核心边界造成接缝。
             if (!grid.IsCore(x, y)) continue;
-            var width = Math.Clamp(0.62f * MathF.Pow(flowDischarge / 100000f, 0.42f), 1.4f, 5.5f);
+            var widthMeters = Math.Clamp(0.62f * MathF.Pow(flowDischarge / 100000f, 0.42f) * 16f, 22.4f, 88f);
             // 河深随流量渐进增大：源头处浅于一个体素只刻出干谷，流量增大后才出现水面，避免河道平头截断。
             var depth = Math.Clamp(0.25f + 0.55f * MathF.Sqrt(flowDischarge / 700000f), 0.3f, 2.4f) * vertical;
-            var radius = width * 0.5f;
-            var bank = 3.0f;
-            var reach = (int)MathF.Ceiling(radius + bank) + 1;
+            var radius = widthMeters / (2 * horizontal);
+            var bank = 48.0 / horizontal;
+            var reach = (int)MathF.Ceiling((float)(radius + bank)) + 1;
             var surface = filled[cell];
             // 河道平面摆动（曲流）：沿程平滑噪声偏移河槽中心，打破 D8 路径的网格折线感。
             var seed = settings.Seed;
-            var meanderX = 0.6 * Noise.Fbm2(x / 19.0, y / 19.0, seed + 811, 3);
-            var meanderY = 0.6 * Noise.Fbm2(x / 19.0 + 13.7, y / 19.0 - 5.3, seed + 823, 3);
+            var worldX = x * horizontal;
+            var worldY = y * horizontal;
+            var meanderX = 9.6 * Noise.Fbm2(worldX / 304.0, worldY / 304.0, seed + 811, 3) / horizontal;
+            var meanderY = 9.6 * Noise.Fbm2(worldX / 304.0 + 13.7, worldY / 304.0 - 5.3, seed + 823, 3) / horizontal;
             for (var dy = -reach; dy <= reach; dy++)
             for (var dx = -reach; dx <= reach; dx++)
             {
