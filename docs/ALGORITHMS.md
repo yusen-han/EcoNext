@@ -114,11 +114,19 @@
 ### 2.1 板块构造 `PlateTectonicsModel`
 
 **位置**：`EcoNext/Processes/Geology/PlateTectonicsModel.cs`  
-**接口**：`ITectonicModel`、`ITectonicProcess`；`Id = terrain.tectonic.plates`，`Version = 1`
+**接口**：`ITectonicModel`、`ITectonicProcess`；`Id = terrain.tectonic.plates`，`Version = 2`
 
-**参数**：板块单元 `200 km`，扭曲尺度 `420 km` / 幅度 `56 km`，边界半宽 `52 km`，热点单元 `480 km`，热点半径 `0.075` 单元，参考速度 `0.06 m/s`（代码中速度单位为 m/s 量级），洋壳概率 `0.78`。
+**参数**：板块单元 `200 km`，扭曲尺度 `420 km` / 幅度 `56 km`（演化模式叠加 `130 km` / `11 km` 次级扭曲与 `62 km` / `9 km` 边界扰动），边界半宽 `52 km`，热点单元 `480 km`，热点半径 `0.075` 单元，参考速度 `0.06`（速度量纲按 m/yr 计，即 2–8 cm/yr），洋壳概率 `0.78`，欧拉角速度幅值 `2π/50 Myr`。
 
-**算法**：
+**时间演化（`TectonicEvolutionEnabled = true`，默认）**：
+
+1. **板块平移回溯**：固定世界坐标处观察的板块由物质点 `p0 = p − v·t` 决定（两步迭代：先用当前位置板块速度估计位移，再取回溯位置所属板块），`t = GeologicalTimeYears`，位移上限约 180 km，使边界、造山带与裂谷随时间迁移。
+2. **欧拉旋转**：板块速度方向叠加 `ω·t`（`ω = (hash(channel 8) − 0.5)·2·2π/50 Myr`），相邻板块相对速度随时间变化，从而边界类型（会聚/张裂/转换）随时间改变。
+3. **弯曲边界**：`boundaryDistance = max(0, (F2−F1)/2·200km + 9km·Fbm2(x/62km, y/62km, seed+217, 3))`，消除 Worley 直线平分线伪影。
+4. **洋壳年龄与热沉降**：洋壳处 `age = clamp(hash(channel 7)·40 Myr + distanceToRidge / max(0.0125, speed/2), 0, 180 Myr)`；半空间冷却模型 `ThermalSubsidence = 2500 + 350·√(age/Myr)` m；`ContinuousMacroTerrainModel` 对洋壳减去 `0.45·(ThermalSubsidence − 2500)` 加深洋盆。
+5. 关闭 `TectonicEvolutionEnabled` 时退化为 v0.3 的静态板块场（不回溯、不旋转、无边界扰动与热沉降）。
+
+**静态部分算法**：
 
 1. **域扭曲**：`warpX/Y = Fbm2(x/WarpScale, y/WarpScale, seed+211/213, 3) · 56 km`。
 2. **板块细胞**：`w = Worley2((x+warpX)/200km, (y+warpY)/200km, seed+223)`。最近特征点所属格 `(CellX, CellY)` 即当前板块；次近点所属格为相邻板块。
@@ -143,14 +151,14 @@
 13. **边界类型**：`proximity ≤ 0.02` → `Interior`；否则 `|convergence| > 1.05·shear` 时按符号取 `Convergent`/`Divergent`；否则 `Transform`。
 14. **地壳厚度**：洋壳 `7000 + 2500·hash6 + 2500·collisionOrogeny`；陆壳 `27000 + 14000·hash6 + 11000·collisionOrogeny`；再叠加 `6000·hotSpot`。
 
-**输出**：`TectonicSample(PlateId, BoundaryKind, BoundaryDistanceMeters, ConvergenceRate, ShearRate, OceanicCrustFraction, CrustalThicknessMeters, UpliftRate, SubsidenceRate, VolcanicActivity, SeismicActivity)`。
+**输出**：`TectonicSample(PlateId, BoundaryKind, BoundaryDistanceMeters, ConvergenceRate, ShearRate, OceanicCrustFraction, CrustalThicknessMeters, UpliftRate, SubsidenceRate, VolcanicActivity, SeismicActivity)`，附加 `OceanicCrustAgeYears`、`ThermalSubsidenceMeters`。
 
 **`Execute`**：解析式模型无预计算，仅注册进世界级过程列表参与指纹与契约报告。
 
 ### 2.2 宏观地形 `ContinuousMacroTerrainModel`
 
 **位置**：`EcoNext/Processes/Geology/ContinuousMacroTerrainModel.cs`  
-**接口**：`IMacroTerrainModel`；`Id = terrain.macro.continuous`，`Version = 6`
+**接口**：`IMacroTerrainModel`；`Id = terrain.macro.continuous`，`Version = 7`（v0.4 新增洋壳热沉降项：`tectonicRelief` 减去 `thermalSubsidence = oceanicCrust·0.45·max(0, plate.ThermalSubsidence − 2500)`，仅演化模式非零）
 
 **输入**：世界坐标 `(x, y)`、`WorldDefinition`、可选 `ITectonicModel`。
 
@@ -313,9 +321,9 @@
 ### 3.2 连续岩性分型 `LayeredGeologyModel`
 
 **位置**：`EcoNext/Processes/Geology/LayeredGeologyModel.cs`  
-**接口**：`IGeologyModel`；`Id = terrain.geology.layered`，`Version = 3`
+**接口**：`IGeologyModel`；`Id = terrain.geology.layered`，`Version = 4`
 
-**目标**：由物理条件平滑加权出 9 种岩性的连续占比（`LithologyMix`，和为 1），无离散硬边界；硬度、溶解度、安息角、粒径、渗透性按占比加权。
+**目标**：由物理条件平滑加权出 14 种岩性的连续占比（`LithologyMix`，和为 1），无离散硬边界；硬度、溶解度、安息角、粒径、渗透性按占比加权。v0.4 在 `DiagenesisEnabled` 开启时叠加成岩—变质演化与蒸发岩/有机质泥岩/冲积物/洪积物，并在 `FractureAnisotropyEnabled` 开启时输出断层节理密度。
 
 **算法**：
 
@@ -350,42 +358,49 @@
 6. **加权物性**：对 9 种岩性按占比加权 `Hardness`、`Solubility`、`TalusAngleDegrees`、`GrainSizeMeters`、`Permeability`（性质表见 `Lithology.cs` 与 API 文档材料表）。
 7. **后处理**：`hardness = clamp(hardness + SmoothStep(0, 1500, depth)·0.04)`（压密增硬）；`grainSize = clamp(grain + grainSupply·0.003 + (1−layer)·0.002, 0.0001, 0.08)`；`dominant = 最大占比岩性`，`Lithology = Classify(dominant)`。
 
-**岩性大类**：花岗岩 → 侵入岩；玄武岩/安山岩/凝灰岩 → 喷出岩；大理岩/片麻岩 → 变质岩；其余 → 沉积岩。
+**岩性大类**：花岗岩 → 侵入岩；玄武岩/安山岩/凝灰岩 → 喷出岩；大理岩/片麻岩 → 变质岩；其余（含岩盐、石膏、含有机质泥岩、冲积物、洪积物）→ 沉积岩。
 
-### 3.3 火山过程 `VolcanicProcess`
+8. **成岩与变质（`DiagenesisPhysics`，`DiagenesisEnabled`）**：
+   - 埋藏温度 `T = 地表温度 + depth·地温梯度`（默认梯度 0.025 K/m）；
+   - Lopatin 温度—时间指数 `TTI = t·2^((T−20)/10)`，热成熟度 `maturity = clamp(log10(1 + TTI/1e6)/6, 0, 1)`，对温度与时间单调递增；
+   - 变质程度 `grade = SmoothStep(0.45, 0.95, maturity)`，并混入 `metamorphicGrade = clamp(0.45·原值 + 0.85·grade)`，驱动变质岩占比与碳酸盐/泥质岩的变质转化；
+   - 蒸发岩：`evaporite = sedimentary·0.45·clamp(arid·shallowSea·1.4,0,1)·(1 − 0.85·grade)`，按 `SmoothStep(0.45,0.9,arid)` 分为岩盐/石膏，从沉积总量中等比例扣除；
+   - 碎屑内部再分配（从砂岩+页岩中析出，上限为其 85%）：含有机质泥岩（湿润、细粒、缺氧、未成熟）、冲积物（低地近地表、非造山、非海相）、洪积物（造山带近地表粗粒）；热成熟后有机质泥岩减少并转入页岩/片麻岩；
+   - 关闭 `DiagenesisEnabled` 时新岩性占比为零且原有计算逐项不变（与 v0.3 输出一致）。
+9. **断层与节理各向异性（`FractureAnisotropyEnabled`）**：`fracture = clamp((0.2 + 0.8·strain)·(0.35 + 0.65·orogenic)·brittleness·(1 − 0.5·moisture))`，`strain = clamp((|convergence| + shear)/0.06)`，`brittleness = 1 − 0.5·max(0, hardness − 0.5)`；写入 `GeologySample.FractureDensity`、区域网格并提高河流侵蚀系数（`× (1 + 0.6·fracture)`）与岩溶裂隙密度（`+0.3·fracture`）。
 
-**位置**：`EcoNext/Processes/Volcanic/VolcanicProcess.cs`  
-**接口**：`IVolcanicProcess`；`Id = terrain.volcanic.arcs`，`Version = 3`
+### 3.3 岩浆房—喷发过程 `MagmaEruptionProcess`
 
-**常量**：火山中心网格间距 `3000 m`，最低活动度 `0.12`，熔岩密度 `2600 kg/m³`。
+**位置**：`EcoNext/Processes/Volcanic/MagmaEruptionProcess.cs`、`MagmaEruptionPhysics.cs`  
+**接口**：`IVolcanicProcess`；`Id = terrain.volcanic.eruption`，`Version = 1`
 
-**算法**（逐格点）：
+**常量**：岩浆房半径 `1200 m`，最低熔融活动 `0.06`，地幔熔融供给基准 `0.0008 m/yr`，岩浆压缩系数 `β = 1e-10 Pa⁻¹`，破裂超压 `Δp = 10 MPa`，残余压力比例 `0.2`，碎屑流内摩擦角 `32°`，破火山口塌陷阈值（喷出体积/岩浆房体积）`0.05`，火山灰粒径 `0.2 mm`、密度 `2000 kg/m³`。
 
-1. `activity = tectonic.VolcanicActivity · (0.35 + 0.65·cluster)`，`cluster = 0.5 + 0.5·Fbm2(x/4200, y/4200, seed+359, 3)`（弧上簇状分布）；`activity < 0.12` 跳过。
-2. 时间因子 `timeFactor = GeologicalTime.Scale(settings)^0.15`，时间越长机构越成熟（次线性增长）。
-3. 遍历所在格及相邻 3×3 网格单元内的候选火山中心：
-   - 中心存在概率 `Hash01(gx, gy, 1, seed+311) > 0.10 + 0.40·activity` 则无中心；
-   - 中心坐标 `cx = (gx + 0.15 + 0.7·Hash01(...,2))·3000`，`cy` 同理（通道 3）；
-   - `radius = 260 + 360·Hash01(...,4, seed+319)`；
-   - `height = (260 + 380·Hash01(...,6, seed+337))·(0.55 + 0.45·activity)·timeFactor`；
-   - `flankNoise = 0.92 + 0.16·(0.5 + 0.5·Fbm2(x/260, y/260, seed+347, 3))`；
-   - 类型 `kind = Hash01(...,5, seed+331)`，`r = distance/radius`：
-     - `kind < 0.2` **盾状火山**：`radius×1.5`，`height×0.85`，`h = height·(1−r)²·flankNoise`（`r<1`），岩性玄武岩；
-     - `kind > 0.82` **破火山口**：`h = height·(1−r)^1.35`，`r<0.34` 时减去 `height·0.55·(1−(r/0.34)²)` 形成中央塌陷，岩性凝灰岩；
-     - 其余 **层状火山**：`h = height·(1−r)^1.35`，`r<0.16` 时减去 `height·0.18·(1−(r/0.16)²)` 形成火山口；`r<0.55` 为安山岩核心，否则凝灰岩外缘；最后乘 `flankNoise`。
-   - 取 3×3 邻域内最高候选作为该格新增地形 `relief` 与岩性 `rock`。
-4. **熔岩台地**：`activity > 0.3` 时：
-   - 熔岩厚度 `h_l = 1 + 3·(activity − 0.3)`；
-   - 宾汉屈服强度 `τ_y = 800 + 1200·(1 − activity)` Pa；
-   - 熔岩流长度 `L = ρ·g·h_l²/(2·τ_y)`（宾汉塑性流体在倾斜平面上的重力流尺度）；
-   - 斑块尺度 `patchScale = clamp(3L, 400, 2500)` m；`patch = SmoothStep(−0.25, 0.25, Fbm2(x/patchScale, y/patchScale, seed+353, 3))`；
-   - `lava = (activity − 0.3)·32·patch·(0.6 + 0.4·Fbm2(x/900, y/900, seed+349, 3))`；若超过 `relief` 则改用玄武岩。
-5. `relief ≤ 3 m` 跳过；否则 `elevation = clamp(grid.Elevation + relief)`，新增量写入 `VolcanicThickness`，并把岩性及其物性写入 `BedrockMaterialId`、`Hardness`、`Solubility`、`TalusAngleDegrees`，`SedimentGrainSize = max(原值, 该岩性粒径)`。
+**物理关系（`MagmaEruptionPhysics`）**：
+
+- 硅含量 `SiO₂ = clamp(0.48 + 0.10·arc + 0.14·continental, 0.45, 0.75)`；挥发分 `= clamp(0.008 + 0.35·(SiO₂−0.48) + 0.018·arc·(0.5 + 0.5·SiO₂/0.72), 0.005, 0.07)`；
+- 宾汉屈服强度 `τy = 3000·exp(12·(SiO₂ − 0.5))` Pa；
+- 熔岩流平衡厚度 `h = τy/(ρ·g·sinθ)`，体积守恒流动半径 `L = √(V/(π·h))`；
+- 爆炸性喷发比例 `explosive = clamp((volatiles − 0.015)/0.045,0,1)·(0.35 + 0.65·(SiO₂−0.45)/0.27)`；
+- 火山灰 Stokes 沉降速度 `v = (ρp − ρa)·g·d²/(18μ)`，特征沉降距离 `L = H·v_wind/v_s`。
+
+**算法**：
+
+1. **熔融供给场**：`activity = tectonic.VolcanicActivity·(0.35 + 0.65·Fbm2(x/4200, y/4200, seed+359, 3))`，并采样硅含量与挥发分。
+2. **岩浆房**：对活动度场做半径 `600 m` 的箱式平滑，取半径 `1200 m` 内的局部极大（活动度 ≥ 0.06）作为岩浆房；每个岩浆房按最近邻划分汇水区，供给速率 `= 汇水面积·0.0008·汇水区平均活动度` m³/yr，岩浆房体积 `Vc = 4/3·π·R³`，喷发阈值体积 `V_erupt = Vc·β·Δp`。
+3. **时间推进**：时间步 `dt = TimeStepYears`（为零时取 `GeologicalTimeYears / clamp(40·√scale,1,200)`）；每步内对每个岩浆房解析求解达到阈值的时间点，记录喷发事件（喷出至残余压力 `0.2·V_erupt`），所有事件按发生时间排序后依次执行，使不同时间步长结果收敛。
+4. **喷发产物**：
+   - 熔岩流：按当地坡度求 `h` 与 `L`，从火山口沿下坡/近平坦（容差 1 m）做受限广度优先扩展，厚度按 `(1 − r/L)` 权重分配，岩性按硅含量取玄武岩或安山岩；
+   - 火山碎屑密度流：沿下坡扩展，仅当累计高程降 `≥ tan(32°)·距离` 时继续（能量不足以克服库仑摩擦即停止），沉积凝灰岩，权重 `exp(−r/800 m)`；
+   - 火山灰：按 Stokes 沉降与风漂移（漂移量 `min(1200, 0.25L)`）在 `3L` 范围内按 `exp(−r/L)` 沉降凝灰岩；
+   - 破火山口：喷出体积超过 `0.05·Vc` 时顶板失稳，塌陷体积 `0.5·V` 按 `(1 − r/R)` 权重在岩浆房范围内下沉。
+5. **质量收支**：`MagmaSupplied = MagmaStored + MagmaErupted`，`MagmaDeposited` 为核心区火山堆积体积，`MagmaExported = Erupted − Deposited`，`CalderaCollapseCubicMeters` 为塌陷体积；全部写入 `RegionGrid` 标量属性。
+6. 火山锥、盾状体、火山口与破火山口形态均由上述堆积、塌陷与后续侵蚀自然形成，不含任何类型模板或形状函数。旧版 `VolcanicProcess`（`terrain.volcanic.arcs`，形态模板）标记 `UsesMorphologyTemplate = true`，仅保留给 `TerrainPipeline.CreateLegacyV03()` 复现 v0.3 输出。
 
 ### 3.4 水力侵蚀与泥沙输运 `FluvialErosionProcess`
 
 **位置**：`EcoNext/Processes/Erosion/FluvialErosionProcess.cs`  
-**接口**：`IFluvialErosionProcess`、`ISedimentTransportProcess`；`Id = terrain.erosion.fluvial`，`Version = 6`；`RequiresNonLocalDrainage = true`
+**接口**：`IFluvialErosionProcess`、`ISedimentTransportProcess`；`Id = terrain.erosion.fluvial`，`Version = 7`；`RequiresNonLocalDrainage = true`
 
 **参数**：`m = 0.5`，`n = 1.0`，`K0 = 3.6e-6`，输沙系数 `Kc = 0.25`，悬移比例 `0.12`，Courant 限制 `0.45`，MFD 分流指数 `p = 1.1`；迭代 `GeologicalTime.Iterations(settings, 40, 160)`，单步 `StepYears = GeologicalTimeYears / iterations`。
 
@@ -396,7 +411,7 @@
 3. **汇流顺序**：按 `filled` 降序排序（平局按索引升序），保证上游先处理。
 4. **汇流面积（多流向 MFD）**：`accumulation[i]` 初始为 `cellArea = spacing²`；按 `filled` 降序，对每格把来水按 8 邻域中所有更低邻居的 `slope^1.1` 权重比例分配（`slope = drop/(spacing·距离系数)`），避免单流向 D8 的平行河道与方向锁定。
 5. **侵蚀/淤积**（按顺序处理每格）：
-   - 硬度修正：`erodibility = K0·(1 − 0.78·hardness)`；`sedimentCapacity = Kc·(1 − 0.7·hardness)·accumulation^m`。
+   - 硬度修正：`erodibility = K0·(1 − 0.78·hardness)·fractureFactor`，`fractureFactor = 1 + 0.6·FractureDensity`（关闭 `FractureAnisotropyEnabled` 时为 1）；`sedimentCapacity = Kc·(1 − 0.7·hardness)·accumulation^m`。
    - 坡度 `slope = max(0, filled[cell] − filled[target]) / spacing`；实际高差 `actualDrop = elevation[cell] − elevation[target]`。
    - 仅当 `target ≥ 0`、`slope > 1e-5` 且 `elevation[cell] > seaLevel`（陆地）时执行：
      - **淤积（Exner）**：若上游来沙 `incoming = flux[cell]` 超过 `capacity = sedimentCapacity·slope^n`，超额 `excess = incoming − capacity`，沉积厚度 `deposit = min(excess·stepYears/cellArea, 0.5·max(0, actualDrop))`；抬高地形并把 `deposit·cellArea/stepYears` 从 `flux[cell]` 中扣除，避免倒坡。
@@ -518,9 +533,9 @@
 
 ### 3.10 地表水文 `SurfaceHydrologyProcess`
 
-**位置**：`EcoNext/Processes/Hydrology/SurfaceHydrologyProcess.cs`；`Id = terrain.hydrology.surface`，`Version = 8`，依赖滑塌、海岸、冰川、地下水
+**位置**：`EcoNext/Processes/Hydrology/SurfaceHydrologyProcess.cs`；`Id = terrain.hydrology.surface`，`Version = 9`，依赖滑塌、海岸、冰川、地下水
 
-**参数**：填洼增量 `5e-4 m`，蒸发损失系数 `0.55`，最小产流 `0.05 m`，河道阈值 `7e5 m³/yr`，湖泊阈值 `24 m`，最小水深与河道水深 `16 m`，基流回归比例 `0.6`，河岸过渡宽度 `48 m`，曲流偏移幅度 `9.6 m`。
+**参数**：填洼增量 `5e-4 m`，蒸发损失系数 `0.55`，最小产流 `0.05 m`，河道阈值 `7e5 m³/yr`，湖泊阈值 `24 m`，最小水深与河道水深 `16 m`，基流回归比例 `0.6`，河岸过渡宽度 `48 m`。默认不启用曲流经验偏移（`LegacyMeanderOffsetEnabled = false`）；旧版兼容管线可开启 `9.6 m` 正弦式噪声偏移。宽度/深度经验幂律与 D8 河道提取为已声明的能力缺口，将在 v0.5/v0.6 替换为 Manning/浅水方程与弯道环流。
 
 **算法**：
 
@@ -539,7 +554,7 @@
    - 跳过静水格；`discharge < 7e5 m³/yr` 不形成河道；仅核心区河道参与刻蚀；
    - 河宽 `width = clamp(9.92·(Q/1e5)^0.42, 22.4, 88) m`，再除以模拟网格间距换算为采样半径；
    - 河深 `depth = clamp(0.25 + 0.55·√(Q/7e5), 0.3, 2.4)·16 m`；
-   - 河岸过渡宽度 `48 m`；曲流偏移幅度 `9.6 m`、噪声尺度 `304 m`。横向权重按物理距离平滑衰减，并记录最高水面。
+   - 河岸过渡宽度 `48 m`；横向权重按物理距离平滑衰减，并记录最高水面（默认无曲流偏移；仅旧版兼容管线启用 `9.6 m`、`304 m` 噪声偏移）。
 5. **写回核心区**：
    - 静水格：水面 = `filled`；若现有水深不足 `1·垂直体素`，下切到 `filled − 垂直体素` 保证至少一个体素水深（浅海、湖泊）；干洼地（`filled − elevation` 不够或产流不足）保持干地；
    - 有河道刻蚀的格：`carved = newElevation − carve`：
@@ -547,6 +562,19 @@
      - 陆地且 `riverSurface − carved ≥ 1·垂直体素`：形成有水面的河槽，`surface = riverSurface`；
      - 否则为河岸过渡带：仅下切成干谷，`surface = carved`；
    - 写 `Elevation`、`WaterSurface = max(surface, newElevation)`、`WaterDepth = max(0, surface − newElevation)`、`Flow = discharge/cellArea`（等效产流深度，m/yr 量纲；查看器乘 1024 显示为 m³/yr 等效值）。
+
+### 3.11 均衡过程 `IsostasyProcess`
+
+**位置**：`EcoNext/Processes/Geology/IsostasyProcess.cs`、`IsostasyPhysics.cs`  
+**接口**：`IIsostasyProcess`；`Id = terrain.geology.isostasy`，`Version = 1`，依赖 `terrain.hydrology.surface`
+
+**物理模型**：岩石圈弹性薄板方程 `D∇⁴w + (ρm − ρinfill)·g·w = q`，`D = E·Te³/(12(1 − ν²))`（`E = 70 GPa`、`ν = 0.25`，`Te = IsostasyElasticThicknessMeters` 默认 20 km），`q = ρc·g·(Elevation − BaseElevation)` 为地表载荷变化（剥蚀为负、沉积/火山堆积为正），`ρinfill` 在陆上取 0、海面以下取 1000 kg/m³；向下挠曲为正，调整后 `Elevation −= w`、水面与地下水位同步调整、水深不变。
+
+**求解**：
+
+1. 局部 Airy 极限 `w = q / ((ρm − ρinfill)·g)`：当 `Te = 0` 或挠曲特征长度 `α = (D/k)^(1/4)` 不小于区域物理尺度时直接采用（区域内响应退化为局部均衡，避免未知边界外载荷干扰）。
+2. 一般情形：载荷置于零填充周期网格中心（填充宽度 `≥ 2.5α`，FFT 尺寸为 2 的幂且不超过 2048），用二维 FFT 对双调和算子对角化：`ŵ = q̂/(D·|κ|⁴ + k0)`；随后以 `r = (k0 − k(x))·w` 做最多 3 次残差修正以处理海陆恢复系数差异。
+3. 输出 `CrustalRootMeters = CrustalThickness·ρc/(ρm − ρc)` 与 `IsostaticAdjustmentMeters`；关闭 `IsostasyEnabled` 时不做任何调整。
 
 ---
 
@@ -607,7 +635,9 @@
    - 植被覆盖：`cover = SmoothStep(−4, 12, T)·SmoothStep(0.06, 0.45, moisture)·(1 − aridity)`，`cover + wobble > 0.12` → `GrassSod`，否则 `Soil`。
    - 土层厚度下限 `max(soilDepth·(1−SmoothStep(0.45,1.9,slope)), 18.4 m)`，使用固定米制覆盖厚度。
 
-### 4.3 岩溶化学溶蚀 `KarstChemicalWeatheringProcess`
+### 4.3 岩溶化学溶蚀 `KarstChemicalWeatheringProcess`（`Version = 4`）
+
+**位置**：`EcoNext/Voxels/KarstChemicalWeatheringProcess.cs`；`Id = terrain.voxel.karst`，依赖 `terrain.voxel.material`；v0.4 在 `FractureAnisotropyEnabled` 开启时把区域断层节理密度叠加到三维裂隙场：`fracture = clamp(fracture + 0.3·FractureDensity)`。
 
 **位置**：`EcoNext/Voxels/KarstChemicalWeatheringProcess.cs`  
 **接口**：`IChemicalWeatheringProcess`；`Id = terrain.voxel.karst`，`Version = 3`，依赖 `terrain.voxel.material`

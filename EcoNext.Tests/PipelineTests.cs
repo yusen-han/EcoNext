@@ -7,7 +7,7 @@ public sealed class PipelineTests
     public void DefaultPipelineImplementsEveryContract()
     {
         var pipeline = TerrainPipeline.CreateDefault();
-        Assert.HasCount(17, pipeline.Contracts);
+        Assert.HasCount(18, pipeline.Contracts);
         Assert.IsTrue(pipeline.Contracts.All(contract => contract.IsImplemented));
     }
 

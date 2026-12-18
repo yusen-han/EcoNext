@@ -7,15 +7,16 @@ EcoNext 是一个独立的 C# 程序化地形生成库（`.NET 11`）。它以�
 ## 特性概览
 
 - **分形噪声**：2D/3D Simplex 噪声、Fbm、Ridged 噪声、确定性哈希；Worley 细胞噪声仅用于板块构造系统。
-- **板块构造**：Worley 细胞划分岩石圈板块，判定会聚 / 张裂 / 转换边界与地幔柱热点，输出地壳性质、抬升沉降、火山与地震活动。
+- **板块构造**：Worley 细胞划分岩石圈板块，判定会聚 / 张裂 / 转换边界与地幔柱热点，输出地壳性质、抬升沉降、火山与地震活动；板块随地质时间平移与欧拉旋转，边界类型随时间改变，洋壳年龄驱动半空间冷却热沉降。
 - **宏观地形**：域扭曲分形场决定陆洋格局与海岸线；板块构造只作为地下应力与造山/火山的数据指导，经噪声平滑混合后放大或抑制既有地形，不直接决定陆洋边界。
-- **连续岩性分型**：由降水/蒸发、海陆位置、气温、火山、构造抬升、埋深与沉积供给平滑加权九种岩性的连续占比，无离散硬边界；力学、溶蚀、粒径与渗透性按占比加权。
-- **火山过程**：层状火山、盾状火山、破火山口与熔岩台地，写入火山岩性。
+- **连续岩性分型**：由降水/蒸发、海陆位置、气温、火山、构造抬升、埋深与沉积供给平滑加权 14 种岩性的连续占比，无离散硬边界；力学、溶蚀、粒径与渗透性按占比加权；埋深—温度—时间成岩变质演化并新增蒸发岩、含有机质泥岩、冲积物与洪积物；断层节理密度增强侵蚀与岩溶。
+- **岩浆房—喷发过程**：连续熔融供给、岩浆房压缩升压与破裂喷发旋回；宾汉熔岩流、库仑摩擦火山碎屑流、Stokes 火山灰沉降与顶板塌陷形成破火山口，形态由堆积与塌陷涌现，无形态模板。
+- **均衡**：Airy 均衡 + 岩石圈弹性薄板挠曲，剥蚀卸载回弹、沉积/火山加载沉降，并记录地壳根厚度。
 - **气候与大气**：解析式三圈环流（气压带、风带、湿度带）、地转风 + Ekman 偏转、大洋环流（风应力 Ekman 流 + 热盐流 + 中尺度涡旋）；气候模型叠加迎风坡抬升与雨影，输出降水、蒸发、气温、积雪与融雪。
 - **侵蚀、沉积与水文**：河流功率侵蚀 `E = K·A^m·S^n` 与 Exner 淤积、坡面扩散与安息角滑塌、SMB 风浪波功率海岸侵蚀、Glen 流变冰川与磨蚀、Bagnold 风成输沙、Darcy 稳态地下水与基流、优先队列填洼 + D8 汇流河网与湖泊。
 - **土壤与岩溶**：Heimsath 稳态成土厚度函数；灰岩溶蚀 + 三维裂隙网络 + 梁弯曲顶板塌陷形成溶洞。
 - **地质时间**：`WorldSettings.GeologicalTimeYears` 只调节各过程的迭代次数与强度，不切换地貌阶段；洞穴等特征随时间自然形成、成熟与塌陷消失。
-- **三维体素与压缩**：区块物理尺寸固定为 `64 m` 立方，统一精度完整生成 `N³` 采样 + 1 格 halo；输出按整块内容使用单样本、统一降采样或全精度表示，并可惰性上采样读取。内置 19 种材料。
+- **三维体素与压缩**：区块物理尺寸固定为 `64 m` 立方，统一精度完整生成 `N³` 采样 + 1 格 halo；输出按整块内容使用单样本、统一降采样或全精度表示，并可惰性上采样读取。内置 24 种材料。
 - **流式生成与缓存**：固定世界坐标的模拟区与输出区块分离，支持正负坐标动态扩展、并行流式生成、确定性缓存键与可替换存储接口。
 - **图形化查看器**：正上方正交投影 2D 地图（缩放、平移、种子与精度切换、16 个调试图层、低倍宏观概览）与透视投影 3D 地形视图；支持输出采样数、压缩误差诊断和无窗口截图。
 
@@ -134,17 +135,17 @@ dotnet run --project EcoNext.Headless -c Release -- --bench
 
 | 阶段 | 实现 | 契约 / 说明 |
 | --- | --- | --- |
-| 板块构造 | `PlateTectonicsModel` | `ITectonicModel` / `ITectonicProcess`，输出板块边界、抬升沉降、火山与地震活动 |
-| 宏观地形 | `ContinuousMacroTerrainModel` | `IMacroTerrainModel`，消费板块采样 |
-| 地质岩性 | `LayeredGeologyModel` | `IGeologyModel`，九种岩性连续占比 |
+| 板块构造 | `PlateTectonicsModel` | `ITectonicModel` / `ITectonicProcess`，输出板块边界、抬升沉降、火山与地震活动、洋壳年龄与热沉降 |
+| 宏观地形 | `ContinuousMacroTerrainModel` | `IMacroTerrainModel`，消费板块采样（含洋壳热沉降） |
+| 地质岩性 | `LayeredGeologyModel` | `IGeologyModel`，14 种岩性连续占比、成岩变质与断层节理密度 |
 | 气候 | `AnalyticClimateModel` | `IClimateModel`，消费大气与洋流采样 |
 | 大气 | `AnalyticAtmosphereModel` | `IAtmosphereModel` |
 | 洋流 | `AnalyticOceanCirculationModel` | `IOceanCirculationModel` |
 | 地下水（解析） | `AnalyticGroundwaterModel` | `IGroundwaterModel`，世界尺度点查询 |
-| 区域过程 | `RegionInitializationProcess` → `VolcanicProcess` → `FluvialErosionProcess` → `MassWastingProcess` → `CoastalErosionProcess` → `GlacialErosionProcess` → `AeolianErosionProcess` → `GroundwaterProcess` → `SurfaceHydrologyProcess` | 区域网格初始化、火山、侵蚀、风成、地下水、水文 |
+| 区域过程 | `RegionInitializationProcess` → `MagmaEruptionProcess` → `FluvialErosionProcess` → `MassWastingProcess` → `CoastalErosionProcess` → `GlacialErosionProcess` → `AeolianErosionProcess` → `GroundwaterProcess` → `SurfaceHydrologyProcess` → `IsostasyProcess` | 区域网格初始化、岩浆喷发、侵蚀、风成、地下水、水文、均衡 |
 | 体素过程 | `VoxelDensityProcess` → `VoxelMaterialProcess` → `KarstChemicalWeatheringProcess` | 密度、材料与土壤、岩溶洞穴 |
 
-默认配置：种子 `5`，地质时间 `1,000,000` 年，64 m 区块以 `16 m` 精度完整生成 `4³` 核心采样 + halo `1`，模拟区物理尺寸 `4096 m`、模拟间距 `16 m`、halo `384 m`，垂直范围 `-2048..4096 m`（96 个垂直区块），海平面 `0 m`。
+默认配置：种子 `5`，地质时间 `1,000,000` 年，64 m 区块以 `16 m` 精度完整生成 `4³` 核心采样 + halo `1`，模拟区物理尺寸 `4096 m`、模拟间距 `16 m`、halo `384 m`，垂直范围 `-2048..4096 m`（96 个垂直区块），海平面 `0 m`。v0.4 能力开关（板块演化、均衡、成岩变质、喷发物理、断层各向异性）默认全部开启；旧版形态模板火山与经验曲流偏移仅保留于 `TerrainPipeline.CreateLegacyV03()` 兼容管线。
 
 ## 扩展方式
 
@@ -163,7 +164,7 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 已定义的扩展契约：
 
 - 气候与耦合：`IClimateModel`、`IAtmosphereModel`、`IOceanCirculationModel`
-- 地质：`ITectonicProcess`、`ITectonicModel`、`IVolcanicProcess`
+- 地质：`ITectonicProcess`、`ITectonicModel`、`IVolcanicProcess`、`IIsostasyProcess`
 - 地貌过程：`IFluvialErosionProcess`、`IMassWastingProcess`、`IGlacialProcess`、`ICoastalProcess`、`IAeolianProcess`、`IChemicalWeatheringProcess`
 - 水文与沉积：`ISurfaceHydrologyModel`、`IGroundwaterModel`、`ISedimentTransportProcess`、`ISoilFormationProcess`
 - 数据存储：`IChunkStore`、`IWorldStateStore`
@@ -175,7 +176,8 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：分层架构、世界/区域/体素三级数据流、确定性、缓存与并行模型、扩展机制。
 - [docs/ALGORITHMS.md](docs/ALGORITHMS.md)：逐一讲解库内全部算法（噪声、板块构造、宏观地形、岩性、火山、大气、洋流、气候、侵蚀、水文、地下水、岩溶、体素、渲染等）。
 - [docs/API.md](docs/API.md)：公共 API、配置项、材料表、过程清单与使用示例。
-- [docs/ROADMAP.md](docs/ROADMAP.md)：版本计划（当前 v0.3 → v1.0 发布）。
+- [docs/ROADMAP.md](docs/ROADMAP.md)：版本计划（当前 v0.4 → v1.0 发布）。
+- [docs/PROCESS_AUTHENTICITY.md](docs/PROCESS_AUTHENTICITY.md)：v0.4 去伪模拟审计清单、处置结果与显式声明的能力缺口。
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md)：多精度生成、压缩与吞吐实测基线。
 - [CHANGELOG.md](CHANGELOG.md)：版本变更与过程基线更新记录。
 - [PRD.md](PRD.md)：产品定位、约束、实现范围与验收标准。

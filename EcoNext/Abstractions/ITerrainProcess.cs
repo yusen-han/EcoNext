@@ -20,6 +20,12 @@ public sealed record TerrainProcessCapabilities
 
     /// <summary>指示过程是否依赖非本地排水边界状态。</summary>
     public bool RequiresNonLocalDrainage { get; init; }
+
+    /// <summary>指示过程是否使用按地貌类型套用的形态模板；默认管线中的过程必须为 false。</summary>
+    public bool UsesMorphologyTemplate { get; init; }
+
+    /// <summary>声明尚未物理化的能力缺口（例如留待后续版本替换的经验关系）；完全物理化时为 null。</summary>
+    public string? UnimplementedScope { get; init; }
 }
 
 /// <summary>所有可注册地形模型与过程的公共元数据契约。</summary>

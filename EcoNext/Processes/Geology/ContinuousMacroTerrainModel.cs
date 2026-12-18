@@ -14,7 +14,7 @@ namespace EcoNext.Processes
         /// <inheritdoc/>
         public string Id => "terrain.macro.continuous";
         /// <inheritdoc/>
-        public int Version => 6;
+        public int Version => 7;
         /// <inheritdoc/>
         public IReadOnlyList<string> ProvidedFields { get; } = ["field.crust", "field.uplift", "field.base_level"];
 
@@ -49,6 +49,7 @@ namespace EcoNext.Processes
 
             double plateUplift = 0;
             double plateSubsidence = 0;
+            double thermalSubsidence = 0;
             if (_tectonics is not null)
             {
                 var plate = _tectonics.Sample(position, definition);
@@ -56,6 +57,9 @@ namespace EcoNext.Processes
                 var smoothing = 0.45 + 0.55 * stressNoise;
                 plateUplift = Noise.SmoothStep(0.05, 0.9, Noise.Clamp01(plate.UpliftRateMetersPerYear / 0.0095)) * smoothing;
                 plateSubsidence = Noise.SmoothStep(0.05, 0.9, Noise.Clamp01(plate.SubsidenceRateMetersPerYear / 0.005)) * smoothing;
+                // 洋壳热沉降：半空间冷却深度超出洋脊顶面部分使洋盆随年龄加深。
+                if (definition.Settings.TectonicEvolutionEnabled && plate.ThermalSubsidenceMeters > 0)
+                    thermalSubsidence = oceanicCrust * Math.Max(0, plate.ThermalSubsidenceMeters - 2500) * 0.45;
             }
 
             // 板块构造只提供地下应力、造山与火山活动的数据指导：放大或抑制既有连续地形的造山强度，
@@ -73,7 +77,7 @@ namespace EcoNext.Processes
             var ridgePower = Math.Pow(ridge, 2.05);
             var orogeny = uplift * landness * ridgePower * 4300;
             var plateau = uplift * landness * 260;
-            var tectonicRelief = orogeny + plateau - subsidence * (240 + 280 * continentalCrust);
+            var tectonicRelief = orogeny + plateau - subsidence * (240 + 280 * continentalCrust) - thermalSubsidence;
             var skeleton = baseElevation + tectonicRelief;
 
             // 近海平面处抑制起伏，避免海岸线破碎成零散岛屿与内陆水洼；内陆与深海保留完整细节。

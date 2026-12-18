@@ -102,6 +102,36 @@ public sealed record WorldSettings
     /// <summary>是否在完整生成后执行确定性整块减采样。</summary>
     public bool ChunkCompressionEnabled { get; init; } = true;
 
+    /// <summary>是否启用随时间演化的板块运动（关闭时退化为 v0.3 的静态板块场）。</summary>
+    public bool TectonicEvolutionEnabled { get; init; } = true;
+
+    /// <summary>是否启用 Airy 均衡与岩石圈挠曲补偿（关闭时不做均衡调整）。</summary>
+    public bool IsostasyEnabled { get; init; } = true;
+
+    /// <summary>是否启用埋深—温度—时间控制的成岩与变质演化及新增沉积岩性。</summary>
+    public bool DiagenesisEnabled { get; init; } = true;
+
+    /// <summary>是否启用岩浆房—喷发物理过程（关闭时默认管线不产生火山堆积）。</summary>
+    public bool EruptionPhysicsEnabled { get; init; } = true;
+
+    /// <summary>是否启用断层与节理各向异性对侵蚀和岩溶的影响。</summary>
+    public bool FractureAnisotropyEnabled { get; init; } = true;
+
+    /// <summary>岩石圈有效弹性厚度（米），用于挠曲均衡。</summary>
+    public double IsostasyElasticThicknessMeters { get; init; } = 20000;
+
+    /// <summary>地壳密度（kg/m³）。</summary>
+    public double CrustDensityKgPerCubicMeter { get; init; } = 2700;
+
+    /// <summary>地幔密度（kg/m³）。</summary>
+    public double MantleDensityKgPerCubicMeter { get; init; } = 3300;
+
+    /// <summary>地温梯度（K/m）。</summary>
+    public double GeothermalGradientKelvinPerMeter { get; init; } = 0.025;
+
+    /// <summary>显式时间步长（年）；零表示由地质时间自动划分，用于时间步收敛验证。</summary>
+    public double TimeStepYears { get; init; }
+
     /// <summary>减采样上采样视图允许的最大密度绝对误差（米）。</summary>
     public double CompressionDensityToleranceMeters { get; init; } = 0.25;
 
@@ -152,6 +182,20 @@ public sealed record WorldSettings
         if (!double.IsFinite(CompressionDensityToleranceMeters) || CompressionDensityToleranceMeters < 0 ||
             CompressionDensityToleranceMeters > WorldDefinition.ChunkPhysicalSizeMeters)
             throw new ArgumentOutOfRangeException(nameof(CompressionDensityToleranceMeters));
+        if (!double.IsFinite(IsostasyElasticThicknessMeters) || IsostasyElasticThicknessMeters < 0 ||
+            IsostasyElasticThicknessMeters > 200000)
+            throw new ArgumentOutOfRangeException(nameof(IsostasyElasticThicknessMeters));
+        if (!double.IsFinite(CrustDensityKgPerCubicMeter) || CrustDensityKgPerCubicMeter < 1500 ||
+            CrustDensityKgPerCubicMeter > 3500)
+            throw new ArgumentOutOfRangeException(nameof(CrustDensityKgPerCubicMeter));
+        if (!double.IsFinite(MantleDensityKgPerCubicMeter) ||
+            MantleDensityKgPerCubicMeter <= CrustDensityKgPerCubicMeter || MantleDensityKgPerCubicMeter > 4500)
+            throw new ArgumentOutOfRangeException(nameof(MantleDensityKgPerCubicMeter));
+        if (!double.IsFinite(GeothermalGradientKelvinPerMeter) || GeothermalGradientKelvinPerMeter < 0.005 ||
+            GeothermalGradientKelvinPerMeter > 0.2)
+            throw new ArgumentOutOfRangeException(nameof(GeothermalGradientKelvinPerMeter));
+        if (!double.IsFinite(TimeStepYears) || TimeStepYears < 0 || TimeStepYears > 1_000_000_000)
+            throw new ArgumentOutOfRangeException(nameof(TimeStepYears));
         if (MaxCacheSizeBytes < 0 || MaxCacheSizeBytes > 1_000_000_000_000)
             throw new ArgumentOutOfRangeException(nameof(MaxCacheSizeBytes));
         if (MaxConcurrentChunks < 1 || MaxConcurrentChunks > 256)
@@ -182,7 +226,14 @@ public sealed record WorldSettings
             BasePrecipitationMillimeters.ToString("R", CultureInfo.InvariantCulture),
             GeologicalTimeYears.ToString("R", CultureInfo.InvariantCulture),
             ChunkCompressionEnabled,
-            CompressionDensityToleranceMeters.ToString("R", CultureInfo.InvariantCulture));
+            CompressionDensityToleranceMeters.ToString("R", CultureInfo.InvariantCulture),
+            TectonicEvolutionEnabled, IsostasyEnabled, DiagenesisEnabled, EruptionPhysicsEnabled,
+            FractureAnisotropyEnabled,
+            IsostasyElasticThicknessMeters.ToString("R", CultureInfo.InvariantCulture),
+            CrustDensityKgPerCubicMeter.ToString("R", CultureInfo.InvariantCulture),
+            MantleDensityKgPerCubicMeter.ToString("R", CultureInfo.InvariantCulture),
+            GeothermalGradientKelvinPerMeter.ToString("R", CultureInfo.InvariantCulture),
+            TimeStepYears.ToString("R", CultureInfo.InvariantCulture));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 }

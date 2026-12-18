@@ -35,6 +35,11 @@ public sealed class RegionGrid
         Infiltration = new float[length];
         GroundwaterFlow = new float[length];
         WindDeposit = new float[length];
+        FractureDensity = new float[length];
+        IsostaticAdjustmentMeters = new float[length];
+        CrustalRootMeters = new float[length];
+        BurialTemperature = new float[length];
+        ThermalMaturity = new float[length];
     }
 
     /// <summary>获取模拟区坐标。</summary>
@@ -89,6 +94,28 @@ public sealed class RegionGrid
     public float[] GroundwaterFlow { get; }
     /// <summary>风成沉积厚度（米），0 表示无风成沉积。</summary>
     public float[] WindDeposit { get; }
+    /// <summary>断层与节理密度（0..1），影响侵蚀与岩溶各向异性。</summary>
+    public float[] FractureDensity { get; }
+    /// <summary>均衡调整量（米，向下为正的挠曲量）；零表示未做均衡补偿。</summary>
+    public float[] IsostaticAdjustmentMeters { get; }
+    /// <summary>地壳根厚度（米），由 Airy 均衡给出。</summary>
+    public float[] CrustalRootMeters { get; }
+    /// <summary>埋藏温度（摄氏度）。</summary>
+    public float[] BurialTemperature { get; }
+    /// <summary>热成熟度（0..1）。</summary>
+    public float[] ThermalMaturity { get; }
+    /// <summary>岩浆过程累计供给量（m³）。</summary>
+    public double MagmaSuppliedCubicMeters { get; set; }
+    /// <summary>岩浆过程累计喷发量（m³）。</summary>
+    public double MagmaEruptedCubicMeters { get; set; }
+    /// <summary>喷发结束时仍储存于岩浆房中的岩浆量（m³）。</summary>
+    public double MagmaStoredCubicMeters { get; set; }
+    /// <summary>在模拟区内堆积的喷发产物总量（m³）。</summary>
+    public double MagmaDepositedCubicMeters { get; set; }
+    /// <summary>输出模拟区（核心区外）的喷发产物量（m³）。</summary>
+    public double MagmaExportedCubicMeters { get; set; }
+    /// <summary>破火山口塌陷体积（m³）。</summary>
+    public double CalderaCollapseCubicMeters { get; set; }
 
     /// <summary>取得含 halo 网格坐标的连续数组索引。</summary>
     public int Index(int x, int y)

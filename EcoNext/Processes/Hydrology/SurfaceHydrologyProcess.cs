@@ -24,7 +24,7 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
     /// <inheritdoc/>
     public string Id => "terrain.hydrology.surface";
     /// <inheritdoc/>
-    public int Version => 8;
+    public int Version => 9;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine", "terrain.glacial.ice", "terrain.groundwater.recharge"];
@@ -32,7 +32,17 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
     public IReadOnlyList<string> ProvidedFields { get; } =
         ["region.drainage", "region.surface_water", "region.river_network"];
     /// <inheritdoc/>
-    public TerrainProcessCapabilities Capabilities { get; } = new() { RequiresNonLocalDrainage = true };
+    public TerrainProcessCapabilities Capabilities { get; } = new()
+    {
+        RequiresNonLocalDrainage = true,
+        UnimplementedScope = "Empirical hydraulic geometry (width/depth power laws) and D8 channel extraction; " +
+                             "Manning/shallow-water hydraulics and meander migration are scheduled for v0.5/v0.6."
+    };
+
+    /// <summary>
+    /// 是否启用 v0.3 兼容的曲流正弦偏移（伪模拟）；默认关闭，仅旧版兼容管线使用。
+    /// </summary>
+    public bool LegacyMeanderOffsetEnabled { get; init; }
 
     /// <inheritdoc/>
     public void Execute(RegionScaleContext context, CancellationToken cancellationToken)
@@ -171,11 +181,16 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
             var reach = (int)MathF.Ceiling((float)(radius + bank)) + 1;
             var surface = filled[cell];
             // 河道平面摆动（曲流）：沿程平滑噪声偏移河槽中心，打破 D8 路径的网格折线感。
+            // 这是经验形态偏移而非水动力学，默认关闭（v0.6 由弯道环流与岸体侵蚀涌现）；仅旧版兼容管线启用。
             var seed = settings.Seed;
             var worldX = x * horizontal;
             var worldY = y * horizontal;
-            var meanderX = 9.6 * Noise.Fbm2(worldX / 304.0, worldY / 304.0, seed + 811, 3) / horizontal;
-            var meanderY = 9.6 * Noise.Fbm2(worldX / 304.0 + 13.7, worldY / 304.0 - 5.3, seed + 823, 3) / horizontal;
+            var meanderX = LegacyMeanderOffsetEnabled
+                ? 9.6 * Noise.Fbm2(worldX / 304.0, worldY / 304.0, seed + 811, 3) / horizontal
+                : 0;
+            var meanderY = LegacyMeanderOffsetEnabled
+                ? 9.6 * Noise.Fbm2(worldX / 304.0 + 13.7, worldY / 304.0 - 5.3, seed + 823, 3) / horizontal
+                : 0;
             for (var dy = -reach; dy <= reach; dy++)
             for (var dx = -reach; dx <= reach; dx++)
             {

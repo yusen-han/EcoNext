@@ -18,7 +18,7 @@ public sealed class KarstChemicalWeatheringProcess : IChemicalWeatheringProcess,
     /// <inheritdoc/>
     public string Id => "terrain.voxel.karst";
     /// <inheritdoc/>
-    public int Version => 3;
+    public int Version => 4;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.material"];
     /// <inheritdoc/>
@@ -74,6 +74,9 @@ public sealed class KarstChemicalWeatheringProcess : IChemicalWeatheringProcess,
         if (dissolutionDepth <= 1e-4) return previous;
 
         var fracture = Noise.Fbm3(position.X / 220, position.Y / 220, position.Z / 140, settings.Seed + 151, 3) * 0.5 + 0.5;
+        // 断层与节理带提高裂隙密度，使岩溶沿构造薄弱带优先发育。
+        if (settings.FractureAnisotropyEnabled)
+            fracture = Noise.Clamp01(fracture + 0.3 * region.FractureDensity);
         if (fracture < FractureMinimum) return previous;
         var requiredWidth = ReferenceScaleMeters * (1 - fracture);
         if (dissolutionDepth < requiredWidth) return previous;

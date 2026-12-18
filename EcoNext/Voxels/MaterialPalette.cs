@@ -58,6 +58,16 @@ public static class VoxelMaterials
     public const ushort Marble = 17;
     /// <summary>片麻岩。</summary>
     public const ushort Gneiss = 18;
+    /// <summary>岩盐（石盐）。</summary>
+    public const ushort RockSalt = 19;
+    /// <summary>石膏。</summary>
+    public const ushort Gypsum = 20;
+    /// <summary>含有机质泥岩。</summary>
+    public const ushort OrganicMudstone = 21;
+    /// <summary>冲积物。</summary>
+    public const ushort Alluvium = 22;
+    /// <summary>洪积物。</summary>
+    public const ushort Proluvium = 23;
 }
 
 /// <summary>按稳定 ID 索引的体素材料集合。</summary>
@@ -110,6 +120,11 @@ public sealed class MaterialPalette
         new(VoxelMaterials.Andesite, "Andesite", 0.8, 0.03, 39),
         new(VoxelMaterials.Tuff, "Tuff", 0.3, 0.05, 32),
         new(VoxelMaterials.Marble, "Marble", 0.62, 0.82, 39),
-        new(VoxelMaterials.Gneiss, "Gneiss", 0.88, 0.01, 41)
+        new(VoxelMaterials.Gneiss, "Gneiss", 0.88, 0.01, 41),
+        new(VoxelMaterials.RockSalt, "Rock salt", 0.25, 0.95, 38),
+        new(VoxelMaterials.Gypsum, "Gypsum", 0.3, 0.75, 36),
+        new(VoxelMaterials.OrganicMudstone, "Organic mudstone", 0.3, 0.05, 30),
+        new(VoxelMaterials.Alluvium, "Alluvium", 0.12, 0.02, 28),
+        new(VoxelMaterials.Proluvium, "Proluvium", 0.22, 0.03, 36)
     ]);
 }

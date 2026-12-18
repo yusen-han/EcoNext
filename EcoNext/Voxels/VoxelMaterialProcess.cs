@@ -10,13 +10,15 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess, IVoxelSamplePr
     [
         VoxelMaterials.Granite, VoxelMaterials.Basalt, VoxelMaterials.Andesite, VoxelMaterials.Tuff,
         VoxelMaterials.Sandstone, VoxelMaterials.Limestone, VoxelMaterials.Shale,
-        VoxelMaterials.Marble, VoxelMaterials.Gneiss
+        VoxelMaterials.Marble, VoxelMaterials.Gneiss,
+        VoxelMaterials.RockSalt, VoxelMaterials.Gypsum, VoxelMaterials.OrganicMudstone,
+        VoxelMaterials.Alluvium, VoxelMaterials.Proluvium
     ];
 
     /// <inheritdoc/>
     public string Id => "terrain.voxel.material";
     /// <inheritdoc/>
-    public int Version => 8;
+    public int Version => 9;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.density"];
     /// <inheritdoc/>

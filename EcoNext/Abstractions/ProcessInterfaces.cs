@@ -79,5 +79,8 @@ public interface ISurfaceHydrologyModel : IRegionScaleProcess;
 /// <summary>泥沙输运区域过程的标记契约。</summary>
 public interface ISedimentTransportProcess : IRegionScaleProcess;
 
+/// <summary>均衡区域过程的标记契约。</summary>
+public interface IIsostasyProcess : IRegionScaleProcess;
+
 /// <summary>土壤形成体素过程的标记契约。</summary>
 public interface ISoilFormationProcess : IVoxelScaleProcess;

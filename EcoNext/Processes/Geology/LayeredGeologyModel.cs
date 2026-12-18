@@ -3,6 +3,7 @@ namespace EcoNext.Processes
     /// <summary>
     /// 连续岩性分型：由降水/蒸发、海陆位置、火山活动、构造抬升、埋深与沉积供给等物理条件平滑加权出各岩性的占比，
     /// 不产生离散硬边界；同一位置可同时存在多种岩性，体素按占比确定性地抽样。
+    /// 启用成岩变质时，岩性占比随埋藏温度—时间成熟度连续演化，并补充蒸发岩、含有机质泥岩、冲积物与洪积物。
     /// </summary>
     public sealed class LayeredGeologyModel : IGeologyModel
     {
@@ -10,13 +11,15 @@ namespace EcoNext.Processes
         [
             VoxelMaterials.Granite, VoxelMaterials.Basalt, VoxelMaterials.Andesite, VoxelMaterials.Tuff,
             VoxelMaterials.Sandstone, VoxelMaterials.Limestone, VoxelMaterials.Shale,
-            VoxelMaterials.Marble, VoxelMaterials.Gneiss
+            VoxelMaterials.Marble, VoxelMaterials.Gneiss,
+            VoxelMaterials.RockSalt, VoxelMaterials.Gypsum, VoxelMaterials.OrganicMudstone,
+            VoxelMaterials.Alluvium, VoxelMaterials.Proluvium
         ];
 
         /// <inheritdoc/>
         public string Id => "terrain.geology.layered";
         /// <inheritdoc/>
-        public int Version => 3;
+        public int Version => 4;
         /// <inheritdoc/>
         public IReadOnlyList<string> ProvidedFields { get; } = ["field.lithology", "field.resistance"];
 
@@ -24,12 +27,13 @@ namespace EcoNext.Processes
         public GeologySample Sample(GeologySampleContext context)
         {
             var definition = context.Definition;
-            var seed = definition.Settings.Seed;
+            var settings = definition.Settings;
+            var seed = settings.Seed;
             var p = context.Position;
             var macro = context.MacroTerrain;
             var tectonic = context.Tectonics ?? default;
             var climate = context.Climate;
-            var seaLevel = definition.Settings.SeaLevelMeters;
+            var seaLevel = settings.SeaLevelMeters;
 
             var surface = macro.InitialElevationMeters;
             var depth = Math.Max(0, surface - p.Z);
@@ -67,6 +71,19 @@ namespace EcoNext.Processes
                 orogenic * Noise.SmoothStep(150, 1200, depth) * (0.45 + 0.55 * (1 - moisture)) +
                 deep * 0.35 * (1 - macro.OceanicCrustFraction * 0.6) +
                 volcanic * 0.10 * nearSurface);
+
+            var burialTemperature = 0.0;
+            var maturity = 0.0;
+            var grade = 0.0;
+            if (settings.DiagenesisEnabled)
+            {
+                burialTemperature = DiagenesisPhysics.BurialTemperature(temperature, depth,
+                    settings.GeothermalGradientKelvinPerMeter);
+                maturity = DiagenesisPhysics.ThermalMaturity(burialTemperature, settings.GeologicalTimeYears);
+                grade = DiagenesisPhysics.MetamorphicGrade(maturity);
+                metamorphicGrade = Noise.Clamp01(metamorphicGrade * 0.45 + grade * 0.85);
+            }
+
             var metamorphic = 0.12 + 1.25 * metamorphicGrade;
             var intrusive = (0.18 + 0.70 * deep + 0.40 * orogenic) * (1 - 0.45 * metamorphicGrade) * (1 - 0.30 * marine);
             var sedimentary = (0.30 + 0.95 * grainSupply + 0.25 * nearSurface) * (0.30 + 0.70 * nearSurface) *
@@ -100,7 +117,58 @@ namespace EcoNext.Processes
             var marble = metamorphic * carbonate;
             var gneiss = metamorphic * (1 - carbonate);
 
-            var mix = new LithologyMix(granite, basalt, andesite, tuff, sandstone, limestone, shale, marble, gneiss);
+            double rockSalt = 0, gypsum = 0, organicMudstone = 0, alluvium = 0, proluvium = 0;
+            if (settings.DiagenesisEnabled)
+            {
+                // 蒸发岩：干旱受限浅海沉淀，从沉积总量中析出（岩盐/石膏按干旱度分配），高温变质后脱水消失。
+                var evaporitePotential = DiagenesisPhysics.EvaporitePotential(arid, shallowSea, grade);
+                var evaporite = sedimentary * 0.45 * evaporitePotential;
+                var saltShare = Noise.SmoothStep(0.45, 0.9, arid);
+                rockSalt = evaporite * saltShare;
+                gypsum = evaporite * (1 - saltShare);
+                var afterEvaporite = sedimentary > 1e-9 ? (sedimentary - evaporite) / sedimentary : 1;
+                sandstone *= afterEvaporite;
+                shale *= afterEvaporite;
+                limestone *= afterEvaporite;
+                sedimentary -= evaporite;
+
+                // 碎屑沉积内部再分配：含有机质泥岩（细粒缺氧）、冲积物（低地近地表）、洪积物（造山带陡坡）。
+                var clastic = sandstone + shale;
+                var anoxia = Noise.Clamp01(Noise.SmoothStep(0.15, 0.55, moisture) *
+                                           (1 - Noise.SmoothStep(0.2, 0.6, layer)) * (0.4 + 0.6 * shallowSea));
+                organicMudstone = clastic * 0.55 * (1 - sandShare) * anoxia *
+                                  (1 - Noise.SmoothStep(0.25, 0.6, maturity));
+                var lowland = Noise.Clamp01(Noise.SmoothStep(1400, 150, elevationAboveSea) * (1 - orogenic) *
+                                            (1 - marine) * nearSurface * (0.4 + 0.6 * grainSupply));
+                alluvium = clastic * 0.35 * lowland;
+                var piedmont = Noise.Clamp01(orogenic * nearSurface * (0.3 + 0.7 * grainSupply) * (1 - 0.7 * lowland));
+                proluvium = clastic * 0.25 * piedmont;
+
+                var carving = organicMudstone + alluvium + proluvium;
+                var maximumCarve = clastic * 0.85;
+                if (carving > maximumCarve)
+                {
+                    var scale = maximumCarve / carving;
+                    organicMudstone *= scale;
+                    alluvium *= scale;
+                    proluvium *= scale;
+                    carving = maximumCarve;
+                }
+
+                var retained = clastic > 1e-9 ? (clastic - carving) / clastic : 1;
+                sandstone *= retained;
+                shale *= retained;
+                sedimentary -= carving;
+            }
+
+            var mix = new LithologyMix(granite, basalt, andesite, tuff, sandstone, limestone, shale, marble, gneiss)
+            {
+                RockSalt = rockSalt,
+                Gypsum = gypsum,
+                OrganicMudstone = organicMudstone,
+                Alluvium = alluvium,
+                Proluvium = proluvium
+            };
             var dominant = mix.DominantMaterialId();
             double hardness = 0, solubility = 0, talus = 0, grain = 0, permeability = 0;
             foreach (var material in MixMaterials)
@@ -117,11 +185,25 @@ namespace EcoNext.Processes
 
             hardness = Noise.Clamp01(hardness + Noise.SmoothStep(0, 1500, depth) * 0.04);
             var grainSize = Math.Clamp(grain + grainSupply * 0.003 + (1 - layer) * 0.002, 0.0001, 0.08);
+
+            var fractureDensity = 0.0;
+            if (settings.FractureAnisotropyEnabled)
+            {
+                var strain = Noise.Clamp01((Math.Abs(tectonic.ConvergenceRate) + tectonic.ShearRate) / 0.06);
+                var brittleness = 1 - 0.5 * Math.Max(0, hardness - 0.5);
+                fractureDensity = Noise.Clamp01((0.2 + 0.8 * strain) * (0.35 + 0.65 * orogenic) * brittleness *
+                                                 (1 - 0.5 * moisture));
+            }
+
             return new GeologySample(hardness, solubility, talus, stratigraphic, dominant, grainSize)
             {
                 Lithology = Lithology.Classify(dominant),
                 LithologyMix = mix,
-                Permeability = Noise.Clamp01(permeability)
+                Permeability = Noise.Clamp01(permeability),
+                BurialTemperatureCelsius = burialTemperature,
+                ThermalMaturity = maturity,
+                MetamorphicGrade = grade,
+                FractureDensity = fractureDensity
             };
         }
     }

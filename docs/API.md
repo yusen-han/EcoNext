@@ -38,6 +38,16 @@ public static TerrainWorld Create(
 | `PrevailingWind` | `Vector2` | `(0.8, 0.6)` 归一化 | 盛行风方向 |
 | `BasePrecipitationMillimeters` | `double` | `1000` | 基准年降水量 |
 | `GeologicalTimeYears` | `double` | `1_000_000` | 地质演化时间（0..1e9） |
+| `TectonicEvolutionEnabled` | `bool` | `true` | 板块随地质时间平移/旋转演化与洋壳热沉降；false 退化为静态板块场 |
+| `IsostasyEnabled` | `bool` | `true` | Airy 均衡 + 岩石圈挠曲补偿 |
+| `DiagenesisEnabled` | `bool` | `true` | 埋藏温度—时间成岩变质与新岩性（蒸发岩/有机质泥岩/冲积物/洪积物） |
+| `EruptionPhysicsEnabled` | `bool` | `true` | 岩浆房—喷发物理过程（关闭时默认管线不产生火山堆积） |
+| `FractureAnisotropyEnabled` | `bool` | `true` | 断层节理密度影响河流侵蚀与岩溶 |
+| `IsostasyElasticThicknessMeters` | `double` | `20000` | 岩石圈有效弹性厚度 Te（0..200000 m） |
+| `CrustDensityKgPerCubicMeter` | `double` | `2700` | 地壳密度（1500..3500） |
+| `MantleDensityKgPerCubicMeter` | `double` | `3300` | 地幔密度（大于地壳密度且 ≤4500） |
+| `GeothermalGradientKelvinPerMeter` | `double` | `0.025` | 地温梯度（0.005..0.2 K/m） |
+| `TimeStepYears` | `double` | `0` | 显式时间步长（年）；0 为自动，用于时间步收敛验证 |
 | `MaxConcurrentChunks` | `int` | `CPU/2` | 并行流式生成最大并发（1..256） |
 
 `ChunkSize`、`HorizontalVoxelSizeMeters`、`VerticalVoxelSizeMeters`、`RegionSizeInChunks`、`RegionHaloSize` 是兼容配置入口，内部统一换算到上述物理模型。`Validate()` 检查全部范围、归一化采样数和数组尺寸。`TerrainWorld.Create` 自动调用 `Validate()`。
@@ -78,7 +88,9 @@ public static TerrainWorld Create(
 
 ### RegionSample 字段
 
-`ElevationMeters`、`WaterSurfaceElevationMeters`、`WaterDepthMeters`、`Flow`、`Slope`、`RockHardness`、`RockSolubility`、`TalusAngleDegrees`、`StratigraphicCoordinate`、`BedrockMaterialId`、`SedimentGrainSizeMeters`、`PrecipitationMillimetersPerYear`、`TemperatureCelsius`；以及 init 属性 `GlacierIceThicknessMeters`、`VolcanicThicknessMeters`、`EvaporationMillimetersPerYear`、`Permeability`、`WaterTableElevationMeters`、`InfiltrationMillimetersPerYear`（mm/yr 水当量）、`WindDepositMeters`。
+`ElevationMeters`、`WaterSurfaceElevationMeters`、`WaterDepthMeters`、`Flow`、`Slope`、`RockHardness`、`RockSolubility`、`TalusAngleDegrees`、`StratigraphicCoordinate`、`BedrockMaterialId`、`SedimentGrainSizeMeters`、`PrecipitationMillimetersPerYear`、`TemperatureCelsius`；以及 init 属性 `GlacierIceThicknessMeters`、`VolcanicThicknessMeters`、`EvaporationMillimetersPerYear`、`Permeability`、`WaterTableElevationMeters`、`InfiltrationMillimetersPerYear`（mm/yr 水当量）、`WindDepositMeters`、`FractureDensity`、`BurialTemperatureCelsius`、`ThermalMaturity`、`CrustalRootThicknessMeters`、`IsostaticAdjustmentMeters`（向下为正的挠曲量）。
+
+`RegionGrid` 另暴露火山质量收支标量：`MagmaSuppliedCubicMeters`、`MagmaEruptedCubicMeters`、`MagmaStoredCubicMeters`、`MagmaDepositedCubicMeters`、`MagmaExportedCubicMeters`、`CalderaCollapseCubicMeters`，供自定义区域过程读取。
 
 ## 3. 体素数据
 
@@ -143,21 +155,27 @@ public static TerrainWorld Create(
 | 16 | `Tuff` | Tuff | 0.30 | 0.05 | 32 | |
 | 17 | `Marble` | Marble | 0.62 | 0.82 | 39 | |
 | 18 | `Gneiss` | Gneiss | 0.88 | 0.01 | 41 | |
+| 19 | `RockSalt` | Rock salt | 0.25 | 0.95 | 38 | |
+| 20 | `Gypsum` | Gypsum | 0.30 | 0.75 | 36 | |
+| 21 | `OrganicMudstone` | Organic mudstone | 0.30 | 0.05 | 30 | |
+| 22 | `Alluvium` | Alluvium | 0.12 | 0.02 | 28 | |
+| 23 | `Proluvium` | Proluvium | 0.22 | 0.03 | 36 | |
 
-`MaterialPalette.Default` 提供上表全部 19 种材料；自定义调色板必须包含 ID 0 的空气，ID 不得重复，名称不得为空。`Get(id)` 未知 ID 抛出 `ArgumentOutOfRangeException`。
+`MaterialPalette.Default` 提供上表全部 24 种材料；自定义调色板必须包含 ID 0 的空气，ID 不得重复，名称不得为空。`Get(id)` 未知 ID 抛出 `ArgumentOutOfRangeException`。
 
-岩性物性表（`Lithology.cs`，用于岩性分型加权与过程参数）：每种岩石另有粒径（m）与渗透性（0..1），例如花岗岩 `(0.03, 0.05)`、玄武岩 `(0.025, 0.16)`、安山岩 `(0.02, 0.12)`、凝灰岩 `(0.006, 0.42)`、砂岩 `(0.008, 0.55)`、石灰岩 `(0.004, 0.50)`、页岩 `(0.0008, 0.08)`、大理岩 `(0.02, 0.14)`、片麻岩 `(0.025, 0.04)`。
+岩性物性表（`Lithology.cs`，用于岩性分型加权与过程参数）：每种岩石另有粒径（m）与渗透性（0..1），例如花岗岩 `(0.03, 0.05)`、玄武岩 `(0.025, 0.16)`、安山岩 `(0.02, 0.12)`、凝灰岩 `(0.006, 0.42)`、砂岩 `(0.008, 0.55)`、石灰岩 `(0.004, 0.50)`、页岩 `(0.0008, 0.08)`、大理岩 `(0.02, 0.14)`、片麻岩 `(0.025, 0.04)`、岩盐 `(0.01, 0.02)`、石膏 `(0.008, 0.05)`、含有机质泥岩 `(0.0006, 0.06)`、冲积物 `(0.006, 0.45)`、洪积物 `(0.03, 0.35)`。
 
 ## 4. 采样结构
 
 - `MacroTerrainSample(CrustalThicknessMeters, OceanicCrustFraction, UpliftRateMetersPerYear, SubsidenceRateMetersPerYear, BaseLevelMeters, ReliefPotential, SedimentSupply, InitialElevationMeters)`
-- `TectonicSample(PlateId, BoundaryKind, BoundaryDistanceMeters, ConvergenceRate, ShearRate, OceanicCrustFraction, CrustalThicknessMeters, UpliftRateMetersPerYear, SubsidenceRateMetersPerYear, VolcanicActivity, SeismicActivity)`，`PlateBoundaryKind ∈ { Interior, Divergent, Convergent, Transform }`
+- `TectonicSample(PlateId, BoundaryKind, BoundaryDistanceMeters, ConvergenceRate, ShearRate, OceanicCrustFraction, CrustalThicknessMeters, UpliftRateMetersPerYear, SubsidenceRateMetersPerYear, VolcanicActivity, SeismicActivity)`，init 属性 `OceanicCrustAgeYears`、`ThermalSubsidenceMeters`；`PlateBoundaryKind ∈ { Interior, Divergent, Convergent, Transform }`
 - `AtmosphereSample(TemperatureCelsius, PressurePascals, RelativeHumidity, WindMetersPerSecond)`
 - `ClimateSample(TemperatureCelsius, PressurePascals, RelativeHumidity, WindMetersPerSecond, PrecipitationMillimetersPerYear, EvaporationMillimetersPerYear, SnowAccumulationMillimetersPerYear, SnowMeltMillimetersPerYear)`
 - `OceanCurrentSample(CurrentMetersPerSecond, TemperatureCelsius, Salinity)`
 - `GroundwaterSample(WaterTableElevationMeters, Saturation, FlowMetersPerYear)`
-- `GeologySample(Hardness, Solubility, TalusAngleDegrees, StratigraphicCoordinate, BedrockMaterialId, SedimentGrainSizeMeters)`，init 属性 `Lithology`、`LithologyMix`、`Permeability`
-- `LithologyMix(Granite, Basalt, Andesite, Tuff, Sandstone, Limestone, Shale, Marble, Gneiss)`：`Get(materialId)`、`Total`、`DominantMaterialId()`
+- `GeologySample(Hardness, Solubility, TalusAngleDegrees, StratigraphicCoordinate, BedrockMaterialId, SedimentGrainSizeMeters)`，init 属性 `Lithology`、`LithologyMix`、`Permeability`、`BurialTemperatureCelsius`、`ThermalMaturity`、`MetamorphicGrade`、`FractureDensity`
+- `LithologyMix(Granite, Basalt, Andesite, Tuff, Sandstone, Limestone, Shale, Marble, Gneiss)`，init 属性 `RockSalt`、`Gypsum`、`OrganicMudstone`、`Alluvium`、`Proluvium`：`Get(materialId)`、`Total`、`DominantMaterialId()`
+- 物理模型静态类：`DiagenesisPhysics`（`BurialTemperature`、`ThermalTimeIndex`、`ThermalMaturity`、`MetamorphicGrade`、`EvaporitePotential`）、`IsostasyPhysics`（`AiryDeflectionMeters`、`FlexuralRigidity`、`FlexuralLengthMeters`、`SolveFlexural`）、`MagmaEruptionPhysics`（`SilicaFraction`、`VolatileMassFraction`、`YieldStrengthPascals`、`LavaFlowThicknessMeters`、`LavaRunoutMeters`、`ExplosiveFraction`、`AshSettlingVelocity`、`AshFallLengthMeters`）
 - 上下文：`GeologySampleContext(Definition, Position, MacroTerrain){ Tectonics, Climate }`、`ClimateSampleContext(Definition, Position, Time, OceanicCrustFraction, UpwindSlope, UpwindOceanicFraction){ Ocean, Atmosphere }`、`GroundwaterSampleContext(Definition, Position, SurfaceElevationMeters, RockSolubility, PrecipitationMillimetersPerYear)`
 - 边界：`BoundaryFlux(WaterFlow, SedimentFlow, WaterSurfaceElevationMeters, DirectionX, DirectionY)`、`RegionBoundaryState(Coordinate, West, East, South, North)`、`RegionMassBalance(Eroded, Deposited, Exported, Suspended, BoundaryAdjustment, Residual)`
 
@@ -165,25 +183,28 @@ public static TerrainWorld Create(
 
 | 契约 | 层级 | 默认实现 | Id / Version |
 | --- | --- | --- | --- |
-| `IMacroTerrainModel` | 世界 | `ContinuousMacroTerrainModel` | `terrain.macro.continuous` v6 |
-| `ITectonicModel` + `ITectonicProcess` | 世界 | `PlateTectonicsModel` | `terrain.tectonic.plates` v1 |
-| `IGeologyModel` | 世界 | `LayeredGeologyModel` | `terrain.geology.layered` v3 |
+| `IMacroTerrainModel` | 世界 | `ContinuousMacroTerrainModel` | `terrain.macro.continuous` v7 |
+| `ITectonicModel` + `ITectonicProcess` | 世界 | `PlateTectonicsModel` | `terrain.tectonic.plates` v2 |
+| `IGeologyModel` | 世界 | `LayeredGeologyModel` | `terrain.geology.layered` v4 |
 | `IAtmosphereModel` | 世界 | `AnalyticAtmosphereModel` | `terrain.atmosphere.analytic` v2 |
 | `IOceanCirculationModel` | 世界 | `AnalyticOceanCirculationModel` | `terrain.ocean.analytic` v2 |
 | `IClimateModel` | 世界 | `AnalyticClimateModel` | `terrain.climate.analytic` v4 |
 | `IGroundwaterModel` | 世界 | `AnalyticGroundwaterModel` | `terrain.groundwater.analytic` v1 |
-| `IVolcanicProcess` | 区域 | `VolcanicProcess` | `terrain.volcanic.arcs` v3 |
-| `IRegionScaleProcess`（初始化） | 区域 | `RegionInitializationProcess` | `terrain.region.initialize` v2 |
-| `IFluvialErosionProcess` + `ISedimentTransportProcess` | 区域 | `FluvialErosionProcess` | `terrain.erosion.fluvial` v6 |
+| `IVolcanicProcess` | 区域 | `MagmaEruptionProcess` | `terrain.volcanic.eruption` v1 |
+| `IRegionScaleProcess`（初始化） | 区域 | `RegionInitializationProcess` | `terrain.region.initialize` v3 |
+| `IFluvialErosionProcess` + `ISedimentTransportProcess` | 区域 | `FluvialErosionProcess` | `terrain.erosion.fluvial` v7 |
 | `IMassWastingProcess` | 区域 | `MassWastingProcess` | `terrain.erosion.mass_wasting` v4 |
 | `ICoastalProcess` | 区域 | `CoastalErosionProcess` | `terrain.coastal.marine` v4 |
 | `IGlacialProcess` | 区域 | `GlacialErosionProcess` | `terrain.glacial.ice` v3 |
 | `IAeolianProcess` | 区域 | `AeolianErosionProcess` | `terrain.erosion.aeolian` v3 |
 | `IGroundwaterModel` 区域过程 | 区域 | `GroundwaterProcess` | `terrain.groundwater.recharge` v3 |
-| `ISurfaceHydrologyModel` | 区域 | `SurfaceHydrologyProcess` | `terrain.hydrology.surface` v8 |
+| `ISurfaceHydrologyModel` | 区域 | `SurfaceHydrologyProcess` | `terrain.hydrology.surface` v9 |
+| `IIsostasyProcess` | 区域 | `IsostasyProcess` | `terrain.geology.isostasy` v1 |
 | `IVoxelScaleProcess` + `IVoxelSampleProcess`（密度） | 体素 | `VoxelDensityProcess` | `terrain.voxel.density` v4 |
-| `ISoilFormationProcess` + `IVoxelSampleProcess`（材料） | 体素 | `VoxelMaterialProcess` | `terrain.voxel.material` v8 |
-| `IChemicalWeatheringProcess` + `IVoxelSampleProcess` | 体素 | `KarstChemicalWeatheringProcess` | `terrain.voxel.karst` v3 |
+| `ISoilFormationProcess` + `IVoxelSampleProcess`（材料） | 体素 | `VoxelMaterialProcess` | `terrain.voxel.material` v9 |
+| `IChemicalWeatheringProcess` + `IVoxelSampleProcess` | 体素 | `KarstChemicalWeatheringProcess` | `terrain.voxel.karst` v4 |
+
+旧版 `VolcanicProcess`（`terrain.volcanic.arcs` v3，形态模板）不注册于默认管线，仅用于 `TerrainPipeline.CreateLegacyV03()` 兼容管线，能力标记 `UsesMorphologyTemplate = true`。
 
 所有过程实现 `ITerrainProcess`：
 
@@ -198,7 +219,7 @@ public interface ITerrainProcess
 }
 ```
 
-`TerrainProcessCapabilities`：`IsImplemented`（默认 true）、`SupportsSeasons`、`SupportsWeather`、`SupportsOceanCoupling`、`RequiresNonLocalDrainage`。
+`TerrainProcessCapabilities`：`IsImplemented`（默认 true）、`SupportsSeasons`、`SupportsWeather`、`SupportsOceanCoupling`、`RequiresNonLocalDrainage`、`UsesMorphologyTemplate`（默认管线必须为 false）、`UnimplementedScope`（尚未物理化的能力缺口说明）。
 
 层级执行接口：`IWorldScaleProcess.Execute(WorldScaleContext, CancellationToken)`、`IRegionScaleProcess.Execute(RegionScaleContext, CancellationToken)`、`IVoxelScaleProcess.Execute(VoxelBuildContext, CancellationToken)`。
 
@@ -219,6 +240,7 @@ var pipeline = TerrainPipelineBuilder.CreateDefault()
 - 过程管理：`AddWorldScaleProcess`、`AddRegionScaleProcess`、`AddVoxelScaleProcess`、`ReplaceRegionProcess(id, process)`、`ReplaceVoxelProcess(id, process)`、`RemoveProcess(id)`。
 - `Build()` 校验重复 ID、字段冲突、缺失依赖与循环依赖；错误以 `InvalidOperationException`/`ArgumentException` 抛出。
 - `TerrainPipeline` 属性：各模型引用、`MaterialPalette`、`WorldScaleProcesses`、`RegionScaleProcesses`、`VoxelScaleProcesses`、`Contracts`、`Fingerprint`。
+- `TerrainPipeline.CreateLegacyV03()` / `TerrainPipelineBuilder.CreateLegacyV03()`：v0.3 兼容管线（含旧版形态模板火山与曲流经验偏移），仅用于回归验证，配合关闭全部 v0.4 能力开关的 `WorldSettings` 可复现 v0.3 输出。
 
 ### 自定义过程示例
 

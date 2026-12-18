@@ -26,8 +26,8 @@
                                 │ RegionSampler / RegionBoundaryState
 ┌───────────────────────────────▼──────────────────────────────────────┐
 │ 区域层 RegionScaleContext / RegionGrid                                │
-│  固定世界坐标的模拟区（RegionSize × RegionSize + halo）：初始化 → 火山  │
-│  → 河流侵蚀 → 滑塌 → 海岸 → 冰川 → 风成 → 地下水 → 地表水文           │
+│  固定世界坐标的模拟区（RegionSize × RegionSize + halo）：初始化 → 岩浆喷发  │
+│  → 河流侵蚀 → 滑塌 → 海岸 → 冰川 → 风成 → 地下水 → 地表水文 → 均衡      │
 └───────────────────────────────┬──────────────────────────────────────┘
                                 │ TerrainRegionData / RegionSample
 ┌───────────────────────────────▼──────────────────────────────────────┐
@@ -46,7 +46,7 @@
 
 ### 2.2 区域层
 
-- `RegionGrid`：`(RegionSize + 2·Halo)²` 的二维高度/属性网格，包含高程、基准高程、硬度、溶解度、安息角、地层坐标、基岩材料、粒径、降水、气温、蒸发、渗透性、地下水位、入渗、地下水流量、地表水深度/水面、流量、冰川厚度/融水、火山厚度、风积厚度等字段。
+- `RegionGrid`：`(RegionSize + 2·Halo)²` 的二维高度/属性网格，包含高程、基准高程、硬度、溶解度、安息角、地层坐标、基岩材料、粒径、降水、气温、蒸发、渗透性、地下水位、入渗、地下水流量、地表水深度/水面、流量、冰川厚度/融水、火山厚度、风积厚度、断层节理密度、均衡调整量、地壳根厚度、埋藏温度、热成熟度等字段，以及火山质量收支标量（岩浆供给/喷发/储存/堆积/输出/破火山口塌陷体积）。
 - `RegionScaleContext`：区域过程共享上下文，包含 `World`、`Coordinate`、`Grid`、`Boundaries` 与可写的 `MassBalance`。
 - `TerrainRegionData`：区域求解完成后只复制核心区（不含 halo）的字段，供 `RegionSampler` 按全局采样坐标读取。
 
@@ -133,7 +133,7 @@
 - `Version`：行为或输出变化时递增，进入管线指纹。
 - `Dependencies`：依赖的过程 ID 列表。
 - `ProvidedFields`：提供的字段名，用于冲突检测。
-- `Capabilities`：`IsImplemented`、`SupportsSeasons`、`SupportsWeather`、`SupportsOceanCoupling`、`RequiresNonLocalDrainage`。
+- `Capabilities`：`IsImplemented`、`SupportsSeasons`、`SupportsWeather`、`SupportsOceanCoupling`、`RequiresNonLocalDrainage`、`UsesMorphologyTemplate`（默认管线必须为 false）、`UnimplementedScope`（显式声明的能力缺口）。
 
 ### 6.2 构建期校验
 
@@ -148,7 +148,7 @@
 
 ### 6.3 契约报告
 
-`TerrainPipeline.Contracts` 对 17 个契约接口逐一报告是否存在 `Capabilities.IsImplemented = true` 的注册实现。默认管线全部为 `IsImplemented = true`。未实现的自然过程应保留接口并如实报告，不得以空实现冒充。
+`TerrainPipeline.Contracts` 对 18 个契约接口逐一报告是否存在 `Capabilities.IsImplemented = true` 的注册实现。默认管线全部为 `IsImplemented = true`，且不存在 `UsesMorphologyTemplate = true` 的过程（审计清单见 [PROCESS_AUTHENTICITY.md](PROCESS_AUTHENTICITY.md)）。未实现的自然过程应保留接口并如实报告，不得以空实现冒充。
 
 ### 6.4 扩展方式
 
@@ -173,7 +173,13 @@
 - `Iterations = clamp(round(baseIterations * sqrt(Scale)), 1, maxIterations)`；
 - `StepYears = GeologicalTimeYears / iterations`（地质时间为 0 时为 0）。
 
-时间只改变迭代次数、单步年数或强度系数，不切换地貌阶段或类型。各过程的具体用法见 ALGORITHMS.md。
+时间只改变迭代次数、单步年数或强度系数，不切换地貌阶段或类型；`WorldSettings.TimeStepYears` 可显式固定时间步长用于时间步收敛验证。各过程的具体用法见 ALGORITHMS.md。
+
+## 8.1 v0.4 能力开关与兼容管线
+
+- `WorldSettings` 新增开关：`TectonicEvolutionEnabled`、`IsostasyEnabled`、`DiagenesisEnabled`、`EruptionPhysicsEnabled`、`FractureAnisotropyEnabled`（默认均开启）及物理参数 `IsostasyElasticThicknessMeters`、`CrustDensityKgPerCubicMeter`、`MantleDensityKgPerCubicMeter`、`GeothermalGradientKelvinPerMeter`、`TimeStepYears`。
+- 默认管线注册 `MagmaEruptionProcess` 与 `IsostasyProcess`，不再注册形态模板 `VolcanicProcess`；地表水文默认关闭曲流经验偏移。
+- `TerrainPipeline.CreateLegacyV03()` 保留旧实现，配合全部开关关闭可逐区块复现 v0.3 输出，用于回归测试。
 
 ## 9. 查看器与无窗口工具
 

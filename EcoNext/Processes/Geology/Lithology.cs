@@ -21,6 +21,11 @@ internal static class Lithology
         VoxelMaterials.Sandstone => new(0.48, 0.08, 34, 0.008, 0.55),
         VoxelMaterials.Limestone => new(0.58, 0.90, 38, 0.004, 0.50),
         VoxelMaterials.Shale => new(0.35, 0.04, 29, 0.0008, 0.08),
+        VoxelMaterials.RockSalt => new(0.25, 0.95, 38, 0.01, 0.02),
+        VoxelMaterials.Gypsum => new(0.30, 0.75, 36, 0.008, 0.05),
+        VoxelMaterials.OrganicMudstone => new(0.30, 0.05, 30, 0.0006, 0.06),
+        VoxelMaterials.Alluvium => new(0.12, 0.02, 28, 0.006, 0.45),
+        VoxelMaterials.Proluvium => new(0.22, 0.03, 36, 0.03, 0.35),
         _ => new(0.5, 0.05, 35, 0.005, 0.25)
     };
 

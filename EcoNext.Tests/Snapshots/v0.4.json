@@ -1,0 +1,125 @@
+{
+  "SchemaVersion": 1,
+  "WorldFingerprint": "E8FFC7D5C3179901B50135FB71701087A11566D57F53097B6E0CE4312EB92D79:9E47AF6E5D9635A5BAF16543207523A55CED3702123DCD417DD3CD26BE84899A",
+  "Region": {
+    "SampleCount": 65536,
+    "LandCount": 52509,
+    "RiverCount": 215,
+    "MaximumElevationMeters": 1098.563720703125,
+    "MeanElevationMeters": 237.25186354417224,
+    "MeanPrecipitationMillimetersPerYear": 1283.289159920998
+  },
+  "Chunks": [
+    {
+      "Coordinate": {
+        "X": 0,
+        "Y": 0,
+        "Z": 32
+      },
+      "Sha256": "DB2CDD2A213CFE57DDAD28D56E1DBD2401B29DAF10BCF1585ACFBA1316BD654C",
+      "OutputSamples": 4,
+      "RepresentationKind": "Full",
+      "ContentFingerprint": "ABB1D01DEEF1BB7288E06480F898D3CA034B8A392BEA403DD3E68F218DB0D1E8",
+      "MaterialCounts": [
+        0,
+        0,
+        0,
+        0,
+        47,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        17,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "Coordinate": {
+        "X": -1,
+        "Y": -1,
+        "Z": 32
+      },
+      "Sha256": "7A36C22D99D38D9A4CB0603598BECDA1B99CF5423B1572769D6A42B099D23368",
+      "OutputSamples": 4,
+      "RepresentationKind": "Full",
+      "ContentFingerprint": "2C93FBDC2A62AB5E0B0D4424CD987D5306058E1762DF2180AC8D95158F22CF48",
+      "MaterialCounts": [
+        0,
+        0,
+        0,
+        0,
+        64,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "Coordinate": {
+        "X": 1,
+        "Y": -1,
+        "Z": 32
+      },
+      "Sha256": "7AA0D1656DF38244F73D9D3169D7943D8B6FFE6CDF73866D6131BCB9E3FC9DC5",
+      "OutputSamples": 4,
+      "RepresentationKind": "Full",
+      "ContentFingerprint": "4A70EAEC1667DE33DF085D35C2E7D13A24F8AA8372221E39D7CF07CDDAC8F016",
+      "MaterialCounts": [
+        0,
+        0,
+        0,
+        0,
+        56,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        8,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ]
+}

@@ -1,8 +1,9 @@
 namespace EcoNext.Processes;
 
 /// <summary>
-/// 火山过程：在会聚俯冲带、张裂带与地幔柱热点上生成火山机构（层状火山、盾状火山、破火山口）
-/// 与熔岩台地，并写入火山岩性（玄武岩/安山岩/凝灰岩）及其力学性质。
+/// 旧版火山过程（v0.3 兼容）：按火山类型套用层状火山/盾状火山/破火山口形态模板并写入熔岩台地。
+/// 该实现包含形态模板，不再注册到默认管线，仅供 <see cref="TerrainPipelineBuilder.CreateLegacyV03"/> 复现 v0.3 输出；
+/// 默认管线使用物理化的 <see cref="MagmaEruptionProcess"/>。
 /// </summary>
 public sealed class VolcanicProcess : IVolcanicProcess
 {
@@ -14,6 +15,12 @@ public sealed class VolcanicProcess : IVolcanicProcess
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.region.initialize"];
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.volcanism"];
+    /// <inheritdoc/>
+    public TerrainProcessCapabilities Capabilities { get; } = new()
+    {
+        UsesMorphologyTemplate = true,
+        UnimplementedScope = "Legacy v0.3 shape-template volcanism; replaced in default pipeline by terrain.volcanic.eruption."
+    };
 
     private const double CenterSpacingMeters = 3000;
     private const double MinimumActivity = 0.12;

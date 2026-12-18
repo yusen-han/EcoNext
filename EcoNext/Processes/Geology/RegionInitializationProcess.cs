@@ -6,7 +6,7 @@ public sealed class RegionInitializationProcess : IRegionScaleProcess
     /// <inheritdoc/>
     public string Id => "terrain.region.initialize";
     /// <inheritdoc/>
-    public int Version => 2;
+    public int Version => 3;
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.initialized"];
 
@@ -44,6 +44,9 @@ public sealed class RegionInitializationProcess : IRegionScaleProcess
                 grid.Temperature[index] = (float)climate.TemperatureCelsius;
                 grid.Evaporation[index] = (float)climate.EvaporationMillimetersPerYear;
                 grid.Permeability[index] = (float)geology.Permeability;
+                grid.FractureDensity[index] = (float)geology.FractureDensity;
+                grid.BurialTemperature[index] = (float)geology.BurialTemperatureCelsius;
+                grid.ThermalMaturity[index] = (float)geology.ThermalMaturity;
                 grid.WaterTable[index] = (float)macro.InitialElevationMeters;
                 grid.WaterSurface[index] = (float)macro.InitialElevationMeters;
             }

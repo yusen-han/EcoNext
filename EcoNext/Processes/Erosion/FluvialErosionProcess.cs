@@ -25,7 +25,7 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
     /// <inheritdoc/>
     public string Id => "terrain.erosion.fluvial";
     /// <inheritdoc/>
-    public int Version => 6;
+    public int Version => 7;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = [InitializationId];
     /// <inheritdoc/>
@@ -70,7 +70,11 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
                 var cell = order[i];
                 var target = receiver[cell];
                 var hardness = grid.Hardness[cell];
-                var erodibility = BaseErodibility * (1 - 0.78 * hardness);
+                // 断层与节理密集带抗蚀性降低（各向异性影响），关闭该能力时系数为 1。
+                var fractureFactor = settings.FractureAnisotropyEnabled
+                    ? 1.0 + 0.6 * grid.FractureDensity[cell]
+                    : 1.0;
+                var erodibility = BaseErodibility * (1 - 0.78 * hardness) * fractureFactor;
                 var sedimentCapacity = TransportCoefficient * (1 - 0.7 * hardness) *
                                        Math.Pow(accumulation[cell], ExponentM);
                 var drop = target >= 0 ? filled[cell] - filled[target] : 0;

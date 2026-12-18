@@ -60,6 +60,11 @@ internal static class TestWorld
         Assert.IsTrue(double.IsFinite(sample.WaterTableElevationMeters));
         Assert.IsTrue(double.IsFinite(sample.InfiltrationMillimetersPerYear));
         Assert.IsTrue(double.IsFinite(sample.WindDepositMeters));
+        Assert.IsTrue(double.IsFinite(sample.FractureDensity));
+        Assert.IsTrue(double.IsFinite(sample.BurialTemperatureCelsius));
+        Assert.IsTrue(double.IsFinite(sample.ThermalMaturity));
+        Assert.IsTrue(double.IsFinite(sample.CrustalRootThicknessMeters));
+        Assert.IsTrue(double.IsFinite(sample.IsostaticAdjustmentMeters));
         Assert.IsTrue(sample.WaterDepthMeters >= 0);
         Assert.IsTrue(sample.WaterSurfaceElevationMeters >= sample.ElevationMeters);
     }

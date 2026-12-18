@@ -65,6 +65,12 @@ public sealed class TerrainPipeline
     /// <summary>创建包含全部默认地貌过程的管线。</summary>
     public static TerrainPipeline CreateDefault() => TerrainPipelineBuilder.CreateDefault().Build();
 
+    /// <summary>
+    /// 创建 v0.3 兼容管线：仅用于回归验证“新能力关闭时输出与 v0.3 一致”，
+    /// 其中包含旧版形态模板火山过程与曲流经验偏移，不得用于新世界。
+    /// </summary>
+    public static TerrainPipeline CreateLegacyV03() => TerrainPipelineBuilder.CreateLegacyV03().Build();
+
     private IReadOnlyList<TerrainProcessContract> BuildContracts()
     {
         Type[] contractTypes =
@@ -74,7 +80,7 @@ public sealed class TerrainPipeline
             typeof(ITectonicProcess), typeof(IVolcanicProcess), typeof(IFluvialErosionProcess),
             typeof(IMassWastingProcess), typeof(IGlacialProcess), typeof(ICoastalProcess),
             typeof(IAeolianProcess), typeof(IChemicalWeatheringProcess), typeof(ISurfaceHydrologyModel),
-            typeof(ISedimentTransportProcess), typeof(ISoilFormationProcess)
+            typeof(ISedimentTransportProcess), typeof(ISoilFormationProcess), typeof(IIsostasyProcess)
         ];
         var active = AllProcesses().ToArray();
         return contractTypes.Select(type => new TerrainProcessContract(
@@ -132,7 +138,7 @@ public sealed class TerrainPipelineBuilder
         builder.UseOceanCirculationModel(new AnalyticOceanCirculationModel());
         builder.UseGroundwaterModel(new AnalyticGroundwaterModel());
         builder.AddRegionScaleProcess(new RegionInitializationProcess());
-        builder.AddRegionScaleProcess(new VolcanicProcess());
+        builder.AddRegionScaleProcess(new MagmaEruptionProcess());
         builder.AddRegionScaleProcess(new FluvialErosionProcess());
         builder.AddRegionScaleProcess(new MassWastingProcess());
         builder.AddRegionScaleProcess(new CoastalErosionProcess());
@@ -140,6 +146,33 @@ public sealed class TerrainPipelineBuilder
         builder.AddRegionScaleProcess(new AeolianErosionProcess());
         builder.AddRegionScaleProcess(new GroundwaterProcess());
         builder.AddRegionScaleProcess(new SurfaceHydrologyProcess());
+        builder.AddRegionScaleProcess(new IsostasyProcess());
+        builder.AddVoxelScaleProcess(new VoxelDensityProcess());
+        builder.AddVoxelScaleProcess(new VoxelMaterialProcess());
+        builder.AddVoxelScaleProcess(new KarstChemicalWeatheringProcess());
+        return builder;
+    }
+
+    /// <summary>
+    /// 创建 v0.3 兼容构建器（旧版形态模板火山、曲流经验偏移、无均衡/成岩过程）。
+    /// 需配合关闭全部 v0.4 能力开关的 <see cref="WorldSettings"/> 使用。
+    /// </summary>
+    public static TerrainPipelineBuilder CreateLegacyV03()
+    {
+        var builder = new TerrainPipelineBuilder();
+        builder.UseTectonicModel(new PlateTectonicsModel());
+        builder.UseAtmosphereModel(new AnalyticAtmosphereModel());
+        builder.UseOceanCirculationModel(new AnalyticOceanCirculationModel());
+        builder.UseGroundwaterModel(new AnalyticGroundwaterModel());
+        builder.AddRegionScaleProcess(new RegionInitializationProcess());
+        builder.AddRegionScaleProcess(new VolcanicProcess());
+        builder.AddRegionScaleProcess(new FluvialErosionProcess());
+        builder.AddRegionScaleProcess(new MassWastingProcess());
+        builder.AddRegionScaleProcess(new CoastalErosionProcess());
+        builder.AddRegionScaleProcess(new GlacialErosionProcess());
+        builder.AddRegionScaleProcess(new AeolianErosionProcess());
+        builder.AddRegionScaleProcess(new GroundwaterProcess());
+        builder.AddRegionScaleProcess(new SurfaceHydrologyProcess { LegacyMeanderOffsetEnabled = true });
         builder.AddVoxelScaleProcess(new VoxelDensityProcess());
         builder.AddVoxelScaleProcess(new VoxelMaterialProcess());
         builder.AddVoxelScaleProcess(new KarstChemicalWeatheringProcess());

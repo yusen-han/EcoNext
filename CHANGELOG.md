@@ -1,5 +1,23 @@
 # 变更日志
 
+## 0.4.0 - 2026-12-18
+
+### 新增
+
+- 去伪模拟审计与《过程真实性清单》`docs/PROCESS_AUTHENTICITY.md`；`TerrainProcessCapabilities` 新增 `UsesMorphologyTemplate` 与 `UnimplementedScope`，默认管线不含形态模板。
+- 板块演化：板块随地质时间平移与欧拉旋转、边界类型随时间改变、边界多尺度扭曲与扰动、洋壳年龄与半空间冷却热沉降（`TectonicSample` 新增 `OceanicCrustAgeYears`、`ThermalSubsidenceMeters`）。
+- 均衡 `IsostasyProcess` 与 `IsostasyPhysics`：Airy 均衡 + 岩石圈弹性薄板挠曲（FFT 双调和求解），与侵蚀/沉积/火山载荷双向耦合。
+- 成岩变质 `DiagenesisPhysics` 与新岩性（岩盐、石膏、含有机质泥岩、冲积物、洪积物，共 24 种材料）；断层节理密度影响河流侵蚀与岩溶。
+- 岩浆房—喷发物理 `MagmaEruptionProcess` 与 `MagmaEruptionPhysics`：供给—压缩升压—破裂喷发旋回、宾汉熔岩流、库仑摩擦碎屑流、Stokes 火山灰沉降、破火山口顶板塌陷及质量收支。
+- `WorldSettings` 新增能力开关与物理参数（`TectonicEvolutionEnabled`、`IsostasyEnabled`、`DiagenesisEnabled`、`EruptionPhysicsEnabled`、`FractureAnisotropyEnabled`、`IsostasyElasticThicknessMeters`、`CrustDensityKgPerCubicMeter`、`MantleDensityKgPerCubicMeter`、`GeothermalGradientKelvinPerMeter`、`TimeStepYears`）；`IIsostasyProcess` 契约。
+- 兼容管线 `TerrainPipeline.CreateLegacyV03()`；`Snapshots/v0.4.json` 黄金快照；v0.4 物理真实性、守恒、时间步收敛、跨精度与兼容性测试。
+
+### 变更
+
+- 默认管线以 `MagmaEruptionProcess` 替换形态模板 `VolcanicProcess`（旧类仅用于兼容管线并标记 `UsesMorphologyTemplate`）；地表水文默认移除曲流经验偏移（旧行为仅兼容管线启用）。
+- 递增过程版本：宏观地形 v7、板块构造 v2、连续岩性 v4、区域初始化 v3、河流侵蚀 v7、地表水文 v9、体素材料 v9、岩溶 v4。
+- 关闭全部 v0.4 能力并使用兼容管线时，默认世界输出与 v0.3 逐区块一致。
+
 ## 0.3.0 - 2026-12-18
 
 ### 新增

@@ -43,6 +43,16 @@ public readonly record struct RegionSample(
     public double InfiltrationMillimetersPerYear { get; init; }
     /// <summary>风成沉积厚度（米）。</summary>
     public double WindDepositMeters { get; init; }
+    /// <summary>断层与节理密度（0..1）。</summary>
+    public double FractureDensity { get; init; }
+    /// <summary>埋藏温度（摄氏度）。</summary>
+    public double BurialTemperatureCelsius { get; init; }
+    /// <summary>热成熟度（0..1）。</summary>
+    public double ThermalMaturity { get; init; }
+    /// <summary>地壳根厚度（米）。</summary>
+    public double CrustalRootThicknessMeters { get; init; }
+    /// <summary>均衡调整量（米，向下为正的挠曲量）。</summary>
+    public double IsostaticAdjustmentMeters { get; init; }
 }
 
 internal sealed class TerrainRegionData
@@ -65,6 +75,11 @@ internal sealed class TerrainRegionData
         WaterTable = Copy(context.Grid.WaterTable, context.Grid);
         Infiltration = Copy(context.Grid.Infiltration, context.Grid);
         WindDeposit = Copy(context.Grid.WindDeposit, context.Grid);
+        FractureDensity = Copy(context.Grid.FractureDensity, context.Grid);
+        IsostaticAdjustment = Copy(context.Grid.IsostaticAdjustmentMeters, context.Grid);
+        CrustalRoot = Copy(context.Grid.CrustalRootMeters, context.Grid);
+        BurialTemperature = Copy(context.Grid.BurialTemperature, context.Grid);
+        ThermalMaturity = Copy(context.Grid.ThermalMaturity, context.Grid);
         Hardness = Copy(context.Grid.Hardness, context.Grid);
         Solubility = Copy(context.Grid.Solubility, context.Grid);
         TalusAngle = Copy(context.Grid.TalusAngleDegrees, context.Grid);
@@ -93,6 +108,11 @@ internal sealed class TerrainRegionData
     public float[] WaterTable { get; }
     public float[] Infiltration { get; }
     public float[] WindDeposit { get; }
+    public float[] FractureDensity { get; }
+    public float[] IsostaticAdjustment { get; }
+    public float[] CrustalRoot { get; }
+    public float[] BurialTemperature { get; }
+    public float[] ThermalMaturity { get; }
     public float[] Hardness { get; }
     public float[] Solubility { get; }
     public float[] TalusAngle { get; }
@@ -122,7 +142,12 @@ internal sealed class TerrainRegionData
             Permeability = Permeability[index],
             WaterTableElevationMeters = WaterTable[index],
             InfiltrationMillimetersPerYear = Infiltration[index] * 1000.0,
-            WindDepositMeters = WindDeposit[index]
+            WindDepositMeters = WindDeposit[index],
+            FractureDensity = FractureDensity[index],
+            BurialTemperatureCelsius = BurialTemperature[index],
+            ThermalMaturity = ThermalMaturity[index],
+            CrustalRootThicknessMeters = CrustalRoot[index],
+            IsostaticAdjustmentMeters = IsostaticAdjustment[index]
         };
     }
 

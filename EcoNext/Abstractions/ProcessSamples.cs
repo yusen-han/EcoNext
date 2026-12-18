@@ -71,6 +71,21 @@ public readonly record struct LithologyMix(
     double Marble,
     double Gneiss)
 {
+    /// <summary>获取岩盐占比。</summary>
+    public double RockSalt { get; init; }
+
+    /// <summary>获取石膏占比。</summary>
+    public double Gypsum { get; init; }
+
+    /// <summary>获取含有机质泥岩占比。</summary>
+    public double OrganicMudstone { get; init; }
+
+    /// <summary>获取冲积物占比。</summary>
+    public double Alluvium { get; init; }
+
+    /// <summary>获取洪积物占比。</summary>
+    public double Proluvium { get; init; }
+
     /// <summary>取得指定岩性材料 ID 的占比；非岩性材料返回零。</summary>
     public double Get(ushort materialId) => materialId switch
     {
@@ -83,11 +98,17 @@ public readonly record struct LithologyMix(
         VoxelMaterials.Shale => Shale,
         VoxelMaterials.Marble => Marble,
         VoxelMaterials.Gneiss => Gneiss,
+        VoxelMaterials.RockSalt => RockSalt,
+        VoxelMaterials.Gypsum => Gypsum,
+        VoxelMaterials.OrganicMudstone => OrganicMudstone,
+        VoxelMaterials.Alluvium => Alluvium,
+        VoxelMaterials.Proluvium => Proluvium,
         _ => 0
     };
 
     /// <summary>获取全部岩性占比之和。</summary>
-    public double Total => Granite + Basalt + Andesite + Tuff + Sandstone + Limestone + Shale + Marble + Gneiss;
+    public double Total => Granite + Basalt + Andesite + Tuff + Sandstone + Limestone + Shale + Marble + Gneiss +
+                           RockSalt + Gypsum + OrganicMudstone + Alluvium + Proluvium;
 
     /// <summary>返回占比最大的岩性材料 ID；并列时按材料声明顺序选择。</summary>
     public ushort DominantMaterialId()
@@ -101,7 +122,12 @@ public readonly record struct LithologyMix(
         if (Limestone > bestValue) { best = VoxelMaterials.Limestone; bestValue = Limestone; }
         if (Shale > bestValue) { best = VoxelMaterials.Shale; bestValue = Shale; }
         if (Marble > bestValue) { best = VoxelMaterials.Marble; bestValue = Marble; }
-        if (Gneiss > bestValue) { best = VoxelMaterials.Gneiss; }
+        if (Gneiss > bestValue) { best = VoxelMaterials.Gneiss; bestValue = Gneiss; }
+        if (RockSalt > bestValue) { best = VoxelMaterials.RockSalt; bestValue = RockSalt; }
+        if (Gypsum > bestValue) { best = VoxelMaterials.Gypsum; bestValue = Gypsum; }
+        if (OrganicMudstone > bestValue) { best = VoxelMaterials.OrganicMudstone; bestValue = OrganicMudstone; }
+        if (Alluvium > bestValue) { best = VoxelMaterials.Alluvium; bestValue = Alluvium; }
+        if (Proluvium > bestValue) { best = VoxelMaterials.Proluvium; }
         return best;
     }
 }
@@ -129,6 +155,18 @@ public readonly record struct GeologySample(
 
     /// <summary>渗透性（0..1），用于地下水入渗与流动。</summary>
     public double Permeability { get; init; }
+
+    /// <summary>埋藏温度（摄氏度），由地表温度与地温梯度计算。</summary>
+    public double BurialTemperatureCelsius { get; init; }
+
+    /// <summary>热成熟度（0..1），由温度—时间积分（Lopatin TTI）给出。</summary>
+    public double ThermalMaturity { get; init; }
+
+    /// <summary>变质程度（0..1），由热成熟度连续映射。</summary>
+    public double MetamorphicGrade { get; init; }
+
+    /// <summary>断层与节理密度（0..1），增强侵蚀与岩溶的各向异性。</summary>
+    public double FractureDensity { get; init; }
 }
 
 /// <summary>板块边界类型。</summary>
@@ -167,7 +205,14 @@ public readonly record struct TectonicSample(
     double UpliftRateMetersPerYear,
     double SubsidenceRateMetersPerYear,
     double VolcanicActivity,
-    double SeismicActivity);
+    double SeismicActivity)
+{
+    /// <summary>洋壳年龄（年），由距扩张脊距离与半扩张速率估算；陆壳为零。</summary>
+    public double OceanicCrustAgeYears { get; init; }
+
+    /// <summary>洋壳热沉降深度（米），按半空间冷却模型 d = 2500 + 350·√(age/Myr)。</summary>
+    public double ThermalSubsidenceMeters { get; init; }
+}
 
 /// <summary>一次气候采样所需的位置、地形及可选大气和海洋耦合场。</summary>
 /// <param name="Definition">不可变世界定义。</param>
