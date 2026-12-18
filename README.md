@@ -45,6 +45,7 @@ docs/
   ARCHITECTURE.md        架构、数据流、确定性、缓存与扩展机制
   ALGORITHMS.md          全部算法的原理、公式、参数与实现位置
   API.md                 公共 API、配置项、材料表与示例
+  ROADMAP.md             版本计划：v0.2 至 v1.0 的目标、范围与验收标准
 PRD.md                   产品需求与验收标准
 EcoNext.slnx             解决方案
 ```
@@ -165,4 +166,5 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：分层架构、世界/区域/体素三级数据流、确定性、缓存与并行模型、扩展机制。
 - [docs/ALGORITHMS.md](docs/ALGORITHMS.md)：逐一讲解库内全部算法（噪声、板块构造、宏观地形、岩性、火山、大气、洋流、气候、侵蚀、水文、地下水、岩溶、体素、渲染等）。
 - [docs/API.md](docs/API.md)：公共 API、配置项、材料表、过程清单与使用示例。
+- [docs/ROADMAP.md](docs/ROADMAP.md)：版本计划（v0.1 基线 → v1.0 发布）。
 - [PRD.md](PRD.md)：产品定位、约束、实现范围与验收标准。
