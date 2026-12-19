@@ -8,7 +8,7 @@ namespace EcoNext.Processes
         /// <inheritdoc/>
         public string Id => "terrain.climate.analytic";
         /// <inheritdoc/>
-        public int Version => 5;
+        public int Version => 6;
         /// <inheritdoc/>
         public IReadOnlyList<string> ProvidedFields { get; } = ["field.climate"];
         /// <inheritdoc/>

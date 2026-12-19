@@ -13,7 +13,7 @@ public sealed class MagmaEruptionProcess : IVolcanicProcess
     /// <inheritdoc/>
     public string Id => "terrain.volcanic.eruption";
     /// <inheritdoc/>
-    public int Version => 1;
+    public int Version => 2;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.region.initialize"];
     /// <inheritdoc/>

@@ -147,6 +147,15 @@ public sealed record WorldSettings
     /// <summary>气候↔地形、水文↔侵蚀耦合闭环轮数（1..5）；1 表示单次执行。</summary>
     public int CoupledIterations { get; init; } = 2;
 
+    /// <summary>是否启用洞穴次生沉积（石钟乳/石笋/石柱）。</summary>
+    public bool SpeleothemEnabled { get; init; } = true;
+
+    /// <summary>是否启用风成磨蚀（近地面掏蚀与上覆硬层保护形成风蚀蘑菇/雅丹）。</summary>
+    public bool AbrasionEnabled { get; init; } = true;
+
+    /// <summary>是否启用河曲迁移与截弯取直。</summary>
+    public bool MeanderMigrationEnabled { get; init; } = true;
+
     /// <summary>减采样上采样视图允许的最大密度绝对误差（米）。</summary>
     public double CompressionDensityToleranceMeters { get; init; } = 0.25;
 
@@ -252,7 +261,7 @@ public sealed record WorldSettings
             GeothermalGradientKelvinPerMeter.ToString("R", CultureInfo.InvariantCulture),
             TimeStepYears.ToString("R", CultureInfo.InvariantCulture),
             PhysicalClimateEnabled, PhysicalHydrologyEnabled, PhysicalSurfaceProcessesEnabled,
-            SoilGenesisEnabled, CoupledIterations);
+            SoilGenesisEnabled, CoupledIterations, SpeleothemEnabled, AbrasionEnabled, MeanderMigrationEnabled);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 }

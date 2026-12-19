@@ -66,8 +66,8 @@ public sealed class TerrainPipeline
     public static TerrainPipeline CreateDefault() => TerrainPipelineBuilder.CreateDefault().Build();
 
     /// <summary>
-    /// 创建 v0.3 兼容管线：仅用于回归验证“新能力关闭时输出与 v0.3 一致”，
-    /// 其中包含旧版形态模板火山过程与曲流经验偏移，不得用于新世界。
+    /// 创建旧版结构管线：包含旧版形态模板火山过程与曲流经验偏移，不得用于新世界；
+    /// v0.6 噪声优化后输出基线已更新，不再保证与 v0.3 逐字节一致。
     /// </summary>
     public static TerrainPipeline CreateLegacyV03() => TerrainPipelineBuilder.CreateLegacyV03().Build();
 
@@ -146,17 +146,19 @@ public sealed class TerrainPipelineBuilder
         builder.AddRegionScaleProcess(new AeolianErosionProcess());
         builder.AddRegionScaleProcess(new GroundwaterProcess());
         builder.AddRegionScaleProcess(new SurfaceHydrologyProcess());
+        builder.AddRegionScaleProcess(new MeanderMigrationProcess());
         builder.AddRegionScaleProcess(new IsostasyProcess());
         builder.AddRegionScaleProcess(new SoilProcess());
         builder.AddVoxelScaleProcess(new VoxelDensityProcess());
         builder.AddVoxelScaleProcess(new VoxelMaterialProcess());
         builder.AddVoxelScaleProcess(new KarstChemicalWeatheringProcess());
+        builder.AddVoxelScaleProcess(new SpeleothemProcess());
+        builder.AddVoxelScaleProcess(new AeolianAbrasionProcess());
         return builder;
     }
 
     /// <summary>
-    /// 创建 v0.3 兼容构建器（旧版形态模板火山、曲流经验偏移、无均衡/成岩过程）。
-    /// 需配合关闭全部 v0.4 能力开关的 <see cref="WorldSettings"/> 使用。
+    /// 创建旧版结构构建器（旧版形态模板火山、曲流经验偏移、无均衡/成岩/土壤过程）。
     /// </summary>
     public static TerrainPipelineBuilder CreateLegacyV03()
     {

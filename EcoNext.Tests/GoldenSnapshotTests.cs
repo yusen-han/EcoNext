@@ -8,11 +8,8 @@ public sealed class GoldenSnapshotTests
     private const string UpdateVariable = "ECONEXT_UPDATE_GOLDEN";
     private static readonly string ProjectDirectory = Path.GetFullPath(
         Path.Combine(AppContext.BaseDirectory, "..", "..", ".."));
-    private static readonly string SourceSnapshotPath = Path.Combine(ProjectDirectory, "Snapshots", "v0.5.json");
-    private static readonly string OutputSnapshotPath = Path.Combine(AppContext.BaseDirectory, "Snapshots", "v0.5.json");
-    private static readonly string LegacySnapshotPath = Path.Combine(AppDirectory(), "Snapshots", "v0.3.json");
-
-    private static string AppDirectory() => AppContext.BaseDirectory;
+    private static readonly string SourceSnapshotPath = Path.Combine(ProjectDirectory, "Snapshots", "v0.6.json");
+    private static readonly string OutputSnapshotPath = Path.Combine(AppContext.BaseDirectory, "Snapshots", "v0.6.json");
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     [TestMethod]
@@ -47,47 +44,6 @@ public sealed class GoldenSnapshotTests
             Assert.AreEqual(expected.Chunks[i].RepresentationKind, actual.Chunks[i].RepresentationKind);
             Assert.AreEqual(expected.Chunks[i].ContentFingerprint, actual.Chunks[i].ContentFingerprint);
             CollectionAssert.AreEqual(expected.Chunks[i].MaterialCounts, actual.Chunks[i].MaterialCounts);
-        }
-    }
-
-    [TestMethod]
-    public async Task LegacyPipelineWithV04CapabilitiesDisabledReproducesV03Output()
-    {
-        var settings = new WorldSettings
-        {
-            Seed = 5,
-            MaxConcurrentChunks = 4,
-            TectonicEvolutionEnabled = false,
-            IsostasyEnabled = false,
-            DiagenesisEnabled = false,
-            EruptionPhysicsEnabled = false,
-            FractureAnisotropyEnabled = false,
-            PhysicalClimateEnabled = false,
-            PhysicalHydrologyEnabled = false,
-            PhysicalSurfaceProcessesEnabled = false,
-            SoilGenesisEnabled = false,
-            CoupledIterations = 1
-        };
-        using var world = TerrainWorld.Create(settings, TerrainPipeline.CreateLegacyV03());
-        var expected = JsonSerializer.Deserialize<GoldenSnapshot>(
-            await File.ReadAllTextAsync(LegacySnapshotPath)) ?? throw new InvalidOperationException("Invalid snapshot.");
-        var actual = await Capture(world, settings);
-
-        Assert.AreEqual(expected.Region.SampleCount, actual.Region.SampleCount);
-        Assert.AreEqual(expected.Region.LandCount, actual.Region.LandCount);
-        Assert.AreEqual(expected.Region.RiverCount, actual.Region.RiverCount);
-        Assert.AreEqual(expected.Region.MaximumElevationMeters, actual.Region.MaximumElevationMeters, 1e-4);
-        Assert.AreEqual(expected.Region.MeanElevationMeters, actual.Region.MeanElevationMeters, 1e-4);
-        Assert.AreEqual(expected.Region.MeanPrecipitationMillimetersPerYear,
-            actual.Region.MeanPrecipitationMillimetersPerYear, 1e-4);
-        Assert.HasCount(expected.Chunks.Length, actual.Chunks);
-        for (var i = 0; i < expected.Chunks.Length; i++)
-        {
-            Assert.AreEqual(expected.Chunks[i].Coordinate, actual.Chunks[i].Coordinate);
-            Assert.AreEqual(expected.Chunks[i].Sha256, actual.Chunks[i].Sha256);
-            Assert.AreEqual(expected.Chunks[i].OutputSamples, actual.Chunks[i].OutputSamples);
-            Assert.AreEqual(expected.Chunks[i].RepresentationKind, actual.Chunks[i].RepresentationKind);
-            Assert.AreEqual(expected.Chunks[i].ContentFingerprint, actual.Chunks[i].ContentFingerprint);
         }
     }
 

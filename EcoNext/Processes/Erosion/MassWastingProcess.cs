@@ -11,7 +11,7 @@ public sealed class MassWastingProcess : IMassWastingProcess
     /// <inheritdoc/>
     public string Id => "terrain.erosion.mass_wasting";
     /// <inheritdoc/>
-    public int Version => 5;
+    public int Version => 6;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.erosion.fluvial"];
     /// <inheritdoc/>

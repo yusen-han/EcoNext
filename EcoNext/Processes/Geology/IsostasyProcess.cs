@@ -10,7 +10,7 @@ public sealed class IsostasyProcess : IIsostasyProcess
     /// <inheritdoc/>
     public string Id => "terrain.geology.isostasy";
     /// <inheritdoc/>
-    public int Version => 1;
+    public int Version => 2;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.hydrology.surface"];
     /// <inheritdoc/>

@@ -109,6 +109,13 @@
 
 ---
 
+### 1.9 噪声优化（v0.6）
+
+- **梯度表**：2D 使用 16 个均匀分布单位梯度（`cos/sin(2πk/16)`），3D 使用 16 个归一化方向（12 条棱方向 + 4 条体对角方向），按 `hash & 15` 均匀选取，消除 8 梯度表的对角偏置与 `hash % 12` 的取模偏差。
+- **倍频旋转**：`Fbm2` / `Ridged2` 每倍频后旋转 0.5 rad 再乘 lacunarity（2 / 2.07）；`Fbm3` 每倍频绕 z 旋转 0.6 rad、绕 x 旋转 0.4 rad 再乘 2.03，打破各倍频轴向对齐造成的地表网格/棋盘伪影。
+- **公开入口**：`TerrainNoise.Simplex2/3`、`Fbm2/3`、`Ridged2` 与内部 `Noise` 使用同一实现。
+- **默认视野**：`ContinuousMacroTerrainModel` 原点偏移更新为 `(412000, -264000)`，使默认种子在新噪声场下仍包含海岸、山地与河网。
+
 ## 2. 世界层解析模型
 
 ### 2.1 板块构造 `PlateTectonicsModel`
@@ -395,7 +402,7 @@
    - 火山灰：按 Stokes 沉降与风漂移（漂移量 `min(1200, 0.25L)`）在 `3L` 范围内按 `exp(−r/L)` 沉降凝灰岩；
    - 破火山口：喷出体积超过 `0.05·Vc` 时顶板失稳，塌陷体积 `0.5·V` 按 `(1 − r/R)` 权重在岩浆房范围内下沉。
 5. **质量收支**：`MagmaSupplied = MagmaStored + MagmaErupted`，`MagmaDeposited` 为核心区火山堆积体积，`MagmaExported = Erupted − Deposited`，`CalderaCollapseCubicMeters` 为塌陷体积；全部写入 `RegionGrid` 标量属性。
-6. 火山锥、盾状体、火山口与破火山口形态均由上述堆积、塌陷与后续侵蚀自然形成，不含任何类型模板或形状函数。旧版 `VolcanicProcess`（`terrain.volcanic.arcs`，形态模板）标记 `UsesMorphologyTemplate = true`，仅保留给 `TerrainPipeline.CreateLegacyV03()` 复现 v0.3 输出。
+6. 火山锥、盾状体、火山口与破火山口形态均由上述堆积、塌陷与后续侵蚀自然形成，不含任何类型模板或形状函数。旧版 `VolcanicProcess`（`terrain.volcanic.arcs`，形态模板）标记 `UsesMorphologyTemplate = true`，仅保留于 `TerrainPipeline.CreateLegacyV03()` 旧结构管线。
 
 ### 3.4 水力侵蚀与泥沙输运 `FluvialErosionProcess`
 
@@ -713,6 +720,29 @@
 - 候选核心取自确定的原始网格点，正 halo 保留世界坐标中的共享边界样本。上采样密度采用三线性插值，材料采用最近样本。
 - 逐原始采样验证 `|density reconstructed−density source| ≤ ε` 且材料完全一致；首个满足条件的最低采样数候选成为 `Downsampled`，否则保持 `Full`。
 - `Core`、完整存储和 `GetCell` 按需重建 N 精度视图；缓存只保存压缩表示及其内容指纹。
+
+---
+
+### 3.13 河曲迁移 `MeanderPhysics` / `MeanderMigrationProcess`（v0.6）
+
+- **弯道环流与侧蚀**：外岸剪切应力 `τ_outer = ρ·g·d·S·(1 + 2·W/R)`（`R` 为曲率半径）；侧蚀速率 `= 0.002·max(0, τ_outer − τc)/bankStrength`（`τc = 5 + 50·hardness`，`bankStrength = 0.4 + 1.2·hardness`）。区域网格上对河道单元由上下游流向转向估算曲率，外岸单元侵蚀后退、内岸单元点坝沉积（沉积体积不超过侵蚀体积），边缘按 `SmoothStep` 衰减避免区域接缝；记录 `MeanderEroded/DepositedCubicMeters`。
+- **中心线演化**：线性弯曲算子 `∂y/∂t = −A·∂²y/∂s² − B·∂⁴y/∂s⁴`（`A = 0.05·√Q·W/bankStrength`，`B = 1.5·A·W²`），正弦模态精确积分 `σ(k)=A·k²−B·k⁴`，最快增长波长 `λ* = 2π√(2B/A) ≈ 10.9·W`；振幅增长到非相邻河段间距 `< 1.2·W` 时截弯取直并计数牛轭湖（`MeanderPhysics.SimulateCenterline`）。
+
+---
+
+### 4.5 洞穴次生沉积与风蚀磨蚀（v0.6）
+
+#### 4.5.1 `SpeleothemProcess`（`terrain.voxel.speleothem` v1）
+
+- 仅对岩溶空腔体素（空气或淡水，密度 ≤ 0，地表以下）生效；通过列剖面缓存（`ConditionalWeakTable` 按列缓存，按需计算邻列）向上/下搜索洞顶/洞底固体边界。
+- 滴率 `Q = P·recharge·aperture·head·1000` L/yr，`aperture = 0.0003 + 0.002·fracture`（与岩溶相同裂隙场），`head = 地表 − 洞顶`；邻列洞顶更低（凹处）时按 `0.5 + (avg−ceiling)/Δz·0.25` 汇聚/竞争。
+- 水化学：`Ca_in = Ceq(T, Pco2_soil)·1.15`，`ΔC = Ca_in − Ceq(T, 2·Pco2_atm)`；沉积速率 `R = Q·ΔC·0.1/2700·10`（m/yr）。
+- 有效时间 `T_eff = GeologicalTimeYears·CaveStrength·0.02`；石钟乳长度 `L_s = R·T_eff`、石笋高度 `0.8·L_s`；`L_s + 0.8L_s ≥ H` 时形成石柱（`r = √(V/(πH))`），否则洞顶以下 `L_s` 与洞底以上 `0.8L_s` 内充填次生方解石（`VoxelMaterials.Calcite`）。
+
+#### 4.5.2 `AbrasionPhysics` / `AeolianAbrasionProcess`（`terrain.voxel.abrasion` v1）
+
+- 跃移通量 `q(h) = q0·exp(−h/0.35 m)`；磨蚀速率 `= 2e-10·q(h)·(1−hardness)²·(0.5+defect)·秒/年`（m/yr），`defect` 为区域断层节理密度；有效时间 `GeologicalTimeYears·0.01`。
+- 体素过程仅作用于干旱区（湿度 < 0.45）近地面（区域地表以上 −1..3 m）实体：上风邻列为空时形成迎风面，沿风向统计暴露深度，磨蚀深度大于距迎风面距离时侵蚀为空气；`SimulateOutcrop` 二维模拟验证高度衰减通量 + 硬帽软基产生悬挑。
 
 ---
 

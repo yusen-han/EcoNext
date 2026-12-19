@@ -20,7 +20,7 @@ public sealed class AeolianErosionProcess : IAeolianProcess
     /// <inheritdoc/>
     public string Id => "terrain.erosion.aeolian";
     /// <inheritdoc/>
-    public int Version => 4;
+    public int Version => 5;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine", "terrain.glacial.ice"];

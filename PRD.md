@@ -108,8 +108,17 @@ EcoNext 是一个独立的 C# 地形生成库，目标框架为 `.NET 11`。它�
 - 密度正值表示实体，负值表示空气或水，零值表示地形界面。
 - 核心区与存储区均采用 X 最快、Y 其次、Z 最后的连续布局。
 - 地下按地层逐体素赋岩性，地表按坡度、温湿度和沉积环境赋覆盖材料。
-- 内置空气、花岗岩、玄武岩、安山岩、凝灰岩、砂岩、石灰岩、页岩、大理岩、片麻岩、岩盐、石膏、含有机质泥岩、冲积物、洪积物、土壤、沙、砾石、雪、冰、淡水、咸水、黏土和草皮 24 种材料。
+- 内置空气、花岗岩、玄武岩、安山岩、凝灰岩、砂岩、石灰岩、页岩、大理岩、片麻岩、岩盐、石膏、含有机质泥岩、冲积物、洪积物、次生方解石、土壤、沙、砾石、雪、冰、淡水、咸水、黏土和草皮 25 种材料。
 - 水体与水下固体河床分别表达。
+
+### 4.4.1 分米级局地地貌与噪声优化（v0.6）
+
+- **噪声优化**：2D/3D Simplex 使用 16 个单位梯度表并按 hash 低 4 位均匀选取；Fbm2/Fbm3/Ridged2 每个倍频按固定角度旋转（2D 0.5 rad，3D 0.6/0.4 rad）打破轴向对齐，消除地表网格/棋盘伪影；新增公开噪声入口 `TerrainNoise`；重标定默认视野原点偏移使默认种子保持海岸、山地与河网。
+- **洞穴次生沉积** `SpeleothemPhysics` / `SpeleothemProcess`（`terrain.voxel.speleothem` v1，默认启用，依赖 `terrain.voxel.karst`）：仅在既有岩溶空腔（空气或充水）中运行；由列剖面确定洞顶/洞底，裂隙开度与上覆水头给出滴率 `Q = P·recharge·aperture·head`（L/yr），邻列洞顶形态控制汇聚与滴点竞争；渗流水钙浓度由土壤 CO₂ 平衡给出，进入洞穴后按洞穴 CO₂ 分压（2 倍大气）脱气形成过饱和 `ΔC`；沉积速率 `R = Q·ΔC·M/ρ·脱气强化` 换算为轴向生长长度，石钟乳向下、石笋向上（0.8 倍），相遇形成石柱，柱径由体积守恒 `r = √(V/(πH))` 给出；新增材料 `Calcite`（ID 24）。
+- **风蚀磨蚀** `AbrasionPhysics` / `AeolianAbrasionProcess`（`terrain.voxel.abrasion` v1，默认启用）：跃移通量随高度指数衰减 `q(h)=q0·exp(−h/0.35m)`；磨蚀速率 `∝ q(h)·(1−hardness)²·(0.5+defect)`；在干旱区沿迎风面侧向磨蚀，仅对距迎风面不超过磨蚀深度的实体生效，上覆硬层保护、下伏软层优先掏蚀形成风蚀蘑菇/雅丹状差异侵蚀；不含形状模板。
+- **河曲迁移** `MeanderPhysics` / `MeanderMigrationProcess`（`terrain.hydrology.meander` v1，默认启用，依赖 `terrain.hydrology.surface`）：弯道外岸剪切应力 `τ = ρg·d·S·(1+2W/R)`，超过临界剪应力部分按河岸抗冲性给出侧蚀速率；区域网格上外岸侵蚀后退、内岸点坝沉积且沉积体积不超过侵蚀体积，边缘平滑衰减避免区域接缝；中心线模拟器以精确模态增长算子 `σ(k)=A·k²−B·k⁴` 得到最快增长波长 `λ*≈10.9·W`，颈部间距小于 1.2W 时截弯取直形成牛轭湖。
+- 新增开关 `SpeleothemEnabled`、`AbrasionEnabled`、`MeanderMigrationEnabled`（默认开启）；关闭后对应过程不产生任何残留形态；`RegionGrid` 新增 `MeanderErodedCubicMeters`、`MeanderDepositedCubicMeters`、`MeanderCutoffCount`。
+- 已知问题（暂不处理）：草皮覆盖存在斑点化/碎片化，将在 v0.8 生态位模拟中替换。
 
 ### 4.5 流式生成与缓存
 
@@ -137,7 +146,8 @@ EcoNext 是一个独立的 C# 地形生成库，目标框架为 `.NET 11`。它�
 ### 4.7 测试与工程基线
 
 - `EcoNext.Tests` 使用 MSTest 覆盖一致性、接缝、输出有效性、边界通量、质量收支、缓存、取消、自定义过程和管线校验。
-- 默认世界黄金快照记录陆地与河网统计、峰高、材料计数及正负坐标区块哈希（`Snapshots/v0.5.json`）；`v0.3.json` 用于兼容管线回归。
+- 默认世界黄金快照记录陆地与河网统计、峰高、材料计数及正负坐标区块哈希（`Snapshots/v0.6.json`）；噪声优化改变全部输出后不再保留 v0.3 逐区块兼容快照（`CreateLegacyV03()` 保留）。
+- v0.6 局地地貌测试：噪声范围与各向同性、石钟乳/石笋/石柱随滴率/CO₂/时间/竞争单调、硬帽软基掏蚀与蘑菇悬挑单调、河曲波长/迁移随流量与岸体抗冲性变化及截弯、关闭对应过程无残留、洞穴方解石沉积与确定性、河曲质量收支。
 - v0.5 物理基准测试：能量平衡温度/反照率单调性、Green-Ampt Philip 标度、Manning 标度、区域水量收支闭合、Exner 守恒、边坡稳定与滑坡质量守恒、CERC 沿岸输沙与收支、Glen 标度与冰量守恒、沙尘收支、岩溶化学单调性、土壤理化、河流纵剖面凹形与 Hack 定律趋势。
 - v0.4 物理真实性测试：默认管线无形态模板、Airy/挠曲载荷守恒与加载沉降/卸载回弹、板块演化与无直线边界、洋壳热沉降标度、成岩变质单调性与新岩性、岩浆物理单调性、喷发质量守恒与时间步收敛、4 m 与 0.5 m 新场一致。
 - 核心库生成完整公共 API XML 文档，包含 `0.4.0` 版本与包元数据；GitHub Actions 在 Windows/.NET 11 上执行构建和测试。
@@ -243,6 +253,7 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 - 水力侵蚀迭代：`12`，重力滑塌迭代：`4`。
 - v0.4 能力开关默认全部开启；`IsostasyElasticThicknessMeters = 20000`、地壳/地幔密度 `2700/3300 kg/m³`、地温梯度 `0.025 K/m`、`TimeStepYears = 0`（自动）。
 - v0.5 能力开关默认全部开启：`PhysicalClimateEnabled`、`PhysicalHydrologyEnabled`、`PhysicalSurfaceProcessesEnabled`、`SoilGenesisEnabled`；`CoupledIterations = 2`（1–5）。
+- v0.6 能力开关默认开启：`SpeleothemEnabled`、`AbrasionEnabled`、`MeanderMigrationEnabled`。
 - 最大并发数可配置，不影响输出内容。
 
 ## 9. 验收标准
@@ -276,6 +287,7 @@ dotnet build EcoNext/EcoNext.csproj -c Release
 - 默认管线不含形态模板；关闭全部 v0.4 能力并使用兼容管线时输出与 v0.3 一致。
 - 均衡满足载荷守恒与加载沉降/卸载回弹；喷发过程满足岩浆质量守恒与时间步收敛；洋壳热沉降随年龄平方根单调；成岩变质随埋深/温度/时间单调。
 - 水量与泥沙质量守恒；Green-Ampt、Manning、Glen、CERC、Shields 等解析解/标度律校验通过；河流纵剖面凹形与 Hack 定律趋势；滑坡与冰川冰量守恒；4 m 与 0.5 m 精度下宏观一致；无新增形态模板。
+- 洞穴石钟乳/石笋/石柱、风蚀掏蚀/蘑菇、河曲波长/迁移/截弯统计量随物理参数单调变化；关闭对应过程无残留形态；顺序/并行/清缓存一致。
 
 ## 10. 后续演进方向
 

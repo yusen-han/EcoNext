@@ -68,6 +68,8 @@ public static class VoxelMaterials
     public const ushort Alluvium = 22;
     /// <summary>洪积物。</summary>
     public const ushort Proluvium = 23;
+    /// <summary>次生方解石（洞穴沉积：石钟乳/石笋/石柱）。</summary>
+    public const ushort Calcite = 24;
 }
 
 /// <summary>按稳定 ID 索引的体素材料集合。</summary>
@@ -125,6 +127,7 @@ public sealed class MaterialPalette
         new(VoxelMaterials.Gypsum, "Gypsum", 0.3, 0.75, 36),
         new(VoxelMaterials.OrganicMudstone, "Organic mudstone", 0.3, 0.05, 30),
         new(VoxelMaterials.Alluvium, "Alluvium", 0.12, 0.02, 28),
-        new(VoxelMaterials.Proluvium, "Proluvium", 0.22, 0.03, 36)
+        new(VoxelMaterials.Proluvium, "Proluvium", 0.22, 0.03, 36),
+        new(VoxelMaterials.Calcite, "Calcite", 0.55, 0.85, 35)
     ]);
 }

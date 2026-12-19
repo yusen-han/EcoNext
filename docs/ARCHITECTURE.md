@@ -27,12 +27,12 @@
 ┌───────────────────────────────▼──────────────────────────────────────┐
 │ 区域层 RegionScaleContext / RegionGrid                                │
 │  固定世界坐标的模拟区（RegionSize × RegionSize + halo）：初始化 → 岩浆喷发  │
-│  → 河流侵蚀 → 滑塌 → 海岸 → 冰川 → 风成 → 地下水 → 地表水文 → 均衡 → 土壤 │
+│  → 河流侵蚀 → 滑塌 → 海岸 → 冰川 → 风成 → 地下水 → 地表水文 → 河曲 → 均衡 → 土壤 │
 └───────────────────────────────┬──────────────────────────────────────┘
                                 │ TerrainRegionData / RegionSample
 ┌───────────────────────────────▼──────────────────────────────────────┐
 │ 体素层 VoxelBuildContext / VoxelSampleContext / VoxelChunk            │
-│  64 m 区块，N³ + halo 1：密度 → 材料与土壤 → 岩溶 → 整块减采样         │
+│  64 m 区块，N³ + halo 1：密度 → 材料与土壤 → 岩溶 → 次生沉积 → 磨蚀 → 压缩 │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -181,12 +181,18 @@
 
 - `WorldSettings` 新增开关：`TectonicEvolutionEnabled`、`IsostasyEnabled`、`DiagenesisEnabled`、`EruptionPhysicsEnabled`、`FractureAnisotropyEnabled`（默认均开启）及物理参数 `IsostasyElasticThicknessMeters`、`CrustDensityKgPerCubicMeter`、`MantleDensityKgPerCubicMeter`、`GeothermalGradientKelvinPerMeter`、`TimeStepYears`。
 - 默认管线注册 `MagmaEruptionProcess` 与 `IsostasyProcess`，不再注册形态模板 `VolcanicProcess`；地表水文默认关闭曲流经验偏移。
-- `TerrainPipeline.CreateLegacyV03()` 保留旧实现，配合全部 v0.4/v0.5 开关关闭与 `CoupledIterations = 1` 可逐区块复现 v0.3 输出，用于回归测试。
+- `TerrainPipeline.CreateLegacyV03()` 保留旧版结构实现（旧形态模板火山与曲流经验偏移）；v0.6 噪声优化改变全部输出并更新黄金快照为 `Snapshots/v0.6.json`，不再保留 v0.3 逐区块兼容回归。
 
 ## 8.2 v0.5 物理化开关
 
 - `PhysicalClimateEnabled`（地表能量平衡、反照率、云/海冰、地形风场）、`PhysicalHydrologyEnabled`（Green-Ampt、Manning 河槽、湖泊蒸发、分级泥沙）、`PhysicalSurfaceProcessesEnabled`（滑坡力学、沿岸输沙、冰川物质平衡、沙尘、岩溶化学）、`SoilGenesisEnabled`（土壤雏形）、`CoupledIterations`（耦合轮数）。
 - 默认管线区域顺序新增 `SoilProcess`（依赖 `terrain.geology.isostasy`）；关闭全部 v0.5 开关并设 `CoupledIterations = 1` 时各过程回到 v0.4 及更早的兼容实现。
+
+## 8.3 v0.6 局地地貌过程与噪声
+
+- 默认管线新增区域过程 `MeanderMigrationProcess`（依赖 `terrain.hydrology.surface`）与体素过程 `SpeleothemProcess`（依赖 `terrain.voxel.karst`）、`AeolianAbrasionProcess`（依赖 `terrain.voxel.karst`，内部按序调用岩溶与次生沉积判定固体剖面）；均保持 `IVoxelSampleProcess` 纯采样路径，默认管线仍为全逐采样管线。
+- 次生沉积与磨蚀过程通过 `ConditionalWeakTable` 按列对象缓存列剖面/风场，仅在洞穴空腔或干旱区近地面体素按需计算邻列，避免粗精度区块产生额外开销；关闭对应开关时过程直接返回前序结果，不残留任何形态。
+- 噪声实现：16 单位梯度表 + 倍频旋转（见 ALGORITHMS §1.9），公开入口 `TerrainNoise`。
 
 ## 9. 查看器与无窗口工具
 

@@ -11,7 +11,7 @@ public sealed class VoxelDensityProcess : IVoxelScaleProcess, IVoxelSampleProces
     /// <inheritdoc/>
     public string Id => "terrain.voxel.density";
     /// <inheritdoc/>
-    public int Version => 4;
+    public int Version => 5;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.hydrology.surface"];
     /// <inheritdoc/>

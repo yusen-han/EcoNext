@@ -164,6 +164,12 @@ public sealed class RegionGrid
     public double HydrologyMeltCubicMetersPerYear { get; set; }
     /// <summary>年邻区边界入流总体积（m³/yr）。</summary>
     public double HydrologyBoundaryInflowCubicMetersPerYear { get; set; }
+    /// <summary>河曲迁移外岸侵蚀体积（m³，核心区）。</summary>
+    public double MeanderErodedCubicMeters { get; set; }
+    /// <summary>河曲迁移内岸点坝沉积体积（m³，核心区）。</summary>
+    public double MeanderDepositedCubicMeters { get; set; }
+    /// <summary>截弯取直次数（区域网格简化实现，中心线模拟器给出完整物理统计）。</summary>
+    public int MeanderCutoffCount { get; set; }
 
     /// <summary>取得含 halo 网格坐标的连续数组索引。</summary>
     public int Index(int x, int y)

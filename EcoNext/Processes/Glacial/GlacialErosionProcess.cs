@@ -29,7 +29,7 @@ public sealed class GlacialErosionProcess : IGlacialProcess
     /// <inheritdoc/>
     public string Id => "terrain.glacial.ice";
     /// <inheritdoc/>
-    public int Version => 4;
+    public int Version => 5;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine"];

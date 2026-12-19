@@ -22,7 +22,7 @@ public sealed class AnalyticAtmosphereModel : IAtmosphereModel
     /// <inheritdoc/>
     public string Id => "terrain.atmosphere.analytic";
     /// <inheritdoc/>
-    public int Version => 3;
+    public int Version => 4;
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["field.atmosphere"];
     /// <inheritdoc/>

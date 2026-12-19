@@ -14,10 +14,12 @@ EcoNext 是一个独立的 C# 程序化地形生成库（`.NET 11`）。它以�
 - **均衡**：Airy 均衡 + 岩石圈弹性薄板挠曲，剥蚀卸载回弹、沉积/火山加载沉降，并记录地壳根厚度。
 - **气候与大气**：解析式三圈环流（气压带、风带、湿度带）、地转风 + Ekman 偏转、大洋环流（风应力 Ekman 流 + 热盐流 + 中尺度涡旋）；地表能量平衡（短波/长波/感热/潜热）求解地表温度，反照率随海冰与积雪变化，云量、降水效率与能量限制潜在蒸发，地形加速与粗糙度风场，输出降水、蒸发、气温、积雪与融雪。
 - **侵蚀、沉积与水文**：Green-Ampt 入渗与超渗/蓄满产流、临界起动剪应力 + Manning 河槽宽深、湖泊蒸发与水位演化、可闭合水量收支；河流功率侵蚀与 Shields 起动的悬移/推移质分级输运（Exner 守恒）；无限边坡安全系数触发滑坡与沿程摩擦沉积；SMB 风浪 + CERC 沿岸输沙收支；Glen 冰流与冰川物质平衡守恒；Bagnold 风成输沙与 Gillette 沙尘；Darcy 稳态地下水与基流。
-- **土壤与岩溶**：Heimsath 稳态成土厚度函数；土壤雏形（水分、风化、有机质、盐分）；土壤 CO₂/温度/流速/饱和度控制的方解石溶蚀 + 三维裂隙网络 + 梁弯曲顶板塌陷形成溶洞。
+- **土壤与岩溶**：Heimsath 稳态成土厚度函数；土壤雏形（水分、风化、有机质、盐分）；土壤 CO₂/温度/流速/饱和度控制的方解石溶蚀 + 三维裂隙网络 + 梁弯曲顶板塌陷形成溶洞；洞穴次生沉积（石钟乳/石笋/石柱）由裂隙滴率、CO₂ 脱气与质量守恒生长。
+- **局地地貌**：高度衰减跃移通量与硬度/缺陷控制的风蚀磨蚀（掏蚀与上覆硬层保护形成风蚀蘑菇/雅丹状差异侵蚀）；弯道环流外岸侧蚀与内岸点坝沉积的河曲迁移、模态增长波长与截弯牛角湖模拟。
+- **噪声质量**：Simplex 16 方向单位梯度 + 倍频旋转 Fbm/Ridged，消除地表网格伪影；公开 `TerrainNoise` 入口。
 - **耦合闭环**：气候↔地形、水文↔侵蚀多轮迭代（`CoupledIterations`，轮次间按演化后高程刷新区域气候，参与过程分摊迭代时间保持总地质时间守恒）。
 - **地质时间**：`WorldSettings.GeologicalTimeYears` 只调节各过程的迭代次数与强度，不切换地貌阶段；洞穴等特征随时间自然形成、成熟与塌陷消失。
-- **三维体素与压缩**：区块物理尺寸固定为 `64 m` 立方，统一精度完整生成 `N³` 采样 + 1 格 halo；输出按整块内容使用单样本、统一降采样或全精度表示，并可惰性上采样读取。内置 24 种材料。
+- **三维体素与压缩**：区块物理尺寸固定为 `64 m` 立方，统一精度完整生成 `N³` 采样 + 1 格 halo；输出按整块内容使用单样本、统一降采样或全精度表示，并可惰性上采样读取。内置 25 种材料。
 - **流式生成与缓存**：固定世界坐标的模拟区与输出区块分离，支持正负坐标动态扩展、并行流式生成、确定性缓存键与可替换存储接口。
 - **图形化查看器**：正上方正交投影 2D 地图（缩放、平移、种子与精度切换、16 个调试图层、低倍宏观概览）与透视投影 3D 地形视图；支持输出采样数、压缩误差诊断和无窗口截图。
 
@@ -143,10 +145,10 @@ dotnet run --project EcoNext.Headless -c Release -- --bench
 | 大气 | `AnalyticAtmosphereModel` | `IAtmosphereModel` |
 | 洋流 | `AnalyticOceanCirculationModel` | `IOceanCirculationModel` |
 | 地下水（解析） | `AnalyticGroundwaterModel` | `IGroundwaterModel`，世界尺度点查询 |
-| 区域过程 | `RegionInitializationProcess` → `MagmaEruptionProcess` → `FluvialErosionProcess` → `MassWastingProcess` → `CoastalErosionProcess` → `GlacialErosionProcess` → `AeolianErosionProcess` → `GroundwaterProcess` → `SurfaceHydrologyProcess` → `IsostasyProcess` → `SoilProcess` | 区域网格初始化、岩浆喷发、分级泥沙侵蚀、边坡力学、海岸收支、冰川、风成沙尘、地下水、物理水文、均衡、土壤雏形 |
-| 体素过程 | `VoxelDensityProcess` → `VoxelMaterialProcess` → `KarstChemicalWeatheringProcess` | 密度、材料与土壤、岩溶化学溶洞 |
+| 区域过程 | `RegionInitializationProcess` → `MagmaEruptionProcess` → `FluvialErosionProcess` → `MassWastingProcess` → `CoastalErosionProcess` → `GlacialErosionProcess` → `AeolianErosionProcess` → `GroundwaterProcess` → `SurfaceHydrologyProcess` → `MeanderMigrationProcess` → `IsostasyProcess` → `SoilProcess` | 区域网格初始化、岩浆喷发、分级泥沙侵蚀、边坡力学、海岸收支、冰川、风成沙尘、地下水、物理水文、河曲迁移、均衡、土壤雏形 |
+| 体素过程 | `VoxelDensityProcess` → `VoxelMaterialProcess` → `KarstChemicalWeatheringProcess` → `SpeleothemProcess` → `AeolianAbrasionProcess` | 密度、材料与土壤、岩溶化学溶洞、洞穴次生沉积、风蚀磨蚀 |
 
-默认配置：种子 `5`，地质时间 `1,000,000` 年，64 m 区块以 `16 m` 精度完整生成 `4³` 核心采样 + halo `1`，模拟区物理尺寸 `4096 m`、模拟间距 `16 m`、halo `384 m`，垂直范围 `-2048..4096 m`（96 个垂直区块），海平面 `0 m`。v0.4/v0.5 能力开关（板块演化、均衡、成岩变质、喷发物理、断层各向异性、物理气候/水文/地表过程、土壤雏形）默认全部开启，`CoupledIterations = 2`；旧版形态模板火山与经验曲流偏移仅保留于 `TerrainPipeline.CreateLegacyV03()` 兼容管线。
+默认配置：种子 `5`，地质时间 `1,000,000` 年，64 m 区块以 `16 m` 精度完整生成 `4³` 核心采样 + halo `1`，模拟区物理尺寸 `4096 m`、模拟间距 `16 m`、halo `384 m`，垂直范围 `-2048..4096 m`（96 个垂直区块），海平面 `0 m`。v0.4–v0.6 能力开关（板块演化、均衡、成岩变质、喷发物理、断层各向异性、物理气候/水文/地表过程、土壤雏形、洞穴次生沉积、风蚀磨蚀、河曲迁移）默认全部开启，`CoupledIterations = 2`；旧版形态模板火山与经验曲流偏移仅保留于 `TerrainPipeline.CreateLegacyV03()` 旧结构管线。
 
 ## 扩展方式
 
@@ -177,8 +179,8 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：分层架构、世界/区域/体素三级数据流、确定性、缓存与并行模型、扩展机制。
 - [docs/ALGORITHMS.md](docs/ALGORITHMS.md)：逐一讲解库内全部算法（噪声、板块构造、宏观地形、岩性、火山、大气、洋流、气候、侵蚀、水文、地下水、岩溶、体素、渲染等）。
 - [docs/API.md](docs/API.md)：公共 API、配置项、材料表、过程清单与使用示例。
-- [docs/ROADMAP.md](docs/ROADMAP.md)：版本计划（当前 v0.5 → v1.0 发布）。
-- [docs/PROCESS_AUTHENTICITY.md](docs/PROCESS_AUTHENTICITY.md)：v0.4 去伪模拟审计清单、处置结果与显式声明的能力缺口。
+- [docs/ROADMAP.md](docs/ROADMAP.md)：版本计划（当前 v0.6 → v1.0 发布）。
+- [docs/PROCESS_AUTHENTICITY.md](docs/PROCESS_AUTHENTICITY.md)：去伪模拟审计清单、v0.4–v0.6 处置结果与显式声明的能力缺口。
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md)：多精度生成、压缩与吞吐实测基线。
 - [CHANGELOG.md](CHANGELOG.md)：版本变更与过程基线更新记录。
 - [PRD.md](PRD.md)：产品定位、约束、实现范围与验收标准。

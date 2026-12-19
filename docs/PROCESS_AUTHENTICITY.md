@@ -2,7 +2,7 @@
 
 本清单逐一审计默认管线中的每个模型与过程，记录其物理依据、发现的形态模板/经验形状/离散阈值路由及处置结果。原则：默认管线不得保留形态模板或“按地貌类型套形状”的代码；本版本不能物理化的能力必须以接口 + 能力状态（`TerrainProcessCapabilities.UnimplementedScope`）+ 文档显式声明缺口，并在后续版本替换。
 
-自动化护栏：`SolidEarthTests.DefaultPipelineContainsNoMorphologyTemplates` 断言默认管线所有过程 `UsesMorphologyTemplate == false` 且 `IsImplemented == true`；旧版模板实现仅存在于 `TerrainPipeline.CreateLegacyV03()`，用于验证“新能力关闭时输出与 v0.3 一致”。
+自动化护栏：`SolidEarthTests.DefaultPipelineContainsNoMorphologyTemplates` 断言默认管线所有过程 `UsesMorphologyTemplate == false` 且 `IsImplemented == true`；旧版模板实现仅存在于 `TerrainPipeline.CreateLegacyV03()` 旧结构管线（v0.6 噪声优化后不再作为 v0.3 输出回归基线）。
 
 ## 1. 审计结果总表
 
@@ -22,7 +22,10 @@
 | `GroundwaterProcess` / `AnalyticGroundwaterModel` | `Processes/Hydrology/` | 达西稳态有限差分/解析；入渗为经验比例 | v0.5 入渗改为 Green-Ampt 容量（吸力水头随细粒含量增大），与地表蓄满产流耦合迭代 | 物理模型，`v4` |
 | `AnalyticAtmosphereModel` / `AnalyticClimateModel` / `AnalyticOceanCirculationModel` | `Processes/Atmosphere|Climate|Ocean/` | 解析辐射/地转风/Ekman 环流近似 | v0.5 加入地表能量平衡（短波/长波/感热/潜热）、反照率（海冰/积雪）、云量与降水效率、能量限制蒸发、粗糙度与地形风场 | 物理化，`v5`/`v3`；云微物理仍为参数化 |
 | `KarstChemicalWeatheringProcess` | `Voxels/KarstChemicalWeatheringProcess.cs` | 溶蚀速率常数 + 裂隙噪声场 + 顶板梁弯曲临界厚度塌陷（物理） | v0.4 接入断层节理密度；v0.5 默认使用 `KarstPhysics`：土壤 CO₂、方解石平衡浓度、温度/流速/饱和度控制溶蚀 | 物理化，`v5`；次生沉积（石钟乳/石笋/石柱）列为缺口（v0.6） |
-| `SoilProcess` / `SoilPhysics` | `Processes/Soil/SoilProcess.cs` | — | v0.5 新增：水分桶、化学风化强度、有机质稳态、盐分（风化/浓缩/淋洗/海盐） | 土壤雏形，`v1` |
+| `SoilProcess` / `SoilPhysics` | `Processes/Soil/SoilProcess.cs` | — | v0.5 新增：水分桶、化学风化强度、有机质稳态、盐分（风化/浓缩/淋洗/海盐） | 土壤雏形，`v2` |
+| `SpeleothemProcess` / `SpeleothemPhysics` | `Processes/Caves/` | — | v0.6 新增：裂隙滴率、土壤 CO₂—洞穴脱气水化学、质量守恒沉积速率、石钟乳/石笋/石柱与滴点竞争 | 物理模型，`v1`；只在既有岩溶空腔中沉积 |
+| `AeolianAbrasionProcess` / `AbrasionPhysics` | `Processes/Aeolian/` | — | v0.6 新增：高度衰减跃移通量、硬度/缺陷控制磨蚀、迎风面侧向掏蚀与硬层保护 | 物理模型，`v1` |
+| `MeanderMigrationProcess` / `MeanderPhysics` | `Processes/Hydrology/` | — | v0.6 新增：弯道环流强化剪切、岸体抗冲性侧蚀、点坝沉积守恒；中心线模态增长给出波长与截弯牛轭湖 | 物理模型，`v1`；区域网格截弯检测简化 |
 | `VoxelDensityProcess` | `Voxels/VoxelDensityProcess.cs` | 地表细节噪声用于体素几何细节，不是地貌类型模板 | 保留（几何细节表示） | 保留，`v4` |
 | `VoxelMaterialProcess` | `Voxels/VoxelMaterialProcess.cs` | 按坡度/温湿/沉积环境连续选择覆盖材料，无标签路由；部分覆盖规则经验 | 纳入新岩性（岩盐/石膏/有机质泥岩/冲积物/洪积物）；土壤物理化列为缺口（v0.5/v0.7） | 增强，`v9` |
 | `IsostasyProcess` / `IsostasyPhysics` | `Processes/Geology/IsostasyProcess.cs`、`IsostasyPhysics.cs` | — | 新增：Airy 均衡 + 弹性薄板挠曲（FFT 双调和求解 + 恢复系数残差修正），与侵蚀/沉积/火山载荷双向耦合 | 新物理模型，`v1` |
@@ -51,11 +54,10 @@
 | --- | --- | --- |
 | 云与降水微物理、海温—洋流—大气显式耦合 | 能量平衡 + 云量参数化 + 降水效率（已声明为参数化） | 后续迭代 |
 | 浅水方程漫滩洪水、多粒径床沙分选、海岸沙嘴/潟湖形态演化、冰盖动力学 | 简化物理（洼地蓄水、双粒级、CERC 收支、Glen 冰流） | 后续迭代 |
-| 风成磨蚀驱动雅丹/风蚀蘑菇 | 已有跃移输沙与沙尘释放；磨蚀列为缺口 | v0.6 |
-| 洞穴次生沉积（石钟乳/石笋/石柱）、河曲迁移与截弯 | 未实现（无对应默认过程） | v0.6 |
+| 细沟/冲沟、沙纹与沙丘、海蚀崖与海蚀柱、喀斯特石林等可扩展局地过程 | 框架支持（物理过程 + 体素/区域扩展点），尚未逐一实现 | 后续迭代 |
 | 土壤完整理化与地表环境场、生态位植被 | 土壤雏形已提供水分/有机质/盐分/风化；完整环境场与生态位未实现 | v0.7 / v0.8 |
 
 ## 4. 回归保证
 
-- 兼容管线 `TerrainPipeline.CreateLegacyV03()` + 全部 v0.4 开关关闭（`TectonicEvolutionEnabled`、`IsostasyEnabled`、`DiagenesisEnabled`、`EruptionPhysicsEnabled`、`FractureAnisotropyEnabled = false`）时，默认世界（种子 5）的区域统计与区块哈希与 `Snapshots/v0.3.json` 一致（`GoldenSnapshotTests.LegacyPipelineWithV04CapabilitiesDisabledReproducesV03Output`）。
-- 新默认世界的统计与区块哈希记录于 `Snapshots/v0.4.json`。
+- v0.6 噪声优化（16 单位梯度 + 倍频旋转）改变全部输出并重标定默认视野原点，旧 v0.3 逐区块兼容快照回归已退役；`CreateLegacyV03()` 仅保留旧结构实现。
+- 默认世界（种子 5）的统计与区块哈希记录于 `Snapshots/v0.6.json`（`GoldenSnapshotTests.FixedWorldMatchesGoldenStatisticsAndChunkHashes`）；关闭 `SpeleothemEnabled` / `AbrasionEnabled` 与移除对应过程的区块逐字节一致。

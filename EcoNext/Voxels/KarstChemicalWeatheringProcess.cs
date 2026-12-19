@@ -18,7 +18,7 @@ public sealed class KarstChemicalWeatheringProcess : IChemicalWeatheringProcess,
     /// <inheritdoc/>
     public string Id => "terrain.voxel.karst";
     /// <inheritdoc/>
-    public int Version => 5;
+    public int Version => 6;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.material"];
     /// <inheritdoc/>

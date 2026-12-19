@@ -32,7 +32,8 @@ public sealed class TerrainAcceptanceTests
     [TestMethod]
     public async Task AdjacentChunksShareExactDensityAndMaterialSamples()
     {
-        using var world = TerrainWorld.Create(TestWorld.FastSettings());
+        // 关闭整块压缩以检验原始精度下的逐采样接缝一致性（压缩表示的边界容差由压缩测试覆盖）。
+        using var world = TerrainWorld.Create(TestWorld.FastSettings() with { ChunkCompressionEnabled = false });
         var center = await world.GenerateChunkAsync(new ChunkCoordinate(0, 0, 0));
         var east = await world.GenerateChunkAsync(new ChunkCoordinate(1, 0, 0));
         var north = await world.GenerateChunkAsync(new ChunkCoordinate(0, 1, 0));

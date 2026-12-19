@@ -25,7 +25,7 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
     /// <inheritdoc/>
     public string Id => "terrain.erosion.fluvial";
     /// <inheritdoc/>
-    public int Version => 8;
+    public int Version => 9;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = [InitializationId];
     /// <inheritdoc/>

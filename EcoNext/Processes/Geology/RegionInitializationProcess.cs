@@ -6,7 +6,7 @@ public sealed class RegionInitializationProcess : IRegionScaleProcess
     /// <inheritdoc/>
     public string Id => "terrain.region.initialize";
     /// <inheritdoc/>
-    public int Version => 3;
+    public int Version => 4;
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.initialized"];
 

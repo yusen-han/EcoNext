@@ -11,7 +11,7 @@ public sealed class SoilProcess : IRegionScaleProcess
     /// <inheritdoc/>
     public string Id => "terrain.soil.genesis";
     /// <inheritdoc/>
-    public int Version => 1;
+    public int Version => 2;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.geology.isostasy"];
     /// <inheritdoc/>

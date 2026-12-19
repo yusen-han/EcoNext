@@ -14,7 +14,7 @@ namespace EcoNext.Processes
         /// <inheritdoc/>
         public string Id => "terrain.macro.continuous";
         /// <inheritdoc/>
-        public int Version => 7;
+        public int Version => 8;
         /// <inheritdoc/>
         public IReadOnlyList<string> ProvidedFields { get; } = ["field.crust", "field.uplift", "field.base_level"];
 
@@ -24,8 +24,8 @@ namespace EcoNext.Processes
             var seed = definition.Settings.Seed;
             var seaLevel = definition.Settings.SeaLevelMeters;
             // 世界原点落在陆海过渡带附近（经向/纬向固定平移，不改变确定性），使默认视野包含海岸、山地与河流。
-            const double originOffsetX = 112000;
-            const double originOffsetY = -144000;
+            const double originOffsetX = 412000;
+            const double originOffsetY = -264000;
             var x = position.X + originOffsetX;
             var y = position.Y + originOffsetY;
 

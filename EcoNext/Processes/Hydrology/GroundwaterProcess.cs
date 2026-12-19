@@ -18,7 +18,7 @@ public sealed class GroundwaterProcess : IRegionScaleProcess
     /// <inheritdoc/>
     public string Id => "terrain.groundwater.recharge";
     /// <inheritdoc/>
-    public int Version => 4;
+    public int Version => 5;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.glacial.ice"];
     /// <inheritdoc/>

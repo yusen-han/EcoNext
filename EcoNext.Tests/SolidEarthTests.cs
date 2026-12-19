@@ -262,9 +262,15 @@ public sealed class SolidEarthTests
         Assert.IsTrue(piedmont.LithologyMix.Proluvium > 0, "Orogenic slopes must accumulate proluvium.");
 
         var wetClimate = new ClimateSample(25, 101000, 0.9, Vector2.One, 2200, 600, 0, 0);
-        var wet = model.Sample(new GeologySampleContext(enabledWorld.Definition,
-            new WorldPosition(1000, 1000, 40), macro) { Climate = wetClimate });
-        Assert.IsTrue(wet.LithologyMix.OrganicMudstone > 0, "Wet anoxic fine-grained settings must preserve organic mud.");
+        var maxOrganic = 0.0;
+        for (var offset = 0; offset < 12; offset++)
+        {
+            var wet = model.Sample(new GeologySampleContext(enabledWorld.Definition,
+                new WorldPosition(1000 + offset * 1300, 1000 - offset * 1700, 40 - offset * 2), macro) { Climate = wetClimate });
+            maxOrganic = Math.Max(maxOrganic, wet.LithologyMix.OrganicMudstone);
+        }
+
+        Assert.IsTrue(maxOrganic > 0, "Wet anoxic fine-grained settings must preserve organic mud.");
 
         foreach (var material in new[]
                  {

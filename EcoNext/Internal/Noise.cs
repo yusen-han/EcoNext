@@ -8,11 +8,49 @@ internal static class Noise
     private const double F3 = 0.3333333333333333;
     private const double G3 = 0.16666666666666666;
 
-    private static readonly double[] Grad2X = [1, -1, 0, 0, 0.70710678, -0.70710678, 0.70710678, -0.70710678];
-    private static readonly double[] Grad2Y = [0, 0, 1, -1, 0.70710678, 0.70710678, -0.70710678, -0.70710678];
-    private static readonly double[] Grad3X = [1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0];
-    private static readonly double[] Grad3Y = [1, 1, -1, -1, 0, 0, 0, 0, 1, -1, 1, -1];
-    private static readonly double[] Grad3Z = [0, 0, 0, 0, 1, 1, -1, -1, 1, 1, -1, -1];
+    private const double OctaveCos2 = 0.8775825618903728;   // cos(0.5 rad)：倍频旋转以消除轴向对齐
+    private const double OctaveSin2 = 0.479425538604203;
+    private const double OctaveCos3A = 0.8253356149096783;  // cos(0.6 rad)
+    private const double OctaveSin3A = 0.5646424733950354;
+    private const double OctaveCos3B = 0.9210609940028851;  // cos(0.4 rad)
+    private const double OctaveSin3B = 0.3894183423086505;
+
+    // 16 个均匀分布的单位梯度（2D），避免 8 梯度表的对角方向偏置与轴向网格感。
+    private static readonly double[] Grad2X = new double[16];
+    private static readonly double[] Grad2Y = new double[16];
+
+    // 16 个单位梯度（3D）：12 条棱中点方向 + 4 个互补方向，按 hash 低 4 位均匀选取。
+    private static readonly double[] Grad3X = new double[16];
+    private static readonly double[] Grad3Y = new double[16];
+    private static readonly double[] Grad3Z = new double[16];
+
+    static Noise()
+    {
+        for (var i = 0; i < 16; i++)
+        {
+            var angle = i * Math.Tau / 16.0;
+            Grad2X[i] = Math.Cos(angle);
+            Grad2Y[i] = Math.Sin(angle);
+        }
+
+        double[,] raw =
+        {
+            { 1, 1, 0 }, { -1, 1, 0 }, { 1, -1, 0 }, { -1, -1, 0 },
+            { 1, 0, 1 }, { -1, 0, 1 }, { 1, 0, -1 }, { -1, 0, -1 },
+            { 0, 1, 1 }, { 0, -1, 1 }, { 0, 1, -1 }, { 0, -1, -1 },
+            { 1, 1, 1 }, { -1, 1, 1 }, { 1, -1, 1 }, { -1, -1, 1 }
+        };
+        for (var i = 0; i < 16; i++)
+        {
+            var x = raw[i, 0];
+            var y = raw[i, 1];
+            var z = raw[i, 2];
+            var length = Math.Sqrt(x * x + y * y + z * z);
+            Grad3X[i] = x / length;
+            Grad3Y[i] = y / length;
+            Grad3Z[i] = z / length;
+        }
+    }
 
     /// <summary>二维 Simplex 噪声，输出约 [-1, 1]。</summary>
     public static double Simplex2(double x, double y, int seed)
@@ -94,7 +132,7 @@ internal static class Noise
     {
         var t = 0.5 - x * x - y * y;
         if (t <= 0) return 0;
-        var index = (int)(hash & 7u);
+        var index = (int)(hash & 15u);
         t *= t;
         return t * t * (Grad2X[index] * x + Grad2Y[index] * y);
     }
@@ -103,7 +141,7 @@ internal static class Noise
     {
         var t = 0.6 - x * x - y * y - z * z;
         if (t <= 0) return 0;
-        var index = (int)(hash % 12u);
+        var index = (int)(hash & 15u);
         t *= t;
         return t * t * (Grad3X[index] * x + Grad3Y[index] * y + Grad3Z[index] * z);
     }
@@ -117,8 +155,11 @@ internal static class Noise
         {
             sum += Simplex2(x, y, seed + i * 1013) * amplitude;
             normalization += amplitude;
-            x *= lacunarity;
-            y *= lacunarity;
+            // 每个倍频按固定角度旋转，消除各倍频轴向对齐造成的网格/棋盘伪影。
+            var rx = x * OctaveCos2 - y * OctaveSin2;
+            var ry = x * OctaveSin2 + y * OctaveCos2;
+            x = rx * lacunarity;
+            y = ry * lacunarity;
             amplitude *= gain;
         }
         return sum / normalization;
@@ -133,9 +174,14 @@ internal static class Noise
         {
             sum += Simplex3(x, y, z, seed + i * 1597) * amplitude;
             normalization += amplitude;
-            x *= 2.03;
-            y *= 2.03;
-            z *= 2.03;
+            // 三轴耦合旋转打破 3D 轴向层状对齐。
+            var rx = x * OctaveCos3A - y * OctaveSin3A;
+            var ry = x * OctaveSin3A + y * OctaveCos3A;
+            var ry2 = ry * OctaveCos3B - z * OctaveSin3B;
+            var rz2 = ry * OctaveSin3B + z * OctaveCos3B;
+            x = rx * 2.03;
+            y = ry2 * 2.03;
+            z = rz2 * 2.03;
             amplitude *= 0.5;
         }
         return sum / normalization;
@@ -151,8 +197,10 @@ internal static class Noise
             var ridge = 1 - Math.Abs(Simplex2(x, y, seed + i * 877));
             sum += ridge * ridge * amplitude;
             normalization += amplitude;
-            x *= 2.07;
-            y *= 2.07;
+            var rx = x * OctaveCos2 - y * OctaveSin2;
+            var ry = x * OctaveSin2 + y * OctaveCos2;
+            x = rx * 2.07;
+            y = ry * 2.07;
             amplitude *= 0.52;
         }
         return sum / normalization;

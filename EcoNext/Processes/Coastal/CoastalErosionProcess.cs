@@ -20,7 +20,7 @@ public sealed class CoastalErosionProcess : ICoastalProcess
     /// <inheritdoc/>
     public string Id => "terrain.coastal.marine";
     /// <inheritdoc/>
-    public int Version => 5;
+    public int Version => 6;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.erosion.mass_wasting"];
     /// <inheritdoc/>

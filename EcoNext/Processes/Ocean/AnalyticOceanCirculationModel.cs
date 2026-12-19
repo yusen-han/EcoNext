@@ -19,7 +19,7 @@ public sealed class AnalyticOceanCirculationModel : IOceanCirculationModel
     /// <inheritdoc/>
     public string Id => "terrain.ocean.analytic";
     /// <inheritdoc/>
-    public int Version => 2;
+    public int Version => 3;
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["field.ocean_circulation"];
     /// <inheritdoc/>
