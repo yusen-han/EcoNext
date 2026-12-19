@@ -24,7 +24,7 @@ public sealed class SurfaceHydrologyProcess : ISurfaceHydrologyModel
     /// <inheritdoc/>
     public string Id => "terrain.hydrology.surface";
     /// <inheritdoc/>
-    public int Version => 11;
+    public int Version => 12;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } =
         ["terrain.erosion.mass_wasting", "terrain.coastal.marine", "terrain.glacial.ice", "terrain.groundwater.recharge"];

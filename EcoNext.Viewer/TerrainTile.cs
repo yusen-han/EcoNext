@@ -441,6 +441,25 @@ public static class TerrainTileBuilder
                 var worldX = definition.GetWorldX(globalX);
                 var column = x + y * size;
                 float value;
+                if (MapLayers.IsEnvironmentLayer(layer))
+                {
+                    var environment = world.SampleEnvironment(worldX, worldY);
+                    value = layer switch
+                    {
+                        MapLayer.NearSurfaceTemperature => (float)environment.NearSurfaceTemperatureCelsius,
+                        MapLayer.GrowingDegreeDays => (float)environment.GrowingDegreeDays,
+                        MapLayer.SolarIllumination => (float)environment.SolarIllumination,
+                        MapLayer.WindExposure => (float)environment.WindExposure,
+                        MapLayer.SoilMoisture => (float)environment.SoilMoisture,
+                        MapLayer.SoilPh => (float)environment.SoilPh,
+                        MapLayer.SoilTexture => (float)environment.ClayFraction,
+                        MapLayer.SoilSalinity => (float)environment.SoilSalinityDecisiemensPerMeter,
+                        _ => float.NaN
+                    };
+                    values[column] = value;
+                    continue;
+                }
+
                 switch (layer)
                 {
                     case MapLayer.Elevation:

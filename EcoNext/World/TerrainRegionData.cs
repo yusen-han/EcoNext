@@ -61,6 +61,58 @@ public readonly record struct RegionSample(
     public double SoilSalinityDecisiemensPerMeter { get; init; }
     /// <summary>化学风化强度指数（0..1）。</summary>
     public double WeatheringIndex { get; init; }
+    /// <summary>环境因子：SoilDepthMeters。</summary>
+    public double SoilDepthMeters { get; init; }
+    /// <summary>环境因子：SandFraction。</summary>
+    public double SandFraction { get; init; }
+    /// <summary>环境因子：SiltFraction。</summary>
+    public double SiltFraction { get; init; }
+    /// <summary>环境因子：ClayFraction。</summary>
+    public double ClayFraction { get; init; }
+    /// <summary>环境因子：BulkDensityKgPerCubicMeter。</summary>
+    public double BulkDensityKgPerCubicMeter { get; init; }
+    /// <summary>环境因子：SoilPh。</summary>
+    public double SoilPh { get; init; }
+    /// <summary>环境因子：CationExchangeCapacityCmolPerKilogram。</summary>
+    public double CationExchangeCapacityCmolPerKilogram { get; init; }
+    /// <summary>环境因子：TotalNitrogenGramsPerKilogram。</summary>
+    public double TotalNitrogenGramsPerKilogram { get; init; }
+    /// <summary>环境因子：AvailablePhosphorusMilligramsPerKilogram。</summary>
+    public double AvailablePhosphorusMilligramsPerKilogram { get; init; }
+    /// <summary>环境因子：AvailablePotassiumMilligramsPerKilogram。</summary>
+    public double AvailablePotassiumMilligramsPerKilogram { get; init; }
+    /// <summary>环境因子：WiltingPoint。</summary>
+    public double WiltingPoint { get; init; }
+    /// <summary>环境因子：FieldCapacity。</summary>
+    public double FieldCapacity { get; init; }
+    /// <summary>环境因子：SaturationMoisture。</summary>
+    public double SaturationMoisture { get; init; }
+    /// <summary>环境因子：WaterTableDepthMeters。</summary>
+    public double WaterTableDepthMeters { get; init; }
+    /// <summary>环境因子：DrainageIndex。</summary>
+    public double DrainageIndex { get; init; }
+    /// <summary>环境因子：NearSurfaceTemperatureCelsius。</summary>
+    public double NearSurfaceTemperatureCelsius { get; init; }
+    /// <summary>环境因子：GrowingDegreeDays。</summary>
+    public double GrowingDegreeDays { get; init; }
+    /// <summary>环境因子：FrostFreeDays。</summary>
+    public double FrostFreeDays { get; init; }
+    /// <summary>环境因子：MinimumTemperatureCelsius。</summary>
+    public double MinimumTemperatureCelsius { get; init; }
+    /// <summary>环境因子：SolarIllumination。</summary>
+    public double SolarIllumination { get; init; }
+    /// <summary>环境因子：WindSpeedMetersPerSecond。</summary>
+    public double WindSpeedMetersPerSecond { get; init; }
+    /// <summary>环境因子：WindExposure。</summary>
+    public double WindExposure { get; init; }
+    /// <summary>环境因子：SurfaceStability。</summary>
+    public double SurfaceStability { get; init; }
+    /// <summary>环境因子：SaltInputRate。</summary>
+    public double SaltInputRate { get; init; }
+    /// <summary>环境因子：SaltLeachingRate。</summary>
+    public double SaltLeachingRate { get; init; }
+    /// <summary>环境因子：SaltStorageChangeRate。</summary>
+    public double SaltStorageChangeRate { get; init; }
 }
 
 internal sealed class TerrainRegionData
@@ -92,6 +144,32 @@ internal sealed class TerrainRegionData
         SoilOrganicMatter = Copy(context.Grid.SoilOrganicMatter, context.Grid);
         SoilSalinity = Copy(context.Grid.SoilSalinity, context.Grid);
         WeatheringIndex = Copy(context.Grid.WeatheringIndex, context.Grid);
+        SoilDepthMeters = Copy(context.Grid.SoilDepthMeters, context.Grid);
+        SandFraction = Copy(context.Grid.SandFraction, context.Grid);
+        SiltFraction = Copy(context.Grid.SiltFraction, context.Grid);
+        ClayFraction = Copy(context.Grid.ClayFraction, context.Grid);
+        BulkDensityKgPerCubicMeter = Copy(context.Grid.BulkDensityKgPerCubicMeter, context.Grid);
+        SoilPh = Copy(context.Grid.SoilPh, context.Grid);
+        CationExchangeCapacityCmolPerKilogram = Copy(context.Grid.CationExchangeCapacityCmolPerKilogram, context.Grid);
+        TotalNitrogenGramsPerKilogram = Copy(context.Grid.TotalNitrogenGramsPerKilogram, context.Grid);
+        AvailablePhosphorusMilligramsPerKilogram = Copy(context.Grid.AvailablePhosphorusMilligramsPerKilogram, context.Grid);
+        AvailablePotassiumMilligramsPerKilogram = Copy(context.Grid.AvailablePotassiumMilligramsPerKilogram, context.Grid);
+        WiltingPoint = Copy(context.Grid.WiltingPoint, context.Grid);
+        FieldCapacity = Copy(context.Grid.FieldCapacity, context.Grid);
+        SaturationMoisture = Copy(context.Grid.SaturationMoisture, context.Grid);
+        WaterTableDepthMeters = Copy(context.Grid.WaterTableDepthMeters, context.Grid);
+        DrainageIndex = Copy(context.Grid.DrainageIndex, context.Grid);
+        NearSurfaceTemperatureCelsius = Copy(context.Grid.NearSurfaceTemperatureCelsius, context.Grid);
+        GrowingDegreeDays = Copy(context.Grid.GrowingDegreeDays, context.Grid);
+        FrostFreeDays = Copy(context.Grid.FrostFreeDays, context.Grid);
+        MinimumTemperatureCelsius = Copy(context.Grid.MinimumTemperatureCelsius, context.Grid);
+        SolarIllumination = Copy(context.Grid.SolarIllumination, context.Grid);
+        WindSpeedMetersPerSecond = Copy(context.Grid.WindSpeedMetersPerSecond, context.Grid);
+        WindExposure = Copy(context.Grid.WindExposure, context.Grid);
+        SurfaceStability = Copy(context.Grid.SurfaceStability, context.Grid);
+        SaltInputRate = Copy(context.Grid.SaltInputRate, context.Grid);
+        SaltLeachingRate = Copy(context.Grid.SaltLeachingRate, context.Grid);
+        SaltStorageChangeRate = Copy(context.Grid.SaltStorageChangeRate, context.Grid);
         Hardness = Copy(context.Grid.Hardness, context.Grid);
         Solubility = Copy(context.Grid.Solubility, context.Grid);
         TalusAngle = Copy(context.Grid.TalusAngleDegrees, context.Grid);
@@ -129,6 +207,32 @@ internal sealed class TerrainRegionData
     public float[] SoilOrganicMatter { get; }
     public float[] SoilSalinity { get; }
     public float[] WeatheringIndex { get; }
+    public float[] SoilDepthMeters { get; }
+    public float[] SandFraction { get; }
+    public float[] SiltFraction { get; }
+    public float[] ClayFraction { get; }
+    public float[] BulkDensityKgPerCubicMeter { get; }
+    public float[] SoilPh { get; }
+    public float[] CationExchangeCapacityCmolPerKilogram { get; }
+    public float[] TotalNitrogenGramsPerKilogram { get; }
+    public float[] AvailablePhosphorusMilligramsPerKilogram { get; }
+    public float[] AvailablePotassiumMilligramsPerKilogram { get; }
+    public float[] WiltingPoint { get; }
+    public float[] FieldCapacity { get; }
+    public float[] SaturationMoisture { get; }
+    public float[] WaterTableDepthMeters { get; }
+    public float[] DrainageIndex { get; }
+    public float[] NearSurfaceTemperatureCelsius { get; }
+    public float[] GrowingDegreeDays { get; }
+    public float[] FrostFreeDays { get; }
+    public float[] MinimumTemperatureCelsius { get; }
+    public float[] SolarIllumination { get; }
+    public float[] WindSpeedMetersPerSecond { get; }
+    public float[] WindExposure { get; }
+    public float[] SurfaceStability { get; }
+    public float[] SaltInputRate { get; }
+    public float[] SaltLeachingRate { get; }
+    public float[] SaltStorageChangeRate { get; }
     public float[] Hardness { get; }
     public float[] Solubility { get; }
     public float[] TalusAngle { get; }
@@ -167,7 +271,33 @@ internal sealed class TerrainRegionData
             SoilMoisture = SoilMoisture[index],
             SoilOrganicMatterKgPerSquareMeter = SoilOrganicMatter[index],
             SoilSalinityDecisiemensPerMeter = SoilSalinity[index],
-            WeatheringIndex = WeatheringIndex[index]
+            WeatheringIndex = WeatheringIndex[index],
+            SoilDepthMeters = SoilDepthMeters[index],
+            SandFraction = SandFraction[index],
+            SiltFraction = SiltFraction[index],
+            ClayFraction = ClayFraction[index],
+            BulkDensityKgPerCubicMeter = BulkDensityKgPerCubicMeter[index],
+            SoilPh = SoilPh[index],
+            CationExchangeCapacityCmolPerKilogram = CationExchangeCapacityCmolPerKilogram[index],
+            TotalNitrogenGramsPerKilogram = TotalNitrogenGramsPerKilogram[index],
+            AvailablePhosphorusMilligramsPerKilogram = AvailablePhosphorusMilligramsPerKilogram[index],
+            AvailablePotassiumMilligramsPerKilogram = AvailablePotassiumMilligramsPerKilogram[index],
+            WiltingPoint = WiltingPoint[index],
+            FieldCapacity = FieldCapacity[index],
+            SaturationMoisture = SaturationMoisture[index],
+            WaterTableDepthMeters = WaterTableDepthMeters[index],
+            DrainageIndex = DrainageIndex[index],
+            NearSurfaceTemperatureCelsius = NearSurfaceTemperatureCelsius[index],
+            GrowingDegreeDays = GrowingDegreeDays[index],
+            FrostFreeDays = FrostFreeDays[index],
+            MinimumTemperatureCelsius = MinimumTemperatureCelsius[index],
+            SolarIllumination = SolarIllumination[index],
+            WindSpeedMetersPerSecond = WindSpeedMetersPerSecond[index],
+            WindExposure = WindExposure[index],
+            SurfaceStability = SurfaceStability[index],
+            SaltInputRate = SaltInputRate[index],
+            SaltLeachingRate = SaltLeachingRate[index],
+            SaltStorageChangeRate = SaltStorageChangeRate[index],
         };
     }
 

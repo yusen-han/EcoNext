@@ -94,7 +94,7 @@ internal static class Program
             keys.Add((tx, ty));
 
         var tiles = new Dictionary<(int X, int Y), TerrainTile>();
-        var gate = new SemaphoreSlim(Math.Max(1, Environment.ProcessorCount / 2));
+        var gate = new SemaphoreSlim(Math.Max(1, System.Environment.ProcessorCount / 2));
         var tasks = keys.Select(async key =>
         {
             await gate.WaitAsync().ConfigureAwait(false);

@@ -27,7 +27,7 @@
 ┌───────────────────────────────▼──────────────────────────────────────┐
 │ 区域层 RegionScaleContext / RegionGrid                                │
 │  固定世界坐标的模拟区（RegionSize × RegionSize + halo）：初始化 → 岩浆喷发  │
-│  → 河流侵蚀 → 滑塌 → 海岸 → 冰川 → 风成 → 地下水 → 地表水文 → 河曲 → 均衡 → 土壤 │
+│  → 河流侵蚀 → 滑塌 → 海岸 → 冰川 → 风成 → 地下水 → 地表水文 → 河曲 → 均衡 → 土壤 → 环境场 │
 └───────────────────────────────┬──────────────────────────────────────┘
                                 │ TerrainRegionData / RegionSample
 ┌───────────────────────────────▼──────────────────────────────────────┐
@@ -193,6 +193,12 @@
 - 默认管线新增区域过程 `MeanderMigrationProcess`（依赖 `terrain.hydrology.surface`）与体素过程 `SpeleothemProcess`（依赖 `terrain.voxel.karst`）、`AeolianAbrasionProcess`（依赖 `terrain.voxel.karst`，内部按序调用岩溶与次生沉积判定固体剖面）；均保持 `IVoxelSampleProcess` 纯采样路径，默认管线仍为全逐采样管线。
 - 次生沉积与磨蚀过程通过 `ConditionalWeakTable` 按列对象缓存列剖面/风场，仅在洞穴空腔或干旱区近地面体素按需计算邻列，避免粗精度区块产生额外开销；关闭对应开关时过程直接返回前序结果，不残留任何形态。
 - 噪声实现：16 单位梯度表 + 倍频旋转（见 ALGORITHMS §1.9），公开入口 `TerrainNoise`。
+
+## 8.4 v0.7 地表环境场
+
+- 默认管线区域顺序新增 `EnvironmentProcess`（依赖 `terrain.soil.genesis`，参与耦合闭环，幂等重算环境因子场）。
+- `TerrainWorld` 新增 `EcoCells`（`EcoCellGrid`，边长 `EcoCellSizeMeters` 默认 4 m）与 `SampleEnvironment` / `SampleEnvironmentCell`；环境场与体素精度解耦。
+- Viewer `MapLayer` 新增 8 个环境因子图层，精细瓦片经 `SampleEnvironment` 采样，宏观概览用解析气候近似。
 
 ## 9. 查看器与无窗口工具
 

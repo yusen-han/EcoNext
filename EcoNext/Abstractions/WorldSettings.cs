@@ -156,6 +156,9 @@ public sealed record WorldSettings
     /// <summary>是否启用河曲迁移与截弯取直。</summary>
     public bool MeanderMigrationEnabled { get; init; } = true;
 
+    /// <summary>生态单元网格边长（米），与体素精度解耦；默认 4 m（≥1 m）。</summary>
+    public double EcoCellSizeMeters { get; init; } = 4;
+
     /// <summary>减采样上采样视图允许的最大密度绝对误差（米）。</summary>
     public double CompressionDensityToleranceMeters { get; init; } = 0.25;
 
@@ -163,7 +166,7 @@ public sealed record WorldSettings
     public long MaxCacheSizeBytes { get; init; } = 1_000_000_000;
 
     /// <summary>流式生成允许的最大区块并发数。</summary>
-    public int MaxConcurrentChunks { get; init; } = Math.Max(1, Environment.ProcessorCount / 2);
+    public int MaxConcurrentChunks { get; init; } = Math.Max(1, System.Environment.ProcessorCount / 2);
 
     /// <summary>验证全部配置范围及数组尺寸是否可安全计算。</summary>
     public void Validate()
@@ -222,6 +225,8 @@ public sealed record WorldSettings
             throw new ArgumentOutOfRangeException(nameof(TimeStepYears));
         if (CoupledIterations < 1 || CoupledIterations > 5)
             throw new ArgumentOutOfRangeException(nameof(CoupledIterations));
+        if (!double.IsFinite(EcoCellSizeMeters) || EcoCellSizeMeters < 1 || EcoCellSizeMeters > 4096)
+            throw new ArgumentOutOfRangeException(nameof(EcoCellSizeMeters));
         if (MaxCacheSizeBytes < 0 || MaxCacheSizeBytes > 1_000_000_000_000)
             throw new ArgumentOutOfRangeException(nameof(MaxCacheSizeBytes));
         if (MaxConcurrentChunks < 1 || MaxConcurrentChunks > 256)
@@ -261,7 +266,8 @@ public sealed record WorldSettings
             GeothermalGradientKelvinPerMeter.ToString("R", CultureInfo.InvariantCulture),
             TimeStepYears.ToString("R", CultureInfo.InvariantCulture),
             PhysicalClimateEnabled, PhysicalHydrologyEnabled, PhysicalSurfaceProcessesEnabled,
-            SoilGenesisEnabled, CoupledIterations, SpeleothemEnabled, AbrasionEnabled, MeanderMigrationEnabled);
+            SoilGenesisEnabled, CoupledIterations, SpeleothemEnabled, AbrasionEnabled, MeanderMigrationEnabled,
+            EcoCellSizeMeters.ToString("R", CultureInfo.InvariantCulture));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 }

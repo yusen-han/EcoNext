@@ -151,9 +151,9 @@ public sealed class TerrainMapControl : Control
         var chunkSamples = (int)Math.Round(WorldDefinition.ChunkPhysicalSizeMeters / voxelSizeMeters);
         var perChunkBytes = Math.Pow(chunkSamples + 2, 3) * 8.0;
         var memoryBudgetConcurrency = Math.Max(1, (int)(512.0 * 1024 * 1024 / Math.Max(1.0, perChunkBytes)));
-        var chunkConcurrency = Math.Clamp(Math.Max(2, Environment.ProcessorCount), 1, Math.Max(2, memoryBudgetConcurrency));
-        _tileGateCount = Math.Max(4, Math.Min(Environment.ProcessorCount, chunkConcurrency));
-        _maxPendingRequests = Math.Max(64, Environment.ProcessorCount * 4);
+        var chunkConcurrency = Math.Clamp(Math.Max(2, System.Environment.ProcessorCount), 1, Math.Max(2, memoryBudgetConcurrency));
+        _tileGateCount = Math.Max(4, Math.Min(System.Environment.ProcessorCount, chunkConcurrency));
+        _maxPendingRequests = Math.Max(64, System.Environment.ProcessorCount * 4);
         var settings = new WorldSettings
         {
             Seed = seed,
@@ -269,7 +269,7 @@ public sealed class TerrainMapControl : Control
         var rx1 = (int)Math.Floor((tileX1 + 1) * (double)size / regionSamples) + 1;
         var ry0 = (int)Math.Floor(tileY0 * (double)size / regionSamples) - 1;
         var ry1 = (int)Math.Floor((tileY1 + 1) * (double)size / regionSamples) + 1;
-        var maxRegions = Math.Max(9, Environment.ProcessorCount);
+        var maxRegions = Math.Max(9, System.Environment.ProcessorCount);
         var launched = 0;
         lock (_warmLock)
         {

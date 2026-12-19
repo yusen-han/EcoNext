@@ -32,6 +32,7 @@ public sealed class TerrainWorld : IDisposable
             pipeline.Atmosphere, pipeline.OceanCirculation, pipeline.Groundwater, pipeline.Tectonics);
         WorldContext.SetBoundaryProvider(GetRegionBoundaries);
         Sampler = new RegionSampler(this);
+        EcoCells = new EcoNext.Environment.EcoCellGrid(definition.Settings.EcoCellSizeMeters);
         foreach (var process in pipeline.WorldScaleProcesses)
             process.Execute(WorldContext, _disposeCancellation.Token);
     }
@@ -40,6 +41,27 @@ public sealed class TerrainWorld : IDisposable
     public WorldDefinition Definition { get; }
     /// <summary>获取区域高程、水文、地质和气候场采样器。</summary>
     public RegionSampler Sampler { get; }
+    /// <summary>获取与体素精度解耦的生态单元网格。</summary>
+    public EcoNext.Environment.EcoCellGrid EcoCells { get; }
+
+    /// <summary>按世界坐标查询统一地表环境因子向量（连续双线性插值）。</summary>
+    public EcoNext.Environment.EnvironmentSample SampleEnvironment(double worldX, double worldY)
+    {
+        var s = Sampler.Sample(worldX / Definition.VoxelSizeMeters, worldY / Definition.VoxelSizeMeters);
+        return new EcoNext.Environment.EnvironmentSample(
+            worldX, worldY, s.ElevationMeters, s.SoilDepthMeters, s.SandFraction, s.SiltFraction, s.ClayFraction,
+            s.BulkDensityKgPerCubicMeter, s.SoilOrganicMatterKgPerSquareMeter, s.TotalNitrogenGramsPerKilogram,
+            s.AvailablePhosphorusMilligramsPerKilogram, s.AvailablePotassiumMilligramsPerKilogram, s.SoilPh,
+            s.CationExchangeCapacityCmolPerKilogram, s.SoilSalinityDecisiemensPerMeter, s.SoilMoisture,
+            s.WiltingPoint, s.FieldCapacity, s.SaturationMoisture, s.WaterTableDepthMeters, s.DrainageIndex,
+            s.NearSurfaceTemperatureCelsius, s.GrowingDegreeDays, s.FrostFreeDays, s.MinimumTemperatureCelsius,
+            s.SolarIllumination, s.WindSpeedMetersPerSecond, s.WindExposure, s.Slope * 180.0 / Math.PI,
+            s.SurfaceStability, s.WeatheringIndex, s.SaltInputRate, s.SaltLeachingRate, s.SaltStorageChangeRate);
+    }
+
+    /// <summary>按生态单元索引查询环境因子向量（取单元中心）。</summary>
+    public EcoNext.Environment.EnvironmentSample SampleEnvironmentCell(long cellX, long cellY) =>
+        EcoCells.SampleCell(this, cellX, cellY);
 
     /// <summary>采样指定世界坐标处的大洋环流（海流、海表温度、盐度）；未配置洋流模型时返回 null。</summary>
     public OceanCurrentSample? SampleOceanCurrent(double worldX, double worldY, double time = 0) =>

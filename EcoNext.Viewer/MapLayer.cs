@@ -19,7 +19,15 @@ public enum MapLayer
     Volcanism,
     UndergroundDensity,
     OutputSamples,
-    CompressionError
+    CompressionError,
+    NearSurfaceTemperature,
+    GrowingDegreeDays,
+    SolarIllumination,
+    WindExposure,
+    SoilMoisture,
+    SoilPh,
+    SoilTexture,
+    SoilSalinity
 }
 
 /// <summary>图层名称、图例与色带。</summary>
@@ -45,6 +53,14 @@ public static class MapLayers
         MapLayer.UndergroundDensity => "地下密度",
         MapLayer.OutputSamples => "输出采样数",
         MapLayer.CompressionError => "压缩误差",
+        MapLayer.NearSurfaceTemperature => "近地表气温",
+        MapLayer.GrowingDegreeDays => "生长度日 GDD",
+        MapLayer.SolarIllumination => "地表光照",
+        MapLayer.WindExposure => "风暴露度",
+        MapLayer.SoilMoisture => "土壤含水量",
+        MapLayer.SoilPh => "土壤 pH",
+        MapLayer.SoilTexture => "土壤质地",
+        MapLayer.SoilSalinity => "土壤盐分",
         _ => layer.ToString()
     };
 
@@ -66,6 +82,14 @@ public static class MapLayers
         MapLayer.UndergroundDensity => "所选高度区间内非空气、非水固体体素占比（蓝=低，红=高）",
         MapLayer.OutputSamples => "当前截面区块压缩后的每轴采样数 M",
         MapLayer.CompressionError => "当前截面区块减采样前后的最大密度误差（m）",
+        MapLayer.NearSurfaceTemperature => "°C（年均气温 + 坡向光照修正）",
+        MapLayer.GrowingDegreeDays => "°C·d（基温 5°C 年积温）",
+        MapLayer.SolarIllumination => "0–1（坡向坡度 + 地形遮蔽）",
+        MapLayer.WindExposure => "m/s（区域风速 × 地形暴露）",
+        MapLayer.SoilMoisture => "体积含水率（0–1）",
+        MapLayer.SoilPh => "pH（4.5 酸性–9 碱性）",
+        MapLayer.SoilTexture => "黏粒占比（0–1）",
+        MapLayer.SoilSalinity => "dS/m（电导率）",
         _ => ""
     };
 
@@ -73,6 +97,11 @@ public static class MapLayers
 
     public static bool IsAnalyticTile(MapLayer layer) =>
         layer is MapLayer.Evaporation or MapLayer.Pressure or MapLayer.Humidity or MapLayer.Wind or MapLayer.OceanCurrent;
+
+    public static bool IsEnvironmentLayer(MapLayer layer) =>
+        layer is MapLayer.NearSurfaceTemperature or MapLayer.GrowingDegreeDays or MapLayer.SolarIllumination
+            or MapLayer.WindExposure or MapLayer.SoilMoisture or MapLayer.SoilPh or MapLayer.SoilTexture
+            or MapLayer.SoilSalinity;
 
     public static string FormatValue(MapLayer layer, float value)
     {
@@ -94,6 +123,14 @@ public static class MapLayers
             MapLayer.UndergroundDensity => $"{value * 100:0.0}%",
             MapLayer.OutputSamples => $"{value:0} 样本/轴",
             MapLayer.CompressionError => $"{value:0.####} m",
+            MapLayer.NearSurfaceTemperature => $"{value:0.0} °C",
+            MapLayer.GrowingDegreeDays => $"{value:0} °C·d",
+            MapLayer.SolarIllumination => $"{value:0.00}",
+            MapLayer.WindExposure => $"{value:0.0} m/s",
+            MapLayer.SoilMoisture => $"{value:0.00}",
+            MapLayer.SoilPh => $"{value:0.0}",
+            MapLayer.SoilTexture => $"黏粒 {value * 100:0}%",
+            MapLayer.SoilSalinity => $"{value:0.00} dS/m",
             _ => $"{value:0.##}"
         };
     }
@@ -117,6 +154,14 @@ public static class MapLayers
             MapLayer.UndergroundDensity => Ramp(value, DensityStops),
             MapLayer.OutputSamples => Ramp(value, OutputSampleStops),
             MapLayer.CompressionError => Ramp(value, CompressionErrorStops),
+            MapLayer.NearSurfaceTemperature => Ramp(value, TemperatureStops),
+            MapLayer.GrowingDegreeDays => Ramp(value, GddStops),
+            MapLayer.SolarIllumination => Ramp(value, IlluminationStops),
+            MapLayer.WindExposure => Ramp(value, WindStops),
+            MapLayer.SoilMoisture => Ramp(value, MoistureStops),
+            MapLayer.SoilPh => Ramp(value, SoilPhStops),
+            MapLayer.SoilTexture => Ramp(value, TextureStops),
+            MapLayer.SoilSalinity => Ramp(value, SalinityStops),
             _ => Color.FromArgb(128, 128, 128)
         };
     }
@@ -264,6 +309,48 @@ public static class MapLayers
         (0.5f, Color.FromArgb(230, 130, 58)), (1, Color.FromArgb(218, 54, 44))
     ];
 
+    private static readonly (float Value, Color Color)[] GddStops =
+    [
+        (0, Color.FromArgb(30, 40, 70)), (500, Color.FromArgb(60, 120, 160)),
+        (1500, Color.FromArgb(120, 190, 150)), (3000, Color.FromArgb(240, 210, 90)),
+        (5000, Color.FromArgb(236, 130, 50)), (7000, Color.FromArgb(200, 50, 30))
+    ];
+
+    private static readonly (float Value, Color Color)[] IlluminationStops =
+    [
+        (0, Color.FromArgb(14, 18, 34)), (0.25f, Color.FromArgb(40, 60, 110)),
+        (0.5f, Color.FromArgb(110, 140, 130)), (0.75f, Color.FromArgb(230, 210, 120)),
+        (1, Color.FromArgb(255, 248, 210))
+    ];
+
+    private static readonly (float Value, Color Color)[] MoistureStops =
+    [
+        (0, Color.FromArgb(150, 110, 60)), (0.15f, Color.FromArgb(200, 170, 110)),
+        (0.35f, Color.FromArgb(160, 200, 170)), (0.6f, Color.FromArgb(70, 150, 190)),
+        (1, Color.FromArgb(24, 70, 150))
+    ];
+
+    private static readonly (float Value, Color Color)[] SoilPhStops =
+    [
+        (4.5f, Color.FromArgb(190, 70, 50)), (5.5f, Color.FromArgb(220, 150, 70)),
+        (6.8f, Color.FromArgb(150, 190, 110)), (7.5f, Color.FromArgb(120, 170, 190)),
+        (9, Color.FromArgb(110, 70, 160))
+    ];
+
+    private static readonly (float Value, Color Color)[] TextureStops =
+    [
+        (0, Color.FromArgb(226, 205, 152)), (0.15f, Color.FromArgb(196, 180, 130)),
+        (0.3f, Color.FromArgb(170, 150, 120)), (0.5f, Color.FromArgb(150, 120, 100)),
+        (1, Color.FromArgb(120, 80, 70))
+    ];
+
+    private static readonly (float Value, Color Color)[] SalinityStops =
+    [
+        (0, Color.FromArgb(30, 60, 80)), (0.5f, Color.FromArgb(70, 140, 150)),
+        (2, Color.FromArgb(190, 190, 120)), (6, Color.FromArgb(220, 130, 60)),
+        (15, Color.FromArgb(190, 40, 40))
+    ];
+
     private static Color Ramp(float value, (float Value, Color Color)[] stops)
     {
         if (value <= stops[0].Value) return stops[0].Color;
@@ -334,6 +421,34 @@ public static class OverviewSampler
                     MapLayer.Precipitation => climate.PrecipitationMillimetersPerYear,
                     MapLayer.Temperature => climate.TemperatureCelsius,
                     _ => climate.EvaporationMillimetersPerYear
+                };
+                return MapLayers.Colorize(layer, (float)value);
+            }
+            case MapLayer.NearSurfaceTemperature:
+            case MapLayer.GrowingDegreeDays:
+            case MapLayer.SolarIllumination:
+            case MapLayer.WindExposure:
+            case MapLayer.SoilMoisture:
+            case MapLayer.SoilPh:
+            case MapLayer.SoilTexture:
+            case MapLayer.SoilSalinity:
+            {
+                // 宏观概览用解析气候/宏观地形近似环境因子，不触发模拟区构建。
+                var macro = world.SampleMacroTerrain(worldX, worldY);
+                var climate = world.SampleClimate(worldX, worldY);
+                var p = Math.Max(0, climate.PrecipitationMillimetersPerYear) * 0.001;
+                var e = Math.Max(0, climate.EvaporationMillimetersPerYear) * 0.001;
+                var moisture = p / Math.Max(1e-6, p + e);
+                var value = layer switch
+                {
+                    MapLayer.NearSurfaceTemperature => climate.TemperatureCelsius,
+                    MapLayer.GrowingDegreeDays => Math.Max(0, climate.TemperatureCelsius - 5) * 365,
+                    MapLayer.SolarIllumination => 0.55,
+                    MapLayer.WindExposure => climate.WindMetersPerSecond.Length(),
+                    MapLayer.SoilMoisture => moisture,
+                    MapLayer.SoilPh => Math.Clamp(7.2 - 1.8 * (moisture - 0.5) + 0.8 * (1 - moisture), 4.5, 9),
+                    MapLayer.SoilTexture => 0.2 + 0.3 * (1 - moisture),
+                    _ => Math.Clamp(0.2 + 6 * (1 - moisture) * (1 - 0.5 * moisture), 0, 20)
                 };
                 return MapLayers.Colorize(layer, (float)value);
             }

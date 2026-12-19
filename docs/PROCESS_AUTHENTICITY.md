@@ -26,6 +26,8 @@
 | `SpeleothemProcess` / `SpeleothemPhysics` | `Processes/Caves/` | — | v0.6 新增：裂隙滴率、土壤 CO₂—洞穴脱气水化学、质量守恒沉积速率、石钟乳/石笋/石柱与滴点竞争 | 物理模型，`v1`；只在既有岩溶空腔中沉积 |
 | `AeolianAbrasionProcess` / `AbrasionPhysics` | `Processes/Aeolian/` | — | v0.6 新增：高度衰减跃移通量、硬度/缺陷控制磨蚀、迎风面侧向掏蚀与硬层保护 | 物理模型，`v1` |
 | `MeanderMigrationProcess` / `MeanderPhysics` | `Processes/Hydrology/` | — | v0.6 新增：弯道环流强化剪切、岸体抗冲性侧蚀、点坝沉积守恒；中心线模态增长给出波长与截弯牛轭湖 | 物理模型，`v1`；区域网格截弯检测简化 |
+| `EnvironmentProcess` / `EnvironmentPhysics` | `Processes/Environment/`、`Environment/` | — | v0.7 新增：土壤质地/持水/理化/盐分与氮素收支、微气候/GDD/光照/风暴露/稳定性 | 环境场，`v1`；连续公式，无分类标签 |
+| `SurfaceHydrologyProcess`（河道表示） | `Processes/Hydrology/` | 物理宽深在粗网格下亚体素导致河流不可见 | v0.7 修复：河道单元按物理宽深并以不小于一个模拟格宽/深的代表河槽刻蚀 | 物理 + 网格表示，`v12` |
 | `VoxelDensityProcess` | `Voxels/VoxelDensityProcess.cs` | 地表细节噪声用于体素几何细节，不是地貌类型模板 | 保留（几何细节表示） | 保留，`v4` |
 | `VoxelMaterialProcess` | `Voxels/VoxelMaterialProcess.cs` | 按坡度/温湿/沉积环境连续选择覆盖材料，无标签路由；部分覆盖规则经验 | 纳入新岩性（岩盐/石膏/有机质泥岩/冲积物/洪积物）；土壤物理化列为缺口（v0.5/v0.7） | 增强，`v9` |
 | `IsostasyProcess` / `IsostasyPhysics` | `Processes/Geology/IsostasyProcess.cs`、`IsostasyPhysics.cs` | — | 新增：Airy 均衡 + 弹性薄板挠曲（FFT 双调和求解 + 恢复系数残差修正），与侵蚀/沉积/火山载荷双向耦合 | 新物理模型，`v1` |

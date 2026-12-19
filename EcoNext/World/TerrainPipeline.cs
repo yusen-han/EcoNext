@@ -149,6 +149,7 @@ public sealed class TerrainPipelineBuilder
         builder.AddRegionScaleProcess(new MeanderMigrationProcess());
         builder.AddRegionScaleProcess(new IsostasyProcess());
         builder.AddRegionScaleProcess(new SoilProcess());
+        builder.AddRegionScaleProcess(new EnvironmentProcess());
         builder.AddVoxelScaleProcess(new VoxelDensityProcess());
         builder.AddVoxelScaleProcess(new VoxelMaterialProcess());
         builder.AddVoxelScaleProcess(new KarstChemicalWeatheringProcess());

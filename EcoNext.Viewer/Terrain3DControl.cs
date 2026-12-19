@@ -523,7 +523,7 @@ public sealed class Terrain3DControl : Control
             : _pixels = new int[width * height];
 
         // 按水平条带并行光栅化，每条带独占自己的 z-buffer。
-        var bandCount = Math.Clamp(Environment.ProcessorCount * 2, 1, Math.Max(1, height / 4));
+        var bandCount = Math.Clamp(System.Environment.ProcessorCount * 2, 1, Math.Max(1, height / 4));
         var bandRows = (height + bandCount - 1) / bandCount;
         var triArray = tris;
         Parallel.For(0, bandCount, band =>

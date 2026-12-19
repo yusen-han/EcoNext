@@ -1,5 +1,19 @@
 # 变更日志
 
+## 0.7.0 - 2026-12-19
+
+### 新增
+
+- 地表环境场（`EcoNext.Environment` 命名空间）：`EnvironmentPhysics` 连续公式（土壤质地/容重/孔隙度/持水特征、pH、CEC、全氮、有效磷钾、土壤厚度、排水指数、盐分收支与电导率、氮素收支、近地表温度、GDD、无霜期、极端低温、坡向光照与地形遮蔽、风暴露、地表稳定性）；`EnvironmentSample` 统一因子向量；`EcoCellGrid` 生态单元网格（默认 4 m，与体素精度解耦）。
+- `EnvironmentProcess`（`terrain.environment.fields` v1，依赖 `terrain.soil.genesis`，参与耦合闭环）：区域环境因子场计算并写入 `RegionGrid`/`RegionSample` 25 个环境字段与盐分收支速率。
+- `TerrainWorld.SampleEnvironment(worldX, worldY)` 与 `SampleEnvironmentCell(cellX, cellY)`；`WorldSettings.EcoCellSizeMeters`（默认 4 m，1..4096）。
+- Viewer 新增 8 个环境因子图层：近地表气温、生长度日 GDD、地表光照、风暴露度、土壤含水量、土壤 pH、土壤质地（黏粒占比）、土壤盐分。
+- 测试 `EnvironmentTests`（4 项）：土壤理化连续性/单调性、盐分与氮素收支守恒、微气候/光照/风/稳定性响应、环境场有限性与 0.5 m vs 4 m 精度一致性；`Snapshots/v0.7.json`。
+
+### 修复
+
+- 修复河流在物理水文与噪声优化后不可见：河道在网格分辨率下按临界剪应力—Manning 宽深计算，并以不小于一个模拟格宽/深的代表河槽刻蚀（流量 ≥ 7×10⁵ m³/yr 的河道单元），使河流在粗精度世界以淡水体素呈现；`SurfaceHydrologyProcess` 递增至 v12。
+
 ## 0.6.2 - 2026-12-19
 
 ### 修复

@@ -8,19 +8,19 @@ public sealed class GoldenSnapshotTests
     private const string UpdateVariable = "ECONEXT_UPDATE_GOLDEN";
     private static readonly string ProjectDirectory = Path.GetFullPath(
         Path.Combine(AppContext.BaseDirectory, "..", "..", ".."));
-    private static readonly string SourceSnapshotPath = Path.Combine(ProjectDirectory, "Snapshots", "v0.6.json");
-    private static readonly string OutputSnapshotPath = Path.Combine(AppContext.BaseDirectory, "Snapshots", "v0.6.json");
+    private static readonly string SourceSnapshotPath = Path.Combine(ProjectDirectory, "Snapshots", "v0.7.json");
+    private static readonly string OutputSnapshotPath = Path.Combine(AppContext.BaseDirectory, "Snapshots", "v0.7.json");
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     [TestMethod]
     public async Task FixedWorldMatchesGoldenStatisticsAndChunkHashes()
     {
         var actual = await Capture();
-        if (Environment.GetEnvironmentVariable(UpdateVariable) == "1")
+        if (System.Environment.GetEnvironmentVariable(UpdateVariable) == "1")
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SourceSnapshotPath)!);
             await File.WriteAllTextAsync(SourceSnapshotPath,
-                JsonSerializer.Serialize(actual, JsonOptions) + Environment.NewLine);
+                JsonSerializer.Serialize(actual, JsonOptions) + System.Environment.NewLine);
             return;
         }
 

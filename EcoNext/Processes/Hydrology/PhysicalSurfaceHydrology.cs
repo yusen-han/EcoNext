@@ -27,7 +27,7 @@ internal static class PhysicalSurfaceHydrology
         var spacing = (float)definition.SimulationVoxelSizeMeters;
         var cellArea = spacing * spacing;
         var rounds = Math.Max(1, context.CouplingRounds);
-        var carveScale = 1f / rounds;
+        var carveScale = 1f;
 
         var elevation = new float[length];
         Array.Copy(grid.Elevation, elevation, length);
@@ -136,11 +136,28 @@ internal static class PhysicalSurfaceHydrology
             if (slope <= 1e-5f) continue;
 
             var criticalShear = HydrologyPhysics.CriticalShearStressPascals(grid.Hardness[cell]);
-            var depth = Math.Min(HydrologyPhysics.BankfullDepthMeters(criticalShear, slope), 8.0);
-            var width = (float)HydrologyPhysics.BankfullWidthMeters(q, depth, roughness, slope);
-            width = (float)Math.Clamp(width, 0.5, spacing * 6);
-            // 亚网格河道（河宽不足模拟网格分辨率）不参与刻蚀，避免在坡面上刻出平行细沟。
-            if (width < 0.3f * spacing) continue;
+            var physicalDepth = Math.Min(HydrologyPhysics.BankfullDepthMeters(criticalShear, slope), 8.0);
+            var physicalWidth = HydrologyPhysics.BankfullWidthMeters(q, physicalDepth, roughness, slope);
+            double depth;
+            float width;
+            if (q >= 700000.0)
+            {
+                // 河道（达到河道流量阈值）：按临界剪应力—Manning 物理宽深，并在网格分辨率下
+                // 以不小于一个模拟格宽/深的代表河槽刻蚀，使河流在粗精度世界中仍以水体呈现。
+                depth = Math.Max(physicalDepth, spacing);
+                width = (float)Math.Max(Math.Clamp(physicalWidth, 0.5, spacing * 6), spacing);
+            }
+            else if (physicalWidth >= 0.3 * spacing)
+            {
+                // 低流量但河宽可分辨的河段：按物理宽深刻蚀。
+                depth = physicalDepth;
+                width = (float)Math.Clamp(physicalWidth, 0.5, spacing * 6);
+            }
+            else
+            {
+                // 坡面细沟流量不足，不刻蚀。
+                continue;
+            }
             var radiusCells = Math.Max(1f, width * 0.5f / spacing + 0.75f);
             var reach = (int)MathF.Ceiling(radiusCells) + 1;
             for (var dy = -reach; dy <= reach; dy++)

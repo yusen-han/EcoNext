@@ -18,6 +18,7 @@ EcoNext 是一个独立的 C# 程序化地形生成库（`.NET 11`）。它以�
 - **局地地貌**：高度衰减跃移通量与硬度/缺陷控制的风蚀磨蚀（掏蚀与上覆硬层保护形成风蚀蘑菇/雅丹状差异侵蚀）；弯道环流外岸侧蚀与内岸点坝沉积的河曲迁移、模态增长波长与截弯牛角湖模拟。
 - **噪声质量**：Simplex 16 方向单位梯度 + 倍频旋转 Fbm/Ridged，消除地表网格伪影；公开 `TerrainNoise` 入口。
 - **耦合闭环**：气候↔地形、水文↔侵蚀多轮迭代（`CoupledIterations`，轮次间按演化后高程刷新区域气候，参与过程分摊迭代时间保持总地质时间守恒）。
+- **地表环境场**：土壤质地/容重/持水特征/pH/CEC/氮磷钾/厚度/排水指数、盐分与氮素收支、近地表温度、GDD、无霜期、极端低温、坡向光照与地形遮蔽、风暴露、地表稳定性；统一 `EnvironmentSample` 与生态单元网格 `EcoCellGrid`（默认 4 m，与体素精度解耦）。
 - **地质时间**：`WorldSettings.GeologicalTimeYears` 只调节各过程的迭代次数与强度，不切换地貌阶段；洞穴等特征随时间自然形成、成熟与塌陷消失。
 - **三维体素与压缩**：区块物理尺寸固定为 `64 m` 立方，统一精度完整生成 `N³` 采样 + 1 格 halo；输出按整块内容使用单样本、统一降采样或全精度表示，并可惰性上采样读取。内置 25 种材料。
 - **流式生成与缓存**：固定世界坐标的模拟区与输出区块分离，支持正负坐标动态扩展、并行流式生成、确定性缓存键与可替换存储接口。
@@ -145,7 +146,7 @@ dotnet run --project EcoNext.Headless -c Release -- --bench
 | 大气 | `AnalyticAtmosphereModel` | `IAtmosphereModel` |
 | 洋流 | `AnalyticOceanCirculationModel` | `IOceanCirculationModel` |
 | 地下水（解析） | `AnalyticGroundwaterModel` | `IGroundwaterModel`，世界尺度点查询 |
-| 区域过程 | `RegionInitializationProcess` → `MagmaEruptionProcess` → `FluvialErosionProcess` → `MassWastingProcess` → `CoastalErosionProcess` → `GlacialErosionProcess` → `AeolianErosionProcess` → `GroundwaterProcess` → `SurfaceHydrologyProcess` → `MeanderMigrationProcess` → `IsostasyProcess` → `SoilProcess` | 区域网格初始化、岩浆喷发、分级泥沙侵蚀、边坡力学、海岸收支、冰川、风成沙尘、地下水、物理水文、河曲迁移、均衡、土壤雏形 |
+| 区域过程 | `RegionInitializationProcess` → `MagmaEruptionProcess` → `FluvialErosionProcess` → `MassWastingProcess` → `CoastalErosionProcess` → `GlacialErosionProcess` → `AeolianErosionProcess` → `GroundwaterProcess` → `SurfaceHydrologyProcess` → `MeanderMigrationProcess` → `IsostasyProcess` → `SoilProcess` → `EnvironmentProcess` | 区域网格初始化、岩浆喷发、分级泥沙侵蚀、边坡力学、海岸收支、冰川、风成沙尘、地下水、物理水文、河曲迁移、均衡、土壤雏形、地表环境场 |
 | 体素过程 | `VoxelDensityProcess` → `VoxelMaterialProcess` → `KarstChemicalWeatheringProcess` → `SpeleothemProcess` → `AeolianAbrasionProcess` | 密度、材料与土壤、岩溶化学溶洞、洞穴次生沉积、风蚀磨蚀 |
 
 默认配置：种子 `5`，地质时间 `1,000,000` 年，64 m 区块以 `16 m` 精度完整生成 `4³` 核心采样 + halo `1`，模拟区物理尺寸 `4096 m`、模拟间距 `16 m`、halo `384 m`，垂直范围 `-2048..4096 m`（96 个垂直区块），海平面 `0 m`。v0.4–v0.6 能力开关（板块演化、均衡、成岩变质、喷发物理、断层各向异性、物理气候/水文/地表过程、土壤雏形、洞穴次生沉积、风蚀磨蚀、河曲迁移）默认全部开启，`CoupledIterations = 2`；旧版形态模板火山与经验曲流偏移仅保留于 `TerrainPipeline.CreateLegacyV03()` 旧结构管线。
@@ -179,7 +180,7 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：分层架构、世界/区域/体素三级数据流、确定性、缓存与并行模型、扩展机制。
 - [docs/ALGORITHMS.md](docs/ALGORITHMS.md)：逐一讲解库内全部算法（噪声、板块构造、宏观地形、岩性、火山、大气、洋流、气候、侵蚀、水文、地下水、岩溶、体素、渲染等）。
 - [docs/API.md](docs/API.md)：公共 API、配置项、材料表、过程清单与使用示例。
-- [docs/ROADMAP.md](docs/ROADMAP.md)：版本计划（当前 v0.6 → v1.0 发布）。
+- [docs/ROADMAP.md](docs/ROADMAP.md)：版本计划（当前 v0.7 → v1.0 发布）。
 - [docs/PROCESS_AUTHENTICITY.md](docs/PROCESS_AUTHENTICITY.md)：去伪模拟审计清单、v0.4–v0.6 处置结果与显式声明的能力缺口。
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md)：多精度生成、压缩与吞吐实测基线。
 - [CHANGELOG.md](CHANGELOG.md)：版本变更与过程基线更新记录。

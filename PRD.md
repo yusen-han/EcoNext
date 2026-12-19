@@ -120,6 +120,14 @@ EcoNext 是一个独立的 C# 地形生成库，目标框架为 `.NET 11`。它�
 - 新增开关 `SpeleothemEnabled`、`AbrasionEnabled`、`MeanderMigrationEnabled`（默认开启）；关闭后对应过程不产生任何残留形态；`RegionGrid` 新增 `MeanderErodedCubicMeters`、`MeanderDepositedCubicMeters`、`MeanderCutoffCount`。
 - 已知问题（暂不处理）：草皮覆盖存在斑点化/碎片化，将在 v0.8 生态位模拟中替换。
 
+### 4.4.2 土壤与地表环境场（v0.7）
+
+- 命名空间 `EcoNext.Environment`：`EnvironmentPhysics` 提供全部连续环境因子公式（土壤质地三相比、容重/孔隙度、凋萎点—田间持水量—饱和含水率、pH、CEC、全氮、有效磷钾、土壤厚度、排水指数、盐分收支与电导率、氮素收支、近地表温度、GDD、无霜期、极端最低温、坡向光照 + 地形遮蔽、风暴露、地表稳定性）；`EnvironmentSample` 为统一因子向量；`EcoCellGrid` 为与体素精度解耦的生态单元网格（`WorldSettings.EcoCellSizeMeters` 默认 4 m，≥1 m）。
+- `EnvironmentProcess`（`terrain.environment.fields` v1，依赖 `terrain.soil.genesis`，参与耦合闭环）在区域网格上计算：土壤质地/容重/持水特征/厚度/pH/CEC/氮磷钾；盐分收支（海盐沉降、风化盐基、毛细上升、降水淋洗）与电导率；微气候（近地表温度、GDD、无霜期、极端低温、坡向光照与地形遮蔽、风暴露）；坡度稳定性与排水指数；写入 25 个区域字段与盐分收支速率。
+- `TerrainWorld.SampleEnvironment(worldX, worldY)` 连续查询；`SampleEnvironmentCell(cellX, cellY)` 按生态单元中心查询。
+- 盐分/氮素收支满足 `蓄量变化 = 输入 − 输出`；所有因子连续、确定、无 NaN、不依赖植被；与体素精度解耦（0.5 m 与 4 m 世界环境场一致）。
+- Viewer 新增 8 个环境图层：近地表气温、GDD、地表光照、风暴露度、土壤含水量、土壤 pH、土壤质地、土壤盐分；概览以解析气候近似，精细瓦片由 `SampleEnvironment` 提供。
+
 ### 4.5 流式生成与缓存
 
 - 固定世界坐标的模拟区与输出区块分离；同一模拟区只计算一次。
@@ -146,7 +154,8 @@ EcoNext 是一个独立的 C# 地形生成库，目标框架为 `.NET 11`。它�
 ### 4.7 测试与工程基线
 
 - `EcoNext.Tests` 使用 MSTest 覆盖一致性、接缝、输出有效性、边界通量、质量收支、缓存、取消、自定义过程和管线校验。
-- 默认世界黄金快照记录陆地与河网统计、峰高、材料计数及正负坐标区块哈希（`Snapshots/v0.6.json`）；噪声优化改变全部输出后不再保留 v0.3 逐区块兼容快照（`CreateLegacyV03()` 保留）。
+- 默认世界黄金快照记录陆地与河网统计、峰高、材料计数及正负坐标区块哈希（`Snapshots/v0.7.json`）；v0.3 逐区块兼容快照已退役（`CreateLegacyV03()` 保留）。
+- v0.7 环境场测试：土壤理化单调性、盐分与氮素收支守恒、微气候/光照/风/稳定性响应、环境场有限性与 0.5 m vs 4 m 精度一致性、生态单元网格查询。
 - v0.6 局地地貌测试：噪声范围与各向同性、石钟乳/石笋/石柱随滴率/CO₂/时间/竞争单调、硬帽软基掏蚀与蘑菇悬挑单调、河曲波长/迁移随流量与岸体抗冲性变化及截弯、关闭对应过程无残留、洞穴方解石沉积与确定性、河曲质量收支。
 - v0.5 物理基准测试：能量平衡温度/反照率单调性、Green-Ampt Philip 标度、Manning 标度、区域水量收支闭合、Exner 守恒、边坡稳定与滑坡质量守恒、CERC 沿岸输沙与收支、Glen 标度与冰量守恒、沙尘收支、岩溶化学单调性、土壤理化、河流纵剖面凹形与 Hack 定律趋势。
 - v0.4 物理真实性测试：默认管线无形态模板、Airy/挠曲载荷守恒与加载沉降/卸载回弹、板块演化与无直线边界、洋壳热沉降标度、成岩变质单调性与新岩性、岩浆物理单调性、喷发质量守恒与时间步收敛、4 m 与 0.5 m 新场一致。
@@ -254,6 +263,7 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 - v0.4 能力开关默认全部开启；`IsostasyElasticThicknessMeters = 20000`、地壳/地幔密度 `2700/3300 kg/m³`、地温梯度 `0.025 K/m`、`TimeStepYears = 0`（自动）。
 - v0.5 能力开关默认全部开启：`PhysicalClimateEnabled`、`PhysicalHydrologyEnabled`、`PhysicalSurfaceProcessesEnabled`、`SoilGenesisEnabled`；`CoupledIterations = 2`（1–5）。
 - v0.6 能力开关默认开启：`SpeleothemEnabled`、`AbrasionEnabled`、`MeanderMigrationEnabled`。
+- `EcoCellSizeMeters = 4`（生态单元网格，1–4096 m）。
 - 最大并发数可配置，不影响输出内容。
 
 ## 9. 验收标准

@@ -56,6 +56,7 @@ public static TerrainWorld Create(
 | `SpeleothemEnabled` | `bool` | `true` | 洞穴次生沉积（石钟乳/石笋/石柱） |
 | `AbrasionEnabled` | `bool` | `true` | 风成磨蚀（近地面掏蚀/风蚀蘑菇/雅丹） |
 | `MeanderMigrationEnabled` | `bool` | `true` | 河曲迁移与截弯取直 |
+| `EcoCellSizeMeters` | `double` | `4` | 生态单元网格边长（1..4096 m），与体素精度解耦 |
 | `MaxConcurrentChunks` | `int` | `CPU/2` | 并行流式生成最大并发（1..256） |
 
 `ChunkSize`、`HorizontalVoxelSizeMeters`、`VerticalVoxelSizeMeters`、`RegionSizeInChunks`、`RegionHaloSize` 是兼容配置入口，内部统一换算到上述物理模型。`Validate()` 检查全部范围、归一化采样数和数组尺寸。`TerrainWorld.Create` 自动调用 `Validate()`。
@@ -98,7 +99,7 @@ public static TerrainWorld Create(
 
 `ElevationMeters`、`WaterSurfaceElevationMeters`、`WaterDepthMeters`、`Flow`、`Slope`、`RockHardness`、`RockSolubility`、`TalusAngleDegrees`、`StratigraphicCoordinate`、`BedrockMaterialId`、`SedimentGrainSizeMeters`、`PrecipitationMillimetersPerYear`、`TemperatureCelsius`；以及 init 属性 `GlacierIceThicknessMeters`、`VolcanicThicknessMeters`、`EvaporationMillimetersPerYear`、`Permeability`、`WaterTableElevationMeters`、`InfiltrationMillimetersPerYear`（mm/yr 水当量）、`WindDepositMeters`、`FractureDensity`、`BurialTemperatureCelsius`、`ThermalMaturity`、`CrustalRootThicknessMeters`、`IsostaticAdjustmentMeters`（向下为正的挠曲量）。
 
-`RegionSample` 的 init 属性另含：`FractureDensity`、`BurialTemperatureCelsius`、`ThermalMaturity`、`CrustalRootThicknessMeters`、`IsostaticAdjustmentMeters`、`SoilMoisture`、`SoilOrganicMatterKgPerSquareMeter`、`SoilSalinityDecisiemensPerMeter`、`WeatheringIndex`。
+`RegionSample` 的 init 属性另含：`FractureDensity`、`BurialTemperatureCelsius`、`ThermalMaturity`、`CrustalRootThicknessMeters`、`IsostaticAdjustmentMeters`、`SoilMoisture`、`SoilOrganicMatterKgPerSquareMeter`、`SoilSalinityDecisiemensPerMeter`、`WeatheringIndex`，以及环境场字段：`SoilDepthMeters`、`SandFraction`、`SiltFraction`、`ClayFraction`、`BulkDensityKgPerCubicMeter`、`SoilPh`、`CationExchangeCapacityCmolPerKilogram`、`TotalNitrogenGramsPerKilogram`、`AvailablePhosphorusMilligramsPerKilogram`、`AvailablePotassiumMilligramsPerKilogram`、`WiltingPoint`、`FieldCapacity`、`SaturationMoisture`、`WaterTableDepthMeters`、`DrainageIndex`、`NearSurfaceTemperatureCelsius`、`GrowingDegreeDays`、`FrostFreeDays`、`MinimumTemperatureCelsius`、`SolarIllumination`、`WindSpeedMetersPerSecond`、`WindExposure`、`SurfaceStability`、`SaltInputRate`、`SaltLeachingRate`、`SaltStorageChangeRate`。
 
 `RegionGrid` 另暴露诊断标量：火山质量收支（`MagmaSuppliedCubicMeters` 等 6 项）；滑坡 `LandslideErodedCubicMeters` / `LandslideDepositedCubicMeters`；海岸 `CoastalErodedCubicMeters` / `CoastalDepositedCubicMeters` / `CoastalExportedCubicMeters`；冰川 `GlacierAccumulationCubicMeters` / `GlacierAblationCubicMeters` / `GlacierCalvedCubicMeters` / `GlacierIceVolumeCubicMeters`；沙尘 `DustEmittedKilograms` / `DustDepositedKilograms`；水量收支 `HydrologyPrecipitationCubicMetersPerYear`、`HydrologyMeltCubicMetersPerYear`、`HydrologyBoundaryInflowCubicMetersPerYear`、`HydrologyEvaporationCubicMetersPerYear`、`HydrologyInfiltrationCubicMetersPerYear`、`HydrologyOutflowCubicMetersPerYear`、`HydrologyStorageChangeCubicMetersPerYear`；河曲 `MeanderErodedCubicMeters`、`MeanderDepositedCubicMeters`、`MeanderCutoffCount`。`RegionScaleContext` 另含 `CouplingRound` / `CouplingRounds`。
 
@@ -209,10 +210,11 @@ public static TerrainWorld Create(
 | `IGlacialProcess` | 区域 | `GlacialErosionProcess` | `terrain.glacial.ice` v5 |
 | `IAeolianProcess` | 区域 | `AeolianErosionProcess` | `terrain.erosion.aeolian` v5 |
 | `IGroundwaterModel` 区域过程 | 区域 | `GroundwaterProcess` | `terrain.groundwater.recharge` v5 |
-| `ISurfaceHydrologyModel` | 区域 | `SurfaceHydrologyProcess` | `terrain.hydrology.surface` v11 |
+| `ISurfaceHydrologyModel` | 区域 | `SurfaceHydrologyProcess` | `terrain.hydrology.surface` v12 |
 | `IIsostasyProcess` | 区域 | `IsostasyProcess` | `terrain.geology.isostasy` v2 |
 | 土壤雏形 | 区域 | `SoilProcess` | `terrain.soil.genesis` v2 |
 | 河曲迁移 | 区域 | `MeanderMigrationProcess` | `terrain.hydrology.meander` v1 |
+| 地表环境场 | 区域 | `EnvironmentProcess` | `terrain.environment.fields` v1 |
 | `IVoxelScaleProcess` + `IVoxelSampleProcess`（密度） | 体素 | `VoxelDensityProcess` | `terrain.voxel.density` v5 |
 | `ISoilFormationProcess` + `IVoxelSampleProcess`（材料） | 体素 | `VoxelMaterialProcess` | `terrain.voxel.material` v10 |
 | `IChemicalWeatheringProcess` + `IVoxelSampleProcess` | 体素 | `KarstChemicalWeatheringProcess` | `terrain.voxel.karst` v6 |
@@ -257,6 +259,8 @@ var pipeline = TerrainPipelineBuilder.CreateDefault()
 - `TerrainPipeline` 属性：各模型引用、`MaterialPalette`、`WorldScaleProcesses`、`RegionScaleProcesses`、`VoxelScaleProcesses`、`Contracts`、`Fingerprint`。
 - `TerrainPipeline.CreateLegacyV03()` / `TerrainPipelineBuilder.CreateLegacyV03()`：旧版结构兼容管线（含旧版形态模板火山与曲流经验偏移）；v0.6 噪声优化后输出基线已整体更新，不再保证与 v0.3 逐字节一致。
 - `TerrainNoise`：公开确定性噪声入口（`Simplex2/3`、`Fbm2/3`、`Ridged2`）。
+- `EcoNext.Environment`：`EnvironmentSample`（统一环境因子向量）、`EnvironmentPhysics`（连续公式：`SoilTexture`、`BulkDensityKgPerCubicMeter`、`Porosity`、`WaterRetention`、`SoilPh`、`CationExchangeCapacity`、`TotalNitrogen`、`AvailablePhosphorus`、`AvailablePotassium`、`SoilDepthMeters`、`DrainageIndex`、`SaltBudget`、`SalinityFromBudget`、`NitrogenBudget`、`NearSurfaceTemperature`、`GrowingDegreeDays`、`SeasonalAmplitude`、`MinimumTemperature`、`FrostFreeDays`、`SolarIllumination`、`WindExposure`、`SurfaceStability`）、`EcoCellGrid`（`CellSizeMeters`、`WorldToCellX/Y`、`CellCenterWorldX/Y`、`SampleCell`）。
+- `TerrainWorld.EcoCells`、`SampleEnvironment(worldX, worldY)`、`SampleEnvironmentCell(cellX, cellY)`。
 
 ### 自定义过程示例
 

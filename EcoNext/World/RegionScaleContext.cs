@@ -44,6 +44,32 @@ public sealed class RegionGrid
         SoilOrganicMatter = new float[length];
         SoilSalinity = new float[length];
         WeatheringIndex = new float[length];
+        SoilDepthMeters = new float[length];
+        SandFraction = new float[length];
+        SiltFraction = new float[length];
+        ClayFraction = new float[length];
+        BulkDensityKgPerCubicMeter = new float[length];
+        SoilPh = new float[length];
+        CationExchangeCapacityCmolPerKilogram = new float[length];
+        TotalNitrogenGramsPerKilogram = new float[length];
+        AvailablePhosphorusMilligramsPerKilogram = new float[length];
+        AvailablePotassiumMilligramsPerKilogram = new float[length];
+        WiltingPoint = new float[length];
+        FieldCapacity = new float[length];
+        SaturationMoisture = new float[length];
+        WaterTableDepthMeters = new float[length];
+        DrainageIndex = new float[length];
+        NearSurfaceTemperatureCelsius = new float[length];
+        GrowingDegreeDays = new float[length];
+        FrostFreeDays = new float[length];
+        MinimumTemperatureCelsius = new float[length];
+        SolarIllumination = new float[length];
+        WindSpeedMetersPerSecond = new float[length];
+        WindExposure = new float[length];
+        SurfaceStability = new float[length];
+        SaltInputRate = new float[length];
+        SaltLeachingRate = new float[length];
+        SaltStorageChangeRate = new float[length];
     }
 
     /// <summary>获取模拟区坐标。</summary>
@@ -128,6 +154,58 @@ public sealed class RegionGrid
     public float[] SoilSalinity { get; }
     /// <summary>化学风化强度指数（0..1）。</summary>
     public float[] WeatheringIndex { get; }
+    /// <summary>环境因子场：SoilDepthMeters。</summary>
+    public float[] SoilDepthMeters { get; }
+    /// <summary>环境因子场：SandFraction。</summary>
+    public float[] SandFraction { get; }
+    /// <summary>环境因子场：SiltFraction。</summary>
+    public float[] SiltFraction { get; }
+    /// <summary>环境因子场：ClayFraction。</summary>
+    public float[] ClayFraction { get; }
+    /// <summary>环境因子场：BulkDensityKgPerCubicMeter。</summary>
+    public float[] BulkDensityKgPerCubicMeter { get; }
+    /// <summary>环境因子场：SoilPh。</summary>
+    public float[] SoilPh { get; }
+    /// <summary>环境因子场：CationExchangeCapacityCmolPerKilogram。</summary>
+    public float[] CationExchangeCapacityCmolPerKilogram { get; }
+    /// <summary>环境因子场：TotalNitrogenGramsPerKilogram。</summary>
+    public float[] TotalNitrogenGramsPerKilogram { get; }
+    /// <summary>环境因子场：AvailablePhosphorusMilligramsPerKilogram。</summary>
+    public float[] AvailablePhosphorusMilligramsPerKilogram { get; }
+    /// <summary>环境因子场：AvailablePotassiumMilligramsPerKilogram。</summary>
+    public float[] AvailablePotassiumMilligramsPerKilogram { get; }
+    /// <summary>环境因子场：WiltingPoint。</summary>
+    public float[] WiltingPoint { get; }
+    /// <summary>环境因子场：FieldCapacity。</summary>
+    public float[] FieldCapacity { get; }
+    /// <summary>环境因子场：SaturationMoisture。</summary>
+    public float[] SaturationMoisture { get; }
+    /// <summary>环境因子场：WaterTableDepthMeters。</summary>
+    public float[] WaterTableDepthMeters { get; }
+    /// <summary>环境因子场：DrainageIndex。</summary>
+    public float[] DrainageIndex { get; }
+    /// <summary>环境因子场：NearSurfaceTemperatureCelsius。</summary>
+    public float[] NearSurfaceTemperatureCelsius { get; }
+    /// <summary>环境因子场：GrowingDegreeDays。</summary>
+    public float[] GrowingDegreeDays { get; }
+    /// <summary>环境因子场：FrostFreeDays。</summary>
+    public float[] FrostFreeDays { get; }
+    /// <summary>环境因子场：MinimumTemperatureCelsius。</summary>
+    public float[] MinimumTemperatureCelsius { get; }
+    /// <summary>环境因子场：SolarIllumination。</summary>
+    public float[] SolarIllumination { get; }
+    /// <summary>环境因子场：WindSpeedMetersPerSecond。</summary>
+    public float[] WindSpeedMetersPerSecond { get; }
+    /// <summary>环境因子场：WindExposure。</summary>
+    public float[] WindExposure { get; }
+    /// <summary>环境因子场：SurfaceStability。</summary>
+    public float[] SurfaceStability { get; }
+    /// <summary>环境因子场：SaltInputRate。</summary>
+    public float[] SaltInputRate { get; }
+    /// <summary>环境因子场：SaltLeachingRate。</summary>
+    public float[] SaltLeachingRate { get; }
+    /// <summary>环境因子场：SaltStorageChangeRate。</summary>
+    public float[] SaltStorageChangeRate { get; }
     /// <summary>滑坡/泥石流侵蚀体积（m³，核心区）。</summary>
     public double LandslideErodedCubicMeters { get; set; }
     /// <summary>滑坡/泥石流堆积体积（m³，核心区）。</summary>

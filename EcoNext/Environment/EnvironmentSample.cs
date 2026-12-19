@@ -1,0 +1,41 @@
+namespace EcoNext.Environment;
+
+/// <summary>
+/// 统一地表环境因子采样向量（连续、无量纲/物理单位混合），供生态位模拟与外部查询使用；
+/// 所有因子均不依赖植被，可仅由气候、水文、岩性与地形计算得到。
+/// </summary>
+public readonly record struct EnvironmentSample(
+    double WorldX,
+    double WorldY,
+    double ElevationMeters,
+    double SoilDepthMeters,
+    double SandFraction,
+    double SiltFraction,
+    double ClayFraction,
+    double BulkDensityKgPerCubicMeter,
+    double OrganicMatterKgPerSquareMeter,
+    double TotalNitrogenGramsPerKilogram,
+    double AvailablePhosphorusMilligramsPerKilogram,
+    double AvailablePotassiumMilligramsPerKilogram,
+    double SoilPh,
+    double CationExchangeCapacityCmolPerKilogram,
+    double SoilSalinityDecisiemensPerMeter,
+    double SoilMoisture,
+    double WiltingPoint,
+    double FieldCapacity,
+    double SaturationMoisture,
+    double WaterTableDepthMeters,
+    double DrainageIndex,
+    double NearSurfaceTemperatureCelsius,
+    double GrowingDegreeDays,
+    double FrostFreeDays,
+    double MinimumTemperatureCelsius,
+    double SolarIllumination,
+    double WindSpeedMetersPerSecond,
+    double WindExposure,
+    double SlopeDegrees,
+    double SurfaceStability,
+    double WeatheringIndex,
+    double SaltInputRate,
+    double SaltLeachingRate,
+    double SaltStorageChangeRate);
