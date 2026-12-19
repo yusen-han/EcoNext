@@ -32,7 +32,7 @@ public sealed class TerrainMapControl : Control
 
     private MapLayer _layer = MapLayer.SurfaceMaterial;
     private OverviewImage? _overview;
-    private (MapLayer Layer, int X0, int Y0, int Cols, int Rows)? _overviewKey;
+    private (MapLayer Layer, int X0, int Y0, int Cols, int Rows, int Step)? _overviewKey;
     private CancellationTokenSource? _overviewCts;
 
     // 视口中心对应的全局采样坐标，以及每个采样占用的屏幕像素数。
@@ -361,53 +361,74 @@ public sealed class TerrainMapControl : Control
     {
         var size = _chunkSize;
         var layer = _layer;
-        var cols = tileX1 - tileX0 + 1;
-        var rows = tileY1 - tileY0 + 1;
+        var visibleCols = tileX1 - tileX0 + 1;
+        var visibleRows = tileY1 - tileY0 + 1;
 
-        if (_overview is { } existing && existing.Layer == layer)
+        // 按视口范围自适应选择概览步长（每像素覆盖若干区块列），保证远距离缩放时像素数有界而不是直接放弃渲染。
+        var pad = 2;
+        var step = 1;
+        while (true)
+        {
+            var candidateCols = (visibleCols + pad * 2 + step - 1) / step + 2;
+            var candidateRows = (visibleRows + pad * 2 + step - 1) / step + 2;
+            if ((long)candidateCols * candidateRows <= MaxOverviewCells || step >= 1 << 16) break;
+            step <<= 1;
+        }
+
+        var bx0 = (int)Math.Floor((tileX0 - pad) / (double)step);
+        var by0 = (int)Math.Floor((tileY0 - pad) / (double)step);
+        var bx1 = (int)Math.Floor((tileX1 + pad) / (double)step);
+        var by1 = (int)Math.Floor((tileY1 + pad) / (double)step);
+        var requestCols = bx1 - bx0 + 1;
+        var requestRows = by1 - by0 + 1;
+        var cellX0 = bx0 * step;
+        var cellY0 = by0 * step;
+        var covers = requestCols > 0 && requestRows > 0 &&
+                     (long)requestCols * requestRows <= MaxOverviewCells;
+
+        if (_overview is { } existing && existing.Layer == layer && existing.Step == step)
         {
             var origin = SampleToScreen(existing.CellX0 * (double)size, existing.CellY0 * (double)size);
             var destLeft = (int)Math.Round(origin.X);
             var destTop = (int)Math.Round(origin.Y);
-            var destRight = (int)Math.Round(origin.X + existing.Cols * size * _scale);
-            var destBottom = (int)Math.Round(origin.Y + existing.Rows * size * _scale);
+            var destRight = (int)Math.Round(origin.X + existing.Cols * (double)size * existing.Step * _scale);
+            var destBottom = (int)Math.Round(origin.Y + existing.Rows * (double)size * existing.Step * _scale);
             g.DrawImage(existing.Bitmap, new Rectangle(destLeft, destTop, destRight - destLeft, destBottom - destTop),
                 0, 0, existing.Cols, existing.Rows, GraphicsUnit.Pixel);
             if (tileX0 >= existing.CellX0 && tileY0 >= existing.CellY0 &&
-                tileX1 < existing.CellX0 + existing.Cols && tileY1 < existing.CellY0 + existing.Rows)
+                tileX1 < existing.CellX0 + existing.Cols * existing.Step &&
+                tileY1 < existing.CellY0 + existing.Rows * existing.Step)
                 return;
         }
 
-        var pad = 2;
-        var x0 = tileX0 - pad;
-        var y0 = tileY0 - pad;
-        var requestCols = cols + pad * 2;
-        var requestRows = rows + pad * 2;
-        if (requestCols * requestRows > MaxOverviewCells) return;
-        var key = (layer, x0, y0, requestCols, requestRows);
+        if (!covers) return;
+        var key = (layer, cellX0, cellY0, requestCols, requestRows, step);
         if (_overviewKey == key) return;
         _overviewKey = key;
         _overviewCts?.Cancel();
         var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _overviewCts = cts;
         var token = cts.Token;
-        _ = Task.Run(() => RenderOverview(world, layer, x0, y0, requestCols, requestRows, size, token), CancellationToken.None);
+        _ = Task.Run(() => RenderOverview(world, layer, cellX0, cellY0, requestCols, requestRows, size, step, token),
+            CancellationToken.None);
     }
 
     private void RenderOverview(TerrainWorld world, MapLayer layer, int cellX0, int cellY0, int cols, int rows,
-        int cellSize, CancellationToken token)
+        int cellSize, int step, CancellationToken token)
     {
         try
         {
             var definition = world.Definition;
             var pixels = new int[cols * rows];
+            var span = (long)cellSize * step;
+            var half = span / 2;
             for (var j = 0; j < rows; j++)
             {
                 token.ThrowIfCancellationRequested();
-                var worldY = definition.GetWorldY((long)(cellY0 + j) * cellSize + cellSize / 2);
+                var worldY = definition.GetWorldY((long)cellY0 * cellSize + (long)j * span + half);
                 for (var i = 0; i < cols; i++)
                 {
-                    var worldX = definition.GetWorldX((long)(cellX0 + i) * cellSize + cellSize / 2);
+                    var worldX = definition.GetWorldX((long)cellX0 * cellSize + (long)i * span + half);
                     var color = OverviewSampler.SampleColor(world, layer, worldX, worldY, _densityMinZ, _densityMaxZ);
                     pixels[i + j * cols] = color.R << 16 | color.G << 8 | color.B;
                 }
@@ -436,7 +457,7 @@ public sealed class TerrainMapControl : Control
                     }
 
                     _overview?.Dispose();
-                    _overview = new OverviewImage(layer, cellX0, cellY0, cols, rows, bitmap);
+                    _overview = new OverviewImage(layer, cellX0, cellY0, cols, rows, step, bitmap);
                     Invalidate();
                 });
         }
@@ -778,13 +799,14 @@ public sealed class TerrainMapControl : Control
 
     private sealed class OverviewImage : IDisposable
     {
-        public OverviewImage(MapLayer layer, int cellX0, int cellY0, int cols, int rows, Bitmap bitmap)
+        public OverviewImage(MapLayer layer, int cellX0, int cellY0, int cols, int rows, int step, Bitmap bitmap)
         {
             Layer = layer;
             CellX0 = cellX0;
             CellY0 = cellY0;
             Cols = cols;
             Rows = rows;
+            Step = step;
             Bitmap = bitmap;
         }
 
@@ -793,6 +815,7 @@ public sealed class TerrainMapControl : Control
         public int CellY0 { get; }
         public int Cols { get; }
         public int Rows { get; }
+        public int Step { get; }
         public Bitmap Bitmap { get; }
         public void Dispose() => Bitmap.Dispose();
     }
