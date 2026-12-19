@@ -11,13 +11,17 @@ namespace EcoNext.Viewer;
 public sealed class TerrainMapControl : Control
 {
     private const double ReferenceVoxelSizeMeters = 16.0;
-    private const int MaxPendingRequests = 12;
     private const int MaxOverviewCells = 80000;
     private const int VectorSpacing = 56;
 
     private readonly ConcurrentDictionary<(int X, int Y), TerrainTile> _tiles = new();
-    private ConcurrentDictionary<(int X, int Y), byte> _pending = new();
+    private ConcurrentDictionary<(int X, int Y), CancellationTokenSource> _pending = new();
     private ConcurrentDictionary<(int X, int Y), byte> _failed = new();
+    private int _maxPendingRequests = 24;
+    private int _tileGateCount = 4;
+    private int _invalidateScheduled;
+    private readonly HashSet<(int X, int Y)> _warmedRegions = new();
+    private readonly object _warmLock = new();
 
     private TerrainWorld? _world;
     private CancellationTokenSource? _session;
@@ -133,20 +137,34 @@ public sealed class TerrainMapControl : Control
         _overviewCts?.Cancel();
         var oldTiles = _tiles.Values.ToArray();
         _tiles.Clear();
-        _pending = new ConcurrentDictionary<(int X, int Y), byte>();
+        CancelAllPending();
+        _pending = new ConcurrentDictionary<(int X, int Y), CancellationTokenSource>();
         _failed = new ConcurrentDictionary<(int X, int Y), byte>();
         foreach (var tile in oldTiles) tile.Dispose();
         _overview?.Dispose();
         _overview = null;
         _overviewKey = null;
         _world?.Dispose();
+        lock (_warmLock) _warmedRegions.Clear();
 
-        var settings = new WorldSettings { Seed = seed, VoxelSizeMeters = voxelSizeMeters };
+        // 按精度估算单区块构建内存，决定区块并行度：默认 16 m 等粗精度用满 CPU 核数，细精度按内存预算收敛。
+        var chunkSamples = (int)Math.Round(WorldDefinition.ChunkPhysicalSizeMeters / voxelSizeMeters);
+        var perChunkBytes = Math.Pow(chunkSamples + 2, 3) * 8.0;
+        var memoryBudgetConcurrency = Math.Max(1, (int)(512.0 * 1024 * 1024 / Math.Max(1.0, perChunkBytes)));
+        var chunkConcurrency = Math.Clamp(Math.Max(2, Environment.ProcessorCount), 1, Math.Max(2, memoryBudgetConcurrency));
+        _tileGateCount = Math.Max(4, Math.Min(Environment.ProcessorCount, chunkConcurrency));
+        _maxPendingRequests = Math.Max(64, Environment.ProcessorCount * 4);
+        var settings = new WorldSettings
+        {
+            Seed = seed,
+            VoxelSizeMeters = voxelSizeMeters,
+            MaxConcurrentChunks = chunkConcurrency
+        };
         _world = TerrainWorld.Create(settings);
         VoxelSizeMeters = _world.Definition.VoxelSizeMeters;
         _chunkSize = _world.Definition.SamplesPerChunk;
         _defaultCenter = (int)Math.Round(_world.Definition.RegionPhysicalSizeMeters * 0.5 / VoxelSizeMeters);
-        _gate = new SemaphoreSlim(Math.Max(1, Environment.ProcessorCount / 2));
+        _gate = new SemaphoreSlim(_tileGateCount, _tileGateCount);
         _session = new CancellationTokenSource();
         _layerSession = CancellationTokenSource.CreateLinkedTokenSource(_session.Token);
 
@@ -161,6 +179,7 @@ public sealed class TerrainMapControl : Control
             _session?.Cancel();
             _layerSession?.Cancel();
             _overviewCts?.Cancel();
+            CancelAllPending();
             _world?.Dispose();
             foreach (var tile in _tiles.Values) tile.Dispose();
             _tiles.Clear();
@@ -200,7 +219,8 @@ public sealed class TerrainMapControl : Control
         _layerSession = _session is null ? null : CancellationTokenSource.CreateLinkedTokenSource(_session.Token);
         var oldTiles = _tiles.Values.ToArray();
         _tiles.Clear();
-        _pending = new ConcurrentDictionary<(int X, int Y), byte>();
+        CancelAllPending();
+        _pending = new ConcurrentDictionary<(int X, int Y), CancellationTokenSource>();
         _failed = new ConcurrentDictionary<(int X, int Y), byte>();
         foreach (var tile in oldTiles) tile.Dispose();
     }
@@ -228,9 +248,54 @@ public sealed class TerrainMapControl : Control
         if (_scale < (0.5 * ReferenceVoxelSizeMeters / VoxelSizeMeters))
             PaintOverview(g, world, cancellationToken, tileX0, tileX1, tileY0, tileY1);
         else
+        {
+            WarmRegions(world, tileX0, tileX1, tileY0, tileY1);
             PaintTiles(g, world, cancellationToken, tileX0, tileX1, tileY0, tileY1);
+        }
 
         if (MapLayers.IsVector(_layer)) DrawVectors(g, world);
+    }
+
+
+    /// <summary>并行预热视口及其外扩一圈所覆盖的模拟区：区域求解是单线程且耗时较长，提前并行构建可显著降低瓦片等待与后续平移卡顿。</summary>
+    private void WarmRegions(TerrainWorld world, int tileX0, int tileX1, int tileY0, int tileY1)
+    {
+        var session = _session?.Token ?? CancellationToken.None;
+        if (session.IsCancellationRequested) return;
+        var size = _chunkSize;
+        var regionSamples = world.Definition.RegionSize;
+        if (regionSamples <= 0) return;
+        var rx0 = (int)Math.Floor(tileX0 * (double)size / regionSamples) - 1;
+        var rx1 = (int)Math.Floor((tileX1 + 1) * (double)size / regionSamples) + 1;
+        var ry0 = (int)Math.Floor(tileY0 * (double)size / regionSamples) - 1;
+        var ry1 = (int)Math.Floor((tileY1 + 1) * (double)size / regionSamples) + 1;
+        var maxRegions = Math.Max(9, Environment.ProcessorCount);
+        var launched = 0;
+        lock (_warmLock)
+        {
+            for (var ry = ry0; ry <= ry1 && launched < maxRegions; ry++)
+            for (var rx = rx0; rx <= rx1 && launched < maxRegions; rx++)
+            {
+                if (!_warmedRegions.Add((rx, ry))) continue;
+                var globalX = (long)rx * regionSamples;
+                var globalY = (long)ry * regionSamples;
+                launched++;
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        world.Sampler.Sample(globalX, globalY);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.WriteLine($"Region warm-up ({rx}, {ry}) failed: {exception}");
+                    }
+                }, session);
+            }
+        }
     }
 
     private void PaintTiles(Graphics g, TerrainWorld world, CancellationToken cancellationToken,
@@ -259,8 +324,20 @@ public sealed class TerrainMapControl : Control
             }
         }
 
+        // 取消已离开视口（含 1 块边缘余量）的过期请求，释放并发额度给当前视口。
+        var keep = new HashSet<(int X, int Y)>();
+        for (var ty = tileY0 - 1; ty <= tileY1 + 1; ty++)
+        for (var tx = tileX0 - 1; tx <= tileX1 + 1; tx++)
+            keep.Add((tx, ty));
+        foreach (var entry in _pending)
+        {
+            if (keep.Contains(entry.Key)) continue;
+            if (!_pending.TryRemove(entry.Key, out var stale)) continue;
+            try { stale.Cancel(); } catch (ObjectDisposedException) { }
+        }
+
         if (missing.Count == 0) return;
-        var budget = MaxPendingRequests - _pending.Count;
+        var budget = _maxPendingRequests - _pending.Count;
         if (budget <= 0) return;
 
         var (left, top) = ScreenToSample(0, 0);
@@ -372,24 +449,55 @@ public sealed class TerrainMapControl : Control
         }
     }
 
+    /// <summary>合并短时间内的多次瓦片完成通知，避免每个瓦片都触发整屏重绘与状态栏刷新。</summary>
+    private void ScheduleRefresh(CancellationToken token)
+    {
+        if (!IsHandleCreated) return;
+        if (Interlocked.Exchange(ref _invalidateScheduled, 1) != 0) return;
+        BeginInvoke(() =>
+        {
+            Interlocked.Exchange(ref _invalidateScheduled, 0);
+            if (token.IsCancellationRequested) return;
+            Invalidate();
+            UpdateStatus();
+        });
+    }
+
+    private void CancelAllPending()
+    {
+        foreach (var entry in _pending)
+        {
+            if (!_pending.TryRemove(entry.Key, out var cts)) continue;
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+        }
+    }
+
     private void RequestTile(TerrainWorld world, MapLayer layer, CancellationToken cancellationToken,
         int chunkX, int chunkY)
     {
         var tiles = _tiles;
         var pending = _pending;
         var failed = _failed;
-        if (!pending.TryAdd((chunkX, chunkY), 0)) return;
+        var key = (chunkX, chunkY);
+        var tileCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (!pending.TryAdd(key, tileCts))
+        {
+            tileCts.Dispose();
+            return;
+        }
+
         var gate = _gate!;
+        var token = tileCts.Token;
         _ = Task.Run(async () =>
         {
             try
             {
-                await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await gate.WaitAsync(token).ConfigureAwait(false);
                 TerrainTile tile;
                 try
                 {
                     tile = await TerrainTileBuilder.BuildAsync(world, layer, chunkX, chunkY,
-                        _sectionHeightMeters, _densityMinZ, _densityMaxZ, cancellationToken)
+                        _sectionHeightMeters, _densityMinZ, _densityMaxZ, token)
                         .ConfigureAwait(false);
                 }
                 finally
@@ -397,40 +505,42 @@ public sealed class TerrainMapControl : Control
                     gate.Release();
                 }
 
-                if (cancellationToken.IsCancellationRequested)
+                if (token.IsCancellationRequested)
                 {
                     tile.Dispose();
                     return;
                 }
 
-                tiles[(chunkX, chunkY)] = tile;
-                pending.TryRemove((chunkX, chunkY), out _);
-                if (cancellationToken.IsCancellationRequested)
+                tiles[key] = tile;
+                pending.TryRemove(key, out _);
+                if (token.IsCancellationRequested)
                 {
-                    if (tiles.TryRemove(new KeyValuePair<(int X, int Y), TerrainTile>((chunkX, chunkY), tile)))
+                    if (tiles.TryRemove(new KeyValuePair<(int X, int Y), TerrainTile>(key, tile)))
                         tile.Dispose();
                     return;
                 }
 
-                if (IsHandleCreated)
-                    BeginInvoke(() =>
-                    {
-                        if (cancellationToken.IsCancellationRequested) return;
-                        Invalidate();
-                        UpdateStatus();
-                    });
+                ScheduleRefresh(token);
+            }
+            catch (OperationCanceledException)
+            {
+                pending.TryRemove(key, out _);
             }
             catch (Exception exception)
             {
-                pending.TryRemove((chunkX, chunkY), out _);
-                if (cancellationToken.IsCancellationRequested) return;
-                failed[(chunkX, chunkY)] = 0;
+                pending.TryRemove(key, out _);
+                if (token.IsCancellationRequested) return;
+                failed[key] = 0;
                 Debug.WriteLine($"Tile ({chunkX}, {chunkY}) failed: {exception}");
                 if (IsHandleCreated)
                     BeginInvoke(() =>
                     {
-                        if (!cancellationToken.IsCancellationRequested) UpdateStatus();
+                        if (!token.IsCancellationRequested) UpdateStatus();
                     });
+            }
+            finally
+            {
+                tileCts.Dispose();
             }
         }, CancellationToken.None);
     }

@@ -169,21 +169,21 @@ public sealed class Terrain3DControl : Control
             var temperatures = new float[count];
             var precipitations = new float[count];
 
-            for (var j = 0; j < n; j++)
-            {
-                token.ThrowIfCancellationRequested();
-                var gy = originY + (long)j * step;
-                for (var i = 0; i < n; i++)
+            Parallel.For(0, n, new ParallelOptions { CancellationToken = token },
+                j =>
                 {
-                    var sample = world.Sampler.Sample(originX + (long)i * step, gy);
-                    var index = i + j * n;
-                    var depth = sample.WaterDepthMeters > 0.01 ? sample.WaterDepthMeters : 0;
-                    water[index] = (float)depth;
-                    heights[index] = (float)(depth > 0 ? sample.WaterSurfaceElevationMeters : sample.ElevationMeters);
-                    temperatures[index] = (float)sample.TemperatureCelsius;
-                    precipitations[index] = (float)sample.PrecipitationMillimetersPerYear;
-                }
-            }
+                    var gy = originY + (long)j * step;
+                    for (var i = 0; i < n; i++)
+                    {
+                        var sample = world.Sampler.Sample(originX + (long)i * step, gy);
+                        var index = i + j * n;
+                        var depth = sample.WaterDepthMeters > 0.01 ? sample.WaterDepthMeters : 0;
+                        water[index] = (float)depth;
+                        heights[index] = (float)(depth > 0 ? sample.WaterSurfaceElevationMeters : sample.ElevationMeters);
+                        temperatures[index] = (float)sample.TemperatureCelsius;
+                        precipitations[index] = (float)sample.PrecipitationMillimetersPerYear;
+                    }
+                });
 
             token.ThrowIfCancellationRequested();
             for (var j = 0; j < n; j++)

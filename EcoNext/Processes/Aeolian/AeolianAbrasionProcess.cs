@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 
 namespace EcoNext.Processes;
@@ -140,15 +141,15 @@ public sealed class AeolianAbrasionProcess : IVoxelScaleProcess, IVoxelSamplePro
     private static bool IsSolid(VoxelSampleContext context, ColumnStore store, int x, int y, int z,
         CancellationToken cancellationToken)
     {
-        if (!store.Solid.TryGetValue((x, y), out var column))
-        {
-            column = new SortedDictionary<int, bool>();
-            store.Solid[(x, y)] = column;
-        }
-
-        if (column.TryGetValue(z, out var cached)) return cached;
-        var world = context.World;
+        var definition = context.World.Definition;
         var coordinate = context.Coordinate;
+        var globalX = definition.GetGlobalSampleX(coordinate, x);
+        var globalY = definition.GetGlobalSampleY(coordinate, y);
+        var globalZ = (long)coordinate.Z * definition.SamplesPerChunk + z;
+        var column = store.Solid.GetOrAdd((globalX, globalY), _ => new ConcurrentDictionary<long, bool>());
+
+        if (column.TryGetValue(globalZ, out var cached)) return cached;
+        var world = context.World;
         var sampler = context.RegionSampler;
         var palette = context.Palette;
         var voxelColumn = x == context.X && y == context.Y
@@ -163,7 +164,7 @@ public sealed class AeolianAbrasionProcess : IVoxelScaleProcess, IVoxelSamplePro
         var speleothemContext = new VoxelSampleContext(world, sampler, palette, coordinate, x, y, z, karst, voxelColumn);
         var final = Speleothem.Sample(speleothemContext, cancellationToken);
         var solid = final.Density > 0;
-        column[z] = solid;
+        column[globalZ] = solid;
         return solid;
     }
 
@@ -171,7 +172,7 @@ public sealed class AeolianAbrasionProcess : IVoxelScaleProcess, IVoxelSamplePro
 
     private sealed class ColumnStore
     {
-        public Dictionary<(int X, int Y), SortedDictionary<int, bool>> Solid { get; } = new();
+        public ConcurrentDictionary<(long X, long Y), ConcurrentDictionary<long, bool>> Solid { get; } = new();
         public WindInfo? Wind { get; set; }
     }
 }

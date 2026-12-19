@@ -67,16 +67,60 @@ public static class TerrainTileBuilder
         var size = definition.SamplesPerChunk;
         var zCount = definition.VerticalChunkCount;
 
-        var chunks = new VoxelChunk[zCount];
-        for (var z = 0; z < zCount; z++)
-            chunks[z] = await world.GenerateChunkAsync(new ChunkCoordinate(chunkX, chunkY, z), cancellationToken)
-                .ConfigureAwait(false);
+        // 预热该列所属模拟区（区域求解在独立线程完成），避免多个垂直区块并发构建时在区域锁上排队并占用区块并发额度。
+        await Task.Run(() => world.Sampler.Sample((long)chunkX * size, (long)chunkY * size), cancellationToken)
+            .ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var palette = chunks[0].Palette;
+        var length = size * size;
+        // 按区域地表/水面/冰面高程为每列估算需要扫描的垂直区块范围：
+        // 高于地表（含细节幅度与冰/水）的区块必为空气，低于地表以下一个区块的体素不会成为最上方非空气体素。
+        var columnSamples = new RegionSample[length];
+        Parallel.For(0, size, new ParallelOptions { CancellationToken = cancellationToken }, y =>
+        {
+            var globalY = (long)chunkY * size + y;
+            for (var x = 0; x < size; x++)
+            {
+                var globalX = (long)chunkX * size + x;
+                columnSamples[x + y * size] = world.Sampler.Sample(globalX, globalY);
+            }
+        });
+        var chunkPhysical = WorldDefinition.ChunkPhysicalSizeMeters;
+        var minElevation = settings.MinimumElevationMeters;
+        var columnTopChunk = new int[length];
+        var columnBottomChunk = new int[length];
+        var minChunkZ = zCount - 1;
+        var maxChunkZ = 0;
+        for (var column = 0; column < length; column++)
+        {
+            var sample = columnSamples[column];
+            var surfaceTop = Math.Max(sample.ElevationMeters + Math.Max(0, sample.GlacierIceThicknessMeters),
+                sample.WaterDepthMeters > 0.01 ? sample.WaterSurfaceElevationMeters : sample.ElevationMeters);
+            // 细节噪声幅度上限约 7 m，留 64 m 余量以覆盖细节、岸线水位与浮点边界；截面高度低于地表时从截面开始向下扫描。
+            var scanTop = Math.Min(sectionTopMeters, surfaceTop + 64.0);
+            var scanBottom = Math.Min(sample.ElevationMeters, scanTop) - 64.0;
+            var zHi = Math.Clamp((int)Math.Floor((scanTop - minElevation) / chunkPhysical), 0, zCount - 1);
+            var zLo = Math.Clamp((int)Math.Floor((scanBottom - minElevation) / chunkPhysical), 0, zCount - 1);
+            if (zLo > zHi) zLo = zHi;
+            columnTopChunk[column] = zHi;
+            columnBottomChunk[column] = zLo;
+            if (zLo < minChunkZ) minChunkZ = zLo;
+            if (zHi > maxChunkZ) maxChunkZ = zHi;
+        }
+
+        var chunks = new VoxelChunk?[zCount];
+        var rangeCount = maxChunkZ - minChunkZ + 1;
+        var chunkTasks = new Task<VoxelChunk>[rangeCount];
+        for (var i = 0; i < rangeCount; i++)
+            chunkTasks[i] = world.GenerateChunkAsync(new ChunkCoordinate(chunkX, chunkY, minChunkZ + i), cancellationToken);
+        var builtChunks = await Task.WhenAll(chunkTasks).ConfigureAwait(false);
+        for (var i = 0; i < rangeCount; i++) chunks[minChunkZ + i] = builtChunks[i];
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var firstChunk = chunks[minChunkZ]!;
+        var palette = firstChunk.Palette;
         var fluid = BuildFlags(palette, material => material.IsFluid);
 
-        var length = size * size;
         var groundZ = new float[length];
         Array.Fill(groundZ, float.NaN);
         var waterVoxels = new float[length];
@@ -86,23 +130,25 @@ public static class TerrainTileBuilder
         for (var y = 0; y < size; y++)
         for (var x = 0; x < size; x++)
         {
+            var column = x + y * size;
             var topFound = false;
             var groundFound = false;
             ushort topId = 0;
             var fluidCount = 0;
             var groundIndex = 0;
 
-            for (var zc = zCount - 1; zc >= 0 && !groundFound; zc--)
+            for (var zc = columnTopChunk[column]; zc >= columnBottomChunk[column] && !groundFound; zc--)
             {
                 var chunk = chunks[zc];
+                if (chunk is null) continue;
                 var materials = chunk.StorageMaterialIds.Span;
                 var storageSize = chunk.StorageSize;
                 var halo = chunk.HaloSize;
-                var chunkBaseZ = (long)chunks[zc].Coordinate.Z * size;
+                var chunkBaseZ = (long)chunk.Coordinate.Z * size;
                 for (var z = size - 1; z >= 0; z--)
                 {
                     // 从截面高度向下扫描：忽略截面以上的体素。
-                    var worldZ = settings.MinimumElevationMeters + (chunkBaseZ + z) * definition.VoxelSizeMeters;
+                    var worldZ = minElevation + (chunkBaseZ + z) * definition.VoxelSizeMeters;
                     if (worldZ > sectionTopMeters + 1e-6) continue;
                     var index = x + halo + storageSize * (y + halo + storageSize * (z + halo));
                     var id = materials[index];
@@ -125,7 +171,6 @@ public static class TerrainTileBuilder
                 }
             }
 
-            var column = x + y * size;
             if (!topFound) continue;
             topIds[column] = topId;
             if (groundFound)
@@ -280,12 +325,8 @@ public static class TerrainTileBuilder
         var settings = definition.Settings;
         var size = definition.SamplesPerChunk;
         var zCount = definition.VerticalChunkCount;
-        var chunks = new VoxelChunk[zCount];
-        for (var z = 0; z < zCount; z++)
-            chunks[z] = await world.GenerateChunkAsync(new ChunkCoordinate(chunkX, chunkY, z), cancellationToken)
-                .ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-
+        await Task.Run(() => world.Sampler.Sample((long)chunkX * size, (long)chunkY * size), cancellationToken)
+            .ConfigureAwait(false);
         var low = Math.Min(densityMinZ, densityMaxZ);
         var high = Math.Max(densityMinZ, densityMaxZ);
         var minElevation = settings.MinimumElevationMeters;
@@ -294,16 +335,27 @@ public static class TerrainTileBuilder
         var zStart = Math.Clamp((int)Math.Ceiling((low - minElevation) / vertical), 0, totalZ);
         var zEnd = Math.Clamp((int)Math.Ceiling((high - minElevation) / vertical), 0, totalZ);
         var totalVoxels = Math.Max(1, zEnd - zStart);
+        // 仅生成统计区间覆盖的垂直区块（算法不变，跳过与统计区间无关的区块）。
+        var firstChunk = Math.Clamp(zStart / size, 0, zCount - 1);
+        var lastChunk = Math.Clamp((Math.Max(zStart, zEnd - 1)) / size, 0, zCount - 1);
+        if (lastChunk < firstChunk) lastChunk = firstChunk;
+        var rangeCount = lastChunk - firstChunk + 1;
+        var chunkTasks = new Task<VoxelChunk>[rangeCount];
+        for (var i = 0; i < rangeCount; i++)
+            chunkTasks[i] = world.GenerateChunkAsync(new ChunkCoordinate(chunkX, chunkY, firstChunk + i), cancellationToken);
+        var builtChunks = await Task.WhenAll(chunkTasks).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var palette = chunks[0].Palette;
+        var palette = builtChunks[0].Palette;
         var nonSolid = new bool[palette.Materials.Max(m => m.Id) + 1];
         foreach (var material in palette.Materials) nonSolid[material.Id] = material.IsAir || material.IsFluid;
 
         var length = size * size;
         var values = new float[length];
-        for (var zc = 0; zc < zCount; zc++)
+        for (var i = 0; i < rangeCount; i++)
         {
-            var core = chunks[zc].Core.MaterialIds.Span;
+            var zc = firstChunk + i;
+            var core = builtChunks[i].Core.MaterialIds.Span;
             var baseZ = (long)zc * size;
             for (var lz = 0; lz < size; lz++)
             {

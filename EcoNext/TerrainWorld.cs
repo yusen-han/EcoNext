@@ -8,9 +8,13 @@ namespace EcoNext;
 /// <summary>不可变世界配置的生成会话，负责区域求解、区块调度、缓存和异步流式输出。</summary>
 public sealed class TerrainWorld : IDisposable
 {
-    private readonly ConcurrentDictionary<RegionCoordinate, Lazy<Task<TerrainRegionData>>> _regions = new();
+    private readonly ConcurrentDictionary<RegionCoordinate, Lazy<TerrainRegionData>> _regions = new();
     private readonly ConcurrentDictionary<ChunkCoordinate, Lazy<Task<VoxelChunk>>> _chunks = new();
+    private readonly ConcurrentDictionary<(long X, long Y), VoxelColumnData> _columns = new();
+    private readonly SemaphoreSlim _chunkGate;
     private readonly CancellationTokenSource _disposeCancellation = new();
+    private const int ColumnCacheLimit = 262144;
+    private const int SampleCacheMaxAxis = 64;
     private readonly CoarseDrainageModel _coarseDrainage = new();
     private readonly IChunkStore _chunkStore;
     private readonly IWorldStateStore _worldStateStore;
@@ -23,6 +27,7 @@ public sealed class TerrainWorld : IDisposable
         Pipeline = pipeline;
         _chunkStore = chunkStore;
         _worldStateStore = worldStateStore;
+        _chunkGate = new SemaphoreSlim(definition.Settings.MaxConcurrentChunks, definition.Settings.MaxConcurrentChunks);
         WorldContext = new WorldScaleContext(definition, pipeline.MacroTerrain, pipeline.Geology, pipeline.Climate,
             pipeline.Atmosphere, pipeline.OceanCirculation, pipeline.Groundwater, pipeline.Tectonics);
         WorldContext.SetBoundaryProvider(GetRegionBoundaries);
@@ -140,6 +145,7 @@ public sealed class TerrainWorld : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         _chunks.Clear();
         _regions.Clear();
+        _columns.Clear();
         _chunkStore.Clear(Definition.ConfigurationFingerprint);
     }
 
@@ -182,9 +188,29 @@ public sealed class TerrainWorld : IDisposable
 
     private async Task<VoxelChunk> BuildAndCache(ChunkCoordinate coordinate)
     {
-        var chunk = await Task.Run(() => BuildChunk(coordinate), _disposeCancellation.Token).ConfigureAwait(false);
-        _chunkStore.Store(Definition.ConfigurationFingerprint, chunk);
-        return chunk;
+        await _chunkGate.WaitAsync(_disposeCancellation.Token).ConfigureAwait(false);
+        try
+        {
+            var chunk = await Task.Run(() => BuildChunk(coordinate), _disposeCancellation.Token).ConfigureAwait(false);
+            _chunkStore.Store(Definition.ConfigurationFingerprint, chunk);
+            return chunk;
+        }
+        finally
+        {
+            _chunkGate.Release();
+        }
+    }
+
+    /// <summary>按全局水平采样坐标复用列上下文（区域、宏观、构造、气候采样），避免同一列在多个垂直区块间重复计算。</summary>
+    private VoxelColumnData GetColumn(ChunkCoordinate coordinate, int x, int y)
+    {
+        var globalX = Definition.GetGlobalSampleX(coordinate, x);
+        var globalY = Definition.GetGlobalSampleY(coordinate, y);
+        var key = (globalX, globalY);
+        if (_columns.TryGetValue(key, out var cached)) return cached;
+        var column = new VoxelColumnData(WorldContext, Sampler, coordinate, x, y);
+        if (_columns.Count < ColumnCacheLimit) _columns.TryAdd(key, column);
+        return column;
     }
 
     private VoxelChunk BuildChunk(ChunkCoordinate coordinate)
@@ -205,18 +231,18 @@ public sealed class TerrainWorld : IDisposable
     private VoxelChunk BuildSampledChunk(ChunkCoordinate coordinate)
     {
         var processes = Pipeline.VoxelScaleProcesses.Cast<IVoxelSampleProcess>().ToArray();
-        VoxelColumnData? column = null;
-        var columnX = int.MinValue;
-        var columnY = int.MinValue;
-        VoxelCell Generate(int x, int y, int z)
+        var samples = Definition.SamplesPerChunk;
+        var storageSize = samples + 2;
+        // 压缩候选与校验会多次调用生成器：小/中精度区块缓存逐采样结果，避免重复计算同一体素（算法不变，仅缓存接口）。
+        var cacheLength = storageSize * storageSize * storageSize;
+        var useCache = samples <= SampleCacheMaxAxis && cacheLength <= 64 * 1024 * 1024;
+        var cache = useCache ? new VoxelCell[cacheLength] : null;
+        var computed = useCache ? new bool[cacheLength] : null;
+
+        VoxelCell Compute(int x, int y, int z)
         {
             _disposeCancellation.Token.ThrowIfCancellationRequested();
-            if (column is null || columnX != x || columnY != y)
-            {
-                column = new VoxelColumnData(WorldContext, Sampler, coordinate, x, y);
-                columnX = x;
-                columnY = y;
-            }
+            var column = GetColumn(coordinate, x, y);
             var cell = default(VoxelCell);
             foreach (var process in processes)
             {
@@ -229,8 +255,19 @@ public sealed class TerrainWorld : IDisposable
             return cell;
         }
 
+        VoxelCell Generate(int x, int y, int z)
+        {
+            if (cache is null || computed is null) return Compute(x, y, z);
+            var index = x + 1 + storageSize * (y + 1 + storageSize * (z + 1));
+            if (computed[index]) return cache[index];
+            var cell = Compute(x, y, z);
+            cache[index] = cell;
+            computed[index] = true;
+            return cell;
+        }
+
         var settings = Definition.Settings;
-        var representation = ChunkRepresentation.CompressGenerated(Generate, Definition.SamplesPerChunk,
+        var representation = ChunkRepresentation.CompressGenerated(Generate, samples,
             settings.ChunkCompressionEnabled, settings.CompressionDensityToleranceMeters, _disposeCancellation.Token);
         var origin = new WorldPosition(
             Definition.GetWorldX(Definition.GetGlobalSampleX(coordinate, 0)),
@@ -254,16 +291,17 @@ public sealed class TerrainWorld : IDisposable
     internal TerrainRegionData GetRegion(RegionCoordinate coordinate)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var lazy = _regions.GetOrAdd(coordinate, key => new Lazy<Task<TerrainRegionData>>(
-            () => Task.Run(() => BuildRegion(key), _disposeCancellation.Token),
-            LazyThreadSafetyMode.ExecutionAndPublication));
+        // 同步惰性构建：首个调用者在自身线程完成区域求解，其余并发调用者等待 Lazy 锁，
+        // 避免 Task.Run + 阻塞等待造成线程池饥饿（不改变区域算法与输出）。
+        var lazy = _regions.GetOrAdd(coordinate, key => new Lazy<TerrainRegionData>(
+            () => BuildRegion(key), LazyThreadSafetyMode.ExecutionAndPublication));
         try
         {
-            return lazy.Value.GetAwaiter().GetResult();
+            return lazy.Value;
         }
         catch
         {
-            _regions.TryRemove(new KeyValuePair<RegionCoordinate, Lazy<Task<TerrainRegionData>>>(coordinate, lazy));
+            _regions.TryRemove(new KeyValuePair<RegionCoordinate, Lazy<TerrainRegionData>>(coordinate, lazy));
             throw;
         }
     }
@@ -373,5 +411,6 @@ public sealed class TerrainWorld : IDisposable
         _disposed = true;
         _disposeCancellation.Cancel();
         _disposeCancellation.Dispose();
+        _chunkGate.Dispose();
     }
 }
