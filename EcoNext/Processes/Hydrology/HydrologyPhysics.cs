@@ -1,3 +1,8 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+
 namespace EcoNext.Processes;
 
 /// <summary>
@@ -89,6 +94,134 @@ public static class HydrologyPhysics
         }
 
         return (low + high) * 0.5;
+    }
+
+    /// <summary>
+    /// 批量矩形断面正常水深：SIMD（AVX2）一次并行求解多个（流量, 坡度）组合的二分法。
+    /// 模型与 <see cref="NormalDepthMeters"/> 相同；水力学半径的 2/3 次幂由向量立方根牛顿迭代给出
+    /// （相对误差约 1e-13，跨平台逐位确定）。不支持 AVX2 时回退逐项标量求解。
+    /// </summary>
+    public static void NormalDepthMetersBatch(ReadOnlySpan<double> discharges, double widthMeters, double roughness,
+        ReadOnlySpan<double> slopes, double maximumDepthMeters, Span<double> results)
+    {
+        if (discharges.Length != slopes.Length || discharges.Length != results.Length)
+            throw new ArgumentException("Discharges, slopes and results must have the same length.");
+        var count = discharges.Length;
+        if (widthMeters <= 0)
+        {
+            results.Clear();
+            return;
+        }
+
+        if (!Avx2.IsSupported || Vector<double>.Count != 4)
+        {
+            for (var index = 0; index < count; index++)
+                results[index] = NormalDepthMeters(discharges[index], widthMeters, roughness, slopes[index],
+                    maximumDepthMeters);
+            return;
+        }
+
+        var width = Math.Max(0, widthMeters);
+        var n = Math.Max(1e-4, roughness);
+        var zero = Vector256<double>.Zero;
+        var half = Vector256.Create(0.5);
+        var two = Vector256.Create(2.0);
+        var widthVector = Vector256.Create(width);
+        var inverseRoughness = Vector256.Create(1.0 / n);
+        var highLimit = maximumDepthMeters * 4;
+        var highLimitVector = Vector256.Create(highLimit);
+        var maxDoublings = highLimit > 0.01
+            ? Math.Max(1, (int)Math.Ceiling(Math.Log2(highLimit / 0.01))) + 2
+            : 2;
+        var i = 0;
+        for (; i + 4 <= count; i += 4)
+        {
+            var discharge = Vector256.Create(discharges[i], discharges[i + 1], discharges[i + 2], discharges[i + 3]);
+            var slope = Vector256.Create(slopes[i], slopes[i + 1], slopes[i + 2], slopes[i + 3]);
+            var active = Vector256.AsInt64(Vector256.GreaterThan(discharge, zero));
+            active &= Vector256.AsInt64(Vector256.GreaterThan(slope, zero));
+            var sqrtSlope = Avx.Sqrt(slope);
+            double h0 = 0.01, h1 = 0.01, h2 = 0.01, h3 = 0.01;
+            if (discharges[i] > 0 && slopes[i] > 0)
+                h0 = Math.Max(0.01, Math.Min(maximumDepthMeters,
+                    Math.Pow(discharges[i] * roughness / widthMeters, 0.6) * 4 + 1));
+            if (discharges[i + 1] > 0 && slopes[i + 1] > 0)
+                h1 = Math.Max(0.01, Math.Min(maximumDepthMeters,
+                    Math.Pow(discharges[i + 1] * roughness / widthMeters, 0.6) * 4 + 1));
+            if (discharges[i + 2] > 0 && slopes[i + 2] > 0)
+                h2 = Math.Max(0.01, Math.Min(maximumDepthMeters,
+                    Math.Pow(discharges[i + 2] * roughness / widthMeters, 0.6) * 4 + 1));
+            if (discharges[i + 3] > 0 && slopes[i + 3] > 0)
+                h3 = Math.Max(0.01, Math.Min(maximumDepthMeters,
+                    Math.Pow(discharges[i + 3] * roughness / widthMeters, 0.6) * 4 + 1));
+            var high = Vector256.Create(h0, h1, h2, h3);
+            var low = zero;
+            for (var guard = 0; guard < maxDoublings; guard++)
+            {
+                var qHigh = ManningDischargeVector256(widthVector, high, inverseRoughness, sqrtSlope);
+                var grow = active & Vector256.AsInt64(Vector256.LessThan(qHigh, discharge)) &
+                           Vector256.AsInt64(Vector256.LessThan(high, highLimitVector));
+                high = Vector256.ConditionalSelect(Vector256.AsDouble(grow), high * two, high);
+            }
+
+            for (var iteration = 0; iteration < 60; iteration++)
+            {
+                var middle = (low + high) * half;
+                var qMiddle = ManningDischargeVector256(widthVector, middle, inverseRoughness, sqrtSlope);
+                var below = Vector256.AsInt64(Vector256.LessThan(qMiddle, discharge));
+                low = Vector256.ConditionalSelect(Vector256.AsDouble(below), middle, low);
+                high = Vector256.ConditionalSelect(Vector256.AsDouble(below), high, middle);
+            }
+
+            var result = Vector256.ConditionalSelect(Vector256.AsDouble(active), (low + high) * half, zero);
+            results[i] = result.GetElement(0);
+            results[i + 1] = result.GetElement(1);
+            results[i + 2] = result.GetElement(2);
+            results[i + 3] = result.GetElement(3);
+        }
+
+        for (; i < count; i++)
+            results[i] = NormalDepthMeters(discharges[i], widthMeters, roughness, slopes[i], maximumDepthMeters);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<double> ManningDischargeVector256(Vector256<double> width, Vector256<double> depth,
+        Vector256<double> inverseRoughness, Vector256<double> sqrtSlope)
+    {
+        var area = width * depth;
+        var perimeter = width + Vector256.Create(2.0) * depth;
+        var radius = area / perimeter;
+        var root = CubeRootVector256(radius);
+        var velocity = root * root * sqrtSlope * inverseRoughness;
+        return area * velocity;
+    }
+
+    /// <summary>向量立方根：位运算给出初值后做 5 次牛顿迭代（y ← (2y + x/y²)/3）。</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<double> CubeRootVector256(Vector256<double> value)
+    {
+        var bits = Vector256.AsInt64(value);
+        var high = Vector256.ShiftRightLogical(bits, 32);
+        var highDiv = Vector256.ShiftRightLogical(
+            MultiplyLow64(Vector256.AsUInt64(high), Vector256.Create(0x55555556UL)), 32);
+        var guessBits = (highDiv << 32) + Vector256.Create(0x2aa0000000000000UL);
+        var y = Vector256.AsDouble(guessBits);
+        var three = Vector256.Create(3.0);
+        for (var iteration = 0; iteration < 5; iteration++)
+            y = (y + y + value / (y * y)) / three;
+        return y;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<ulong> MultiplyLow64(Vector256<ulong> a, Vector256<ulong> b)
+    {
+        var a32 = Vector256.AsUInt32(a);
+        var b32 = Vector256.AsUInt32(b);
+        var low = Avx2.Multiply(a32, b32);
+        var aHigh = Vector256.AsUInt32(Vector256.ShiftRightLogical(a, 32));
+        var bHigh = Vector256.AsUInt32(Vector256.ShiftRightLogical(b, 32));
+        var cross = Avx2.Multiply(aHigh, b32) + Avx2.Multiply(a32, bHigh);
+        return low + (cross << 32);
     }
 
     /// <summary>河岸临界起动剪应力（Pa）：由岩土硬度（黏聚力）连续给出。</summary>

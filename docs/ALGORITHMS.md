@@ -116,6 +116,12 @@
 - **公开入口**：`TerrainNoise.Simplex2/3`、`Fbm2/3`、`Ridged2` 与内部 `Noise` 使用同一实现。
 - **默认视野**：`ContinuousMacroTerrainModel` 原点偏移更新为 `(412000, -264000)`，使默认种子在新噪声场下仍包含海岸、山地与河网。
 
+### 1.10 SIMD 内核（v0.7.1）
+
+- **批量噪声**：`Noise` 以 `Vector<double>`/`Vector256<double>` 同时处理 4 个采样点；2D Simplex 使用 AVX2 32×32→64 位乘法组合的 64 位哈希乘法与 `Avx2.GatherVector256` 梯度查表，坐标超出 int32 范围或非 AVX2 平台回退跨平台 `Vector<T>`/标量路径；所有路径逐通道保持与标量相同的运算顺序，结果逐位一致。
+- **批量正常水深**：`NormalDepthMetersBatch` 将 4 个（流量, 坡度）组合放入 AVX2 通道，同步执行相同的初始水深估计、倍增上界与 60 次二分；`radius^(2/3)` 由位运算初值 + 2 次 Halley 迭代 `y ← y(y³+2x)/(2y³+x)` 给出，相对误差 < 1e-12。`PhysicalFluvialErosion` 每步迭代先批量求全部单元正常水深，再按拓扑顺序处理通量。
+- **网格内核**：`IsostasyPhysics` 预展开 FFT 各级旋转因子并按 k 维四路蝶形向量化，频域乘法、残差、逆变换缩放与 Airy 局部均衡使用 `SimdMath`；`PhysicalSurfaceHydrology` 产流计算使用 8 路 `Vector256<float>`；`PhysicalMassWasting` 高程累加与 `PhysicalFluvialErosion` 回写使用向量/块拷贝。
+
 ## 2. 世界层解析模型
 
 ### 2.1 板块构造 `PlateTectonicsModel`

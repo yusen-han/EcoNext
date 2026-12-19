@@ -52,6 +52,9 @@ internal static class PhysicalFluvialErosion
         var fluxCoarse = new double[length];
         var runoffRate = new float[length];
         var bedFineShare = new float[length];
+        var normalDischarge = new double[length];
+        var normalSlope = new double[length];
+        var normalDepth = new double[length];
         var roughness = HydrologyPhysics.DefaultManningRoughness;
 
         for (var i = 0; i < length; i++)
@@ -73,6 +76,20 @@ internal static class PhysicalFluvialErosion
             Array.Clear(fluxFine);
             Array.Clear(fluxCoarse);
 
+            // 正常水深只依赖本步的汇流面积、产流与坡度，与沿程泥沙通量无关：
+            // 先按单元批量 SIMD 求解，主循环按拓扑顺序仅处理通量收支。
+            for (var cell = 0; cell < length; cell++)
+            {
+                var target = receiver[cell];
+                var drop = target >= 0 ? filled[cell] - filled[target] : 0;
+                var slope = target >= 0 ? Math.Max(0, drop) / spacing : 0;
+                var discharge = accumulation[cell] * runoffRate[cell] / SecondsPerYear;
+                normalDischarge[cell] = discharge > 0 && slope > 1e-6f ? discharge : 0;
+                normalSlope[cell] = slope;
+            }
+
+            HydrologyPhysics.NormalDepthMetersBatch(normalDischarge, spacing, roughness, normalSlope, 20, normalDepth);
+
             for (var i = 0; i < length; i++)
             {
                 var cell = order[i];
@@ -87,9 +104,7 @@ internal static class PhysicalFluvialErosion
 
                 // 当地流量（m³/s）与 Manning 正常水深 → 边界剪应力，用于 Shields 起动判别。
                 var discharge = accumulation[cell] * runoffRate[cell] / SecondsPerYear;
-                var depth = discharge > 0 && slope > 1e-6f
-                    ? HydrologyPhysics.NormalDepthMeters(discharge, spacing, roughness, slope, 20)
-                    : 0;
+                var depth = normalDepth[cell];
                 var shearStress = WaterDensity * HydrologyPhysics.Gravity * depth * slope;
                 var fineCritical = ShieldsParameter * (SedimentDensity - WaterDensity) * HydrologyPhysics.Gravity * FineGrainMeters;
                 var coarseCritical = ShieldsParameter * (SedimentDensity - WaterDensity) * HydrologyPhysics.Gravity * CoarseGrainMeters;
@@ -165,7 +180,7 @@ internal static class PhysicalFluvialErosion
             }
         }
 
-        for (var i = 0; i < length; i++) grid.Elevation[i] = elevation[i];
+        Array.Copy(elevation, grid.Elevation, length);
         var residual = eroded - deposited - exported - suspended;
         context.MassBalance = new RegionMassBalance(eroded, deposited, exported, suspended, 0, residual);
     }

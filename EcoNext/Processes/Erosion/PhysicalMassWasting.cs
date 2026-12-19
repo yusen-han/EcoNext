@@ -46,7 +46,7 @@ internal static class PhysicalMassWasting
                 delta[index] += laplacian * rate;
             }
 
-            for (var i = 0; i < length; i++) grid.Elevation[i] += delta[i];
+            SimdMath.Add(grid.Elevation, delta);
 
             // 2) 滑坡/泥石流：无限边坡安全系数判据与沿程搬运沉积。
             Array.Clear(delta);

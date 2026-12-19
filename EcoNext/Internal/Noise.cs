@@ -1,3 +1,9 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+
 namespace EcoNext;
 
 /// <summary>噪声工具：梯度噪声采用 Simplex 噪声（2D/3D），另含 Fbm、Ridged、Worley 与确定性哈希。</summary>
@@ -144,6 +150,409 @@ internal static class Noise
         var index = (int)(hash & 15u);
         t *= t;
         return t * t * (Grad3X[index] * x + Grad3Y[index] * y + Grad3Z[index] * z);
+    }
+
+    /// <summary>二维 Simplex 噪声（SIMD 多采样点批量版本），逐通道与标量版本逐位一致。</summary>
+    public static Vector<double> Simplex2(Vector<double> x, Vector<double> y, int seed)
+    {
+        if (Avx2.IsSupported && Vector<double>.Count == 4 && Vector<ulong>.Count == 4)
+            return Simplex2Avx2(x, y, seed);
+        return Simplex2Portable(x, y, seed);
+    }
+
+    /// <summary>三维 Simplex 噪声（SIMD 多采样点批量版本），逐通道与标量版本逐位一致。</summary>
+    public static Vector<double> Simplex3(Vector<double> x, Vector<double> y, Vector<double> z, int seed) =>
+        Simplex3Portable(x, y, z, seed);
+
+    private static Vector<double> Simplex2Portable(Vector<double> x, Vector<double> y, int seed)
+    {
+        var seedOffset = Mix((ulong)(uint)seed);
+        x += new Vector<double>((seedOffset & 0xffff) / 65536.0 * 512);
+        y += new Vector<double>(((seedOffset >> 16) & 0xffff) / 65536.0 * 512);
+
+        var s = (x + y) * new Vector<double>(F2);
+        var i = Vector.ConvertToInt64(Vector.Floor(x + s));
+        var j = Vector.ConvertToInt64(Vector.Floor(y + s));
+        var iDouble = Vector.ConvertToDouble(i);
+        var jDouble = Vector.ConvertToDouble(j);
+        var t = (iDouble + jDouble) * new Vector<double>(G2);
+        var x0 = x - (iDouble - t);
+        var y0 = y - (jDouble - t);
+        var greater = Vector.GreaterThan(x0, y0);
+        var one = Vector<long>.One;
+        var zero = Vector<long>.Zero;
+        var i1 = Vector.ConditionalSelect(greater, one, zero);
+        var j1 = Vector.ConditionalSelect(greater, zero, one);
+
+        var x1 = x0 - Vector.ConvertToDouble(i1) + new Vector<double>(G2);
+        var y1 = y0 - Vector.ConvertToDouble(j1) + new Vector<double>(G2);
+        var x2 = x0 - new Vector<double>(1) + new Vector<double>(2 * G2);
+        var y2 = y0 - new Vector<double>(1) + new Vector<double>(2 * G2);
+
+        var n0 = Corner2Vector(x0, y0, HashVector(i, j, zero, seed));
+        var n1 = Corner2Vector(x1, y1, HashVector(i + i1, j + j1, zero, seed));
+        var n2 = Corner2Vector(x2, y2, HashVector(i + one, j + one, zero, seed));
+        return new Vector<double>(70.0) * (n0 + n1 + n2);
+    }
+
+    private static Vector<double> Simplex3Portable(Vector<double> x, Vector<double> y, Vector<double> z, int seed)
+    {
+        var seedOffset = Mix((ulong)(uint)seed);
+        x += new Vector<double>((seedOffset & 0x3ff) / 1024.0 * 256);
+        y += new Vector<double>(((seedOffset >> 10) & 0x3ff) / 1024.0 * 256);
+        z += new Vector<double>(((seedOffset >> 20) & 0x3ff) / 1024.0 * 256);
+
+        var s = (x + y + z) * new Vector<double>(F3);
+        var i = Vector.ConvertToInt64(Vector.Floor(x + s));
+        var j = Vector.ConvertToInt64(Vector.Floor(y + s));
+        var k = Vector.ConvertToInt64(Vector.Floor(z + s));
+        var iDouble = Vector.ConvertToDouble(i);
+        var jDouble = Vector.ConvertToDouble(j);
+        var kDouble = Vector.ConvertToDouble(k);
+        var t = (iDouble + jDouble + kDouble) * new Vector<double>(G3);
+        var x0 = x - (iDouble - t);
+        var y0 = y - (jDouble - t);
+        var z0 = z - (kDouble - t);
+
+        var one = Vector<long>.One;
+        var zero = Vector<long>.Zero;
+        var maskX = Vector.GreaterThanOrEqual(x0, y0);
+        var maskYZ = Vector.GreaterThanOrEqual(y0, z0);
+        var maskXZ = Vector.GreaterThanOrEqual(x0, z0);
+        var notX = Vector.OnesComplement(maskX);
+        var notYZ = Vector.OnesComplement(maskYZ);
+        var i1 = Vector.ConditionalSelect(Vector.BitwiseAnd(maskX, Vector.BitwiseOr(maskYZ, maskXZ)), one, zero);
+        var j1 = Vector.ConditionalSelect(Vector.BitwiseAnd(notX, maskYZ), one, zero);
+        var k1 = Vector.ConditionalSelect(
+            Vector.BitwiseAnd(notYZ, Vector.OnesComplement(Vector.BitwiseAnd(maskX, maskXZ))), one, zero);
+        var i2 = Vector.ConditionalSelect(Vector.BitwiseOr(maskX, Vector.BitwiseAnd(maskYZ, maskXZ)), one, zero);
+        var j2 = Vector.ConditionalSelect(Vector.BitwiseOr(notX, maskYZ), one, zero);
+        var k2 = Vector.ConditionalSelect(Vector.ConditionalSelect(maskX, maskYZ, Vector.BitwiseAnd(maskYZ, maskXZ)),
+            zero, one);
+
+        var x1 = x0 - Vector.ConvertToDouble(i1) + new Vector<double>(G3);
+        var y1 = y0 - Vector.ConvertToDouble(j1) + new Vector<double>(G3);
+        var z1 = z0 - Vector.ConvertToDouble(k1) + new Vector<double>(G3);
+        var x2 = x0 - Vector.ConvertToDouble(i2) + new Vector<double>(2 * G3);
+        var y2 = y0 - Vector.ConvertToDouble(j2) + new Vector<double>(2 * G3);
+        var z2 = z0 - Vector.ConvertToDouble(k2) + new Vector<double>(2 * G3);
+        var x3 = x0 - new Vector<double>(1) + new Vector<double>(3 * G3);
+        var y3 = y0 - new Vector<double>(1) + new Vector<double>(3 * G3);
+        var z3 = z0 - new Vector<double>(1) + new Vector<double>(3 * G3);
+
+        var n0 = Corner3Vector(x0, y0, z0, HashVector(i, j, k, seed));
+        var n1 = Corner3Vector(x1, y1, z1, HashVector(i + i1, j + j1, k + k1, seed));
+        var n2 = Corner3Vector(x2, y2, z2, HashVector(i + i2, j + j2, k + k2, seed));
+        var n3 = Corner3Vector(x3, y3, z3, HashVector(i + one, j + one, k + one, seed));
+        return new Vector<double>(32.0) * (n0 + n1 + n2 + n3);
+    }
+
+    private static Vector<double> Simplex2Avx2(Vector<double> xGeneric, Vector<double> yGeneric, int seed)
+    {
+        var x = Unsafe.As<Vector<double>, Vector256<double>>(ref xGeneric);
+        var y = Unsafe.As<Vector<double>, Vector256<double>>(ref yGeneric);
+        var seedOffset = Mix((ulong)(uint)seed);
+        x += Vector256.Create((seedOffset & 0xffff) / 65536.0 * 512);
+        y += Vector256.Create(((seedOffset >> 16) & 0xffff) / 65536.0 * 512);
+        var s = (x + y) * Vector256.Create(F2);
+        var iDouble = Avx.Floor(x + s);
+        var jDouble = Avx.Floor(y + s);
+        var maxAbs = Vector256.Max(Vector256.Abs(iDouble), Vector256.Abs(jDouble));
+        var overflow = Vector256.GreaterThan(maxAbs, Vector256.Create((double)int.MaxValue));
+        if (Avx.MoveMask(overflow) != 0)
+            return Simplex2Portable(xGeneric, yGeneric, seed);
+        var i = Avx2.ConvertToVector256Int64(Avx.ConvertToVector128Int32(iDouble));
+        var j = Avx2.ConvertToVector256Int64(Avx.ConvertToVector128Int32(jDouble));
+        var t = (iDouble + jDouble) * Vector256.Create(G2);
+        var x0 = x - (iDouble - t);
+        var y0 = y - (jDouble - t);
+        var greater = Vector256.AsInt64(Vector256.GreaterThan(x0, y0));
+        var one = Vector256<long>.One;
+        var zero = Vector256<long>.Zero;
+        var i1 = Vector256.ConditionalSelect(greater, one, zero);
+        var j1 = Vector256.ConditionalSelect(greater, zero, one);
+        var oneDouble = Vector256.Create(1.0);
+        var zeroDouble = Vector256<double>.Zero;
+        var greaterDouble = Vector256.AsDouble(greater);
+        var x1 = x0 - Vector256.ConditionalSelect(greaterDouble, oneDouble, zeroDouble) + Vector256.Create(G2);
+        var y1 = y0 - Vector256.ConditionalSelect(greaterDouble, zeroDouble, oneDouble) + Vector256.Create(G2);
+        var x2 = x0 - Vector256.Create(1.0) + Vector256.Create(2 * G2);
+        var y2 = y0 - Vector256.Create(1.0) + Vector256.Create(2 * G2);
+        var n0 = Corner2Vector256(x0, y0, HashVector256(i, j, zero, seed));
+        var n1 = Corner2Vector256(x1, y1, HashVector256(i + i1, j + j1, zero, seed));
+        var n2 = Corner2Vector256(x2, y2, HashVector256(i + one, j + one, zero, seed));
+        var result = Vector256.Create(70.0) * (n0 + n1 + n2);
+        return Unsafe.As<Vector256<double>, Vector<double>>(ref result);
+    }
+
+    private static Vector256<ulong> MultiplyLow64(Vector256<ulong> a, Vector256<ulong> b)
+    {
+        var a32 = Vector256.AsUInt32(a);
+        var b32 = Vector256.AsUInt32(b);
+        var low = Avx2.Multiply(a32, b32);
+        var aHigh = Vector256.AsUInt32(Vector256.ShiftRightLogical(a, 32));
+        var bHigh = Vector256.AsUInt32(Vector256.ShiftRightLogical(b, 32));
+        var cross = Avx2.Multiply(aHigh, b32) + Avx2.Multiply(a32, bHigh);
+        return low + (cross << 32);
+    }
+
+    private static Vector256<ulong> HashVector256(Vector256<long> x, Vector256<long> y, Vector256<long> z, int seed)
+    {
+        var h = Vector256.Create(((ulong)(uint)seed << 32) | 0x9e3779b9u);
+        h = MixVector256(h ^ MultiplyLow64(Vector256.AsUInt64(x), Vector256.Create(0x9e3779b97f4a7c15UL)));
+        h = MixVector256(h ^ MultiplyLow64(Vector256.AsUInt64(y), Vector256.Create(0xc2b2ae3d27d4eb4fUL)));
+        h = MixVector256(h ^ MultiplyLow64(Vector256.AsUInt64(z), Vector256.Create(0x165667b19e3779f9UL)));
+        return h ^ Vector256.ShiftRightLogical(h, 32);
+    }
+
+    private static Vector256<ulong> MixVector256(Vector256<ulong> value)
+    {
+        value ^= Vector256.ShiftRightLogical(value, 30);
+        value = MultiplyLow64(value, Vector256.Create(0xbf58476d1ce4e5b9UL));
+        value ^= Vector256.ShiftRightLogical(value, 27);
+        value = MultiplyLow64(value, Vector256.Create(0x94d049bb133111ebUL));
+        return value ^ Vector256.ShiftRightLogical(value, 31);
+    }
+
+    private static unsafe Vector256<double> Corner2Vector256(Vector256<double> x, Vector256<double> y,
+        Vector256<ulong> hash)
+    {
+        var t = Vector256.Create(0.5) - x * x - y * y;
+        var active = Vector256.GreaterThan(t, Vector256<double>.Zero);
+        var index64 = Vector256.AsInt64(hash & Vector256.Create(15UL));
+        Vector256<double> gradX;
+        Vector256<double> gradY;
+        fixed (double* gx = Grad2X, gy = Grad2Y)
+        {
+            gradX = Avx2.GatherVector256(gx, index64, 8);
+            gradY = Avx2.GatherVector256(gy, index64, 8);
+        }
+
+        var t2 = t * t;
+        var value = t2 * t2 * (gradX * x + gradY * y);
+        return Vector256.ConditionalSelect(active, value, Vector256<double>.Zero);
+    }
+
+    private static Vector<double> Corner2Vector(Vector<double> x, Vector<double> y, Vector<ulong> hash)
+    {
+        var t = new Vector<double>(0.5) - x * x - y * y;
+        var count = Vector<double>.Count;
+        Span<double> xLanes = stackalloc double[count];
+        Span<double> yLanes = stackalloc double[count];
+        Span<double> tLanes = stackalloc double[count];
+        Span<ulong> hashLanes = stackalloc ulong[count];
+        x.CopyTo(xLanes);
+        y.CopyTo(yLanes);
+        t.CopyTo(tLanes);
+        hash.CopyTo(hashLanes);
+        Span<double> result = stackalloc double[count];
+        for (var lane = 0; lane < count; lane++)
+        {
+            var tv = tLanes[lane];
+            if (tv <= 0)
+            {
+                result[lane] = 0;
+                continue;
+            }
+
+            var index = (int)(hashLanes[lane] & 15u);
+            var t2 = tv * tv;
+            result[lane] = t2 * t2 * (Grad2X[index] * xLanes[lane] + Grad2Y[index] * yLanes[lane]);
+        }
+
+        return new Vector<double>(result);
+    }
+
+    private static Vector<double> Corner3Vector(Vector<double> x, Vector<double> y, Vector<double> z,
+        Vector<ulong> hash)
+    {
+        var t = new Vector<double>(0.6) - x * x - y * y - z * z;
+        var count = Vector<double>.Count;
+        Span<double> xLanes = stackalloc double[count];
+        Span<double> yLanes = stackalloc double[count];
+        Span<double> zLanes = stackalloc double[count];
+        Span<double> tLanes = stackalloc double[count];
+        Span<ulong> hashLanes = stackalloc ulong[count];
+        x.CopyTo(xLanes);
+        y.CopyTo(yLanes);
+        z.CopyTo(zLanes);
+        t.CopyTo(tLanes);
+        hash.CopyTo(hashLanes);
+        Span<double> result = stackalloc double[count];
+        for (var lane = 0; lane < count; lane++)
+        {
+            var tv = tLanes[lane];
+            if (tv <= 0)
+            {
+                result[lane] = 0;
+                continue;
+            }
+
+            var index = (int)(hashLanes[lane] & 15u);
+            var t2 = tv * tv;
+            result[lane] = t2 * t2 * (Grad3X[index] * xLanes[lane] + Grad3Y[index] * yLanes[lane] +
+                                      Grad3Z[index] * zLanes[lane]);
+        }
+
+        return new Vector<double>(result);
+    }
+
+    private static Vector<ulong> HashVector(Vector<long> x, Vector<long> y, Vector<long> z, int seed)
+    {
+        var h = new Vector<ulong>(((ulong)(uint)seed << 32) | 0x9e3779b9u);
+        h = MixVector(h ^ (Vector.AsVectorUInt64(x) * new Vector<ulong>(0x9e3779b97f4a7c15UL)));
+        h = MixVector(h ^ (Vector.AsVectorUInt64(y) * new Vector<ulong>(0xc2b2ae3d27d4eb4fUL)));
+        h = MixVector(h ^ (Vector.AsVectorUInt64(z) * new Vector<ulong>(0x165667b19e3779f9UL)));
+        return h ^ Vector.ShiftRightLogical(h, 32);
+    }
+
+    private static Vector<ulong> MixVector(Vector<ulong> value)
+    {
+        value ^= Vector.ShiftRightLogical(value, 30);
+        value *= new Vector<ulong>(0xbf58476d1ce4e5b9UL);
+        value ^= Vector.ShiftRightLogical(value, 27);
+        value *= new Vector<ulong>(0x94d049bb133111ebUL);
+        return value ^ Vector.ShiftRightLogical(value, 31);
+    }
+
+    /// <summary>二维分形噪声（SIMD 多采样点批量版本）。</summary>
+    public static Vector<double> Fbm2(Vector<double> x, Vector<double> y, int seed, int octaves, double lacunarity,
+        double gain)
+    {
+        var sum = Vector<double>.Zero;
+        var amplitude = 1.0;
+        var normalization = 0.0;
+        for (var i = 0; i < octaves; i++)
+        {
+            sum += Simplex2(x, y, seed + i * 1013) * new Vector<double>(amplitude);
+            normalization += amplitude;
+            var rx = x * new Vector<double>(OctaveCos2) - y * new Vector<double>(OctaveSin2);
+            var ry = x * new Vector<double>(OctaveSin2) + y * new Vector<double>(OctaveCos2);
+            x = rx * new Vector<double>(lacunarity);
+            y = ry * new Vector<double>(lacunarity);
+            amplitude *= gain;
+        }
+
+        return sum / new Vector<double>(normalization);
+    }
+
+    /// <summary>三维分形噪声（SIMD 多采样点批量版本）。</summary>
+    public static Vector<double> Fbm3(Vector<double> x, Vector<double> y, Vector<double> z, int seed, int octaves)
+    {
+        var sum = Vector<double>.Zero;
+        var amplitude = 1.0;
+        var normalization = 0.0;
+        for (var i = 0; i < octaves; i++)
+        {
+            sum += Simplex3(x, y, z, seed + i * 1597) * new Vector<double>(amplitude);
+            normalization += amplitude;
+            var rx = x * new Vector<double>(OctaveCos3A) - y * new Vector<double>(OctaveSin3A);
+            var ry = x * new Vector<double>(OctaveSin3A) + y * new Vector<double>(OctaveCos3A);
+            var ry2 = ry * new Vector<double>(OctaveCos3B) - z * new Vector<double>(OctaveSin3B);
+            var rz2 = ry * new Vector<double>(OctaveSin3B) + z * new Vector<double>(OctaveCos3B);
+            x = rx * new Vector<double>(2.03);
+            y = ry2 * new Vector<double>(2.03);
+            z = rz2 * new Vector<double>(2.03);
+            amplitude *= 0.5;
+        }
+
+        return sum / new Vector<double>(normalization);
+    }
+
+    /// <summary>二维山脊噪声（SIMD 多采样点批量版本）。</summary>
+    public static Vector<double> Ridged2(Vector<double> x, Vector<double> y, int seed, int octaves)
+    {
+        var sum = Vector<double>.Zero;
+        var amplitude = 1.0;
+        var normalization = 0.0;
+        for (var i = 0; i < octaves; i++)
+        {
+            var ridge = new Vector<double>(1) - Vector.Abs(Simplex2(x, y, seed + i * 877));
+            sum += ridge * ridge * new Vector<double>(amplitude);
+            normalization += amplitude;
+            var rx = x * new Vector<double>(OctaveCos2) - y * new Vector<double>(OctaveSin2);
+            var ry = x * new Vector<double>(OctaveSin2) + y * new Vector<double>(OctaveCos2);
+            x = rx * new Vector<double>(2.07);
+            y = ry * new Vector<double>(2.07);
+            amplitude *= 0.52;
+        }
+
+        return sum / new Vector<double>(normalization);
+    }
+
+    private static void ValidateBatch(ReadOnlySpan<double> x, ReadOnlySpan<double> y, Span<double> result)
+    {
+        if (x.Length != y.Length || x.Length != result.Length)
+            throw new ArgumentException("Batch noise inputs and result must have the same length.");
+    }
+
+    /// <summary>批量二维 Simplex 噪声：result[i] = Simplex2(x[i], y[i], seed)。</summary>
+    public static void Simplex2Batch(ReadOnlySpan<double> x, ReadOnlySpan<double> y, int seed, Span<double> result)
+    {
+        ValidateBatch(x, y, result);
+        var width = Vector<double>.Count;
+        var i = 0;
+        for (; i + width <= result.Length; i += width)
+            Simplex2(new Vector<double>(x.Slice(i, width)), new Vector<double>(y.Slice(i, width)), seed)
+                .CopyTo(result.Slice(i, width));
+        for (; i < result.Length; i++) result[i] = Simplex2(x[i], y[i], seed);
+    }
+
+    /// <summary>批量三维 Simplex 噪声：result[i] = Simplex3(x[i], y[i], z[i], seed)。</summary>
+    public static void Simplex3Batch(ReadOnlySpan<double> x, ReadOnlySpan<double> y, ReadOnlySpan<double> z, int seed,
+        Span<double> result)
+    {
+        if (x.Length != y.Length || x.Length != z.Length || x.Length != result.Length)
+            throw new ArgumentException("Batch noise inputs and result must have the same length.");
+        var width = Vector<double>.Count;
+        var i = 0;
+        for (; i + width <= result.Length; i += width)
+            Simplex3(new Vector<double>(x.Slice(i, width)), new Vector<double>(y.Slice(i, width)),
+                    new Vector<double>(z.Slice(i, width)), seed)
+                .CopyTo(result.Slice(i, width));
+        for (; i < result.Length; i++) result[i] = Simplex3(x[i], y[i], z[i], seed);
+    }
+
+    /// <summary>批量二维分形噪声：result[i] = Fbm2(x[i], y[i], seed, octaves, lacunarity, gain)。</summary>
+    public static void Fbm2Batch(ReadOnlySpan<double> x, ReadOnlySpan<double> y, int seed, int octaves,
+        double lacunarity, double gain, Span<double> result)
+    {
+        ValidateBatch(x, y, result);
+        var width = Vector<double>.Count;
+        var i = 0;
+        for (; i + width <= result.Length; i += width)
+            Fbm2(new Vector<double>(x.Slice(i, width)), new Vector<double>(y.Slice(i, width)), seed, octaves,
+                    lacunarity, gain)
+                .CopyTo(result.Slice(i, width));
+        for (; i < result.Length; i++) result[i] = Fbm2(x[i], y[i], seed, octaves, lacunarity, gain);
+    }
+
+    /// <summary>批量三维分形噪声：result[i] = Fbm3(x[i], y[i], z[i], seed, octaves)。</summary>
+    public static void Fbm3Batch(ReadOnlySpan<double> x, ReadOnlySpan<double> y, ReadOnlySpan<double> z, int seed,
+        int octaves, Span<double> result)
+    {
+        if (x.Length != y.Length || x.Length != z.Length || x.Length != result.Length)
+            throw new ArgumentException("Batch noise inputs and result must have the same length.");
+        var width = Vector<double>.Count;
+        var i = 0;
+        for (; i + width <= result.Length; i += width)
+            Fbm3(new Vector<double>(x.Slice(i, width)), new Vector<double>(y.Slice(i, width)),
+                    new Vector<double>(z.Slice(i, width)), seed, octaves)
+                .CopyTo(result.Slice(i, width));
+        for (; i < result.Length; i++) result[i] = Fbm3(x[i], y[i], z[i], seed, octaves);
+    }
+
+    /// <summary>批量二维山脊噪声：result[i] = Ridged2(x[i], y[i], seed, octaves)。</summary>
+    public static void Ridged2Batch(ReadOnlySpan<double> x, ReadOnlySpan<double> y, int seed, int octaves,
+        Span<double> result)
+    {
+        ValidateBatch(x, y, result);
+        var width = Vector<double>.Count;
+        var i = 0;
+        for (; i + width <= result.Length; i += width)
+            Ridged2(new Vector<double>(x.Slice(i, width)), new Vector<double>(y.Slice(i, width)), seed, octaves)
+                .CopyTo(result.Slice(i, width));
+        for (; i < result.Length; i++) result[i] = Ridged2(x[i], y[i], seed, octaves);
     }
 
     public static double Fbm2(double x, double y, int seed, int octaves = 5, double lacunarity = 2, double gain = 0.5)

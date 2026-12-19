@@ -1,3 +1,7 @@
+using System.Numerics;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+
 namespace EcoNext.Processes;
 
 /// <summary>
@@ -42,14 +46,48 @@ internal static class PhysicalSurfaceHydrology
         var meltVolume = 0.0;
         var precipVolume = 0.0;
 
-        for (var i = 0; i < length; i++)
+        var vectorStart = 0;
+        if (Avx2.IsSupported && Vector<float>.Count == 8)
+        {
+            var zero = Vector256<float>.Zero;
+            var seaVector = Vector256.Create(seaLevel);
+            var half = Vector256.Create(0.5f);
+            var milli = Vector256.Create(0.001f);
+            var baseflowFactor = Vector256.Create(BaseflowReturnFraction);
+            for (var i = 0; i + 8 <= length; i += 8)
+            {
+                var precipMeters = Vector256.LoadUnsafe(ref grid.Precipitation[i]) * milli;
+                var evapMeters = Vector256.LoadUnsafe(ref grid.Evaporation[i]) * milli;
+                var melt = Vector256.Max(Vector256.LoadUnsafe(ref grid.GlacierMelt[i]), zero);
+                var available = precipMeters + melt;
+                var infiltrationCapacity = Vector256.Max(Vector256.LoadUnsafe(ref grid.Infiltration[i]), zero);
+                var elevationVector = Vector256.LoadUnsafe(ref elevation[i]);
+                var waterTable = Vector256.LoadUnsafe(ref grid.WaterTable[i]);
+                // 蓄满产流：地下水位接近地表时不再入渗，超出的水分直接产流。
+                var saturated = Vector256.ConditionalSelect(
+                    Vector256.GreaterThan(elevationVector, seaVector),
+                    Vector256.GreaterThanOrEqual(waterTable, elevationVector - half), zero);
+                var infiltration = Vector256.ConditionalSelect(saturated, zero,
+                    Vector256.Min(available, infiltrationCapacity));
+                var evap = Vector256.Min(evapMeters, Vector256.Max(zero, available - infiltration));
+                var quick = Vector256.Max(zero, available - infiltration - evap);
+                var baseflow = baseflowFactor * infiltration;
+                var runoffVector = quick + baseflow;
+                runoffVector.CopyTo(runoff.AsSpan(i, 8));
+                (infiltration - baseflow).CopyTo(deepRecharge.AsSpan(i, 8));
+                evap.CopyTo(evapLand.AsSpan(i, 8));
+            }
+
+            vectorStart = length - length % 8;
+        }
+
+        for (var i = vectorStart; i < length; i++)
         {
             var precipMeters = grid.Precipitation[i] * 0.001f;
             var evapMeters = grid.Evaporation[i] * 0.001f;
             var melt = Math.Max(0f, grid.GlacierMelt[i]);
             var available = precipMeters + melt;
             var infiltrationCapacity = Math.Max(0f, grid.Infiltration[i]);
-            // 蓄满产流：地下水位接近地表时不再入渗，超出的水分直接产流。
             var saturated = elevation[i] > seaLevel && grid.WaterTable[i] >= elevation[i] - 0.5f;
             var infiltration = saturated ? 0f : Math.Min(available, infiltrationCapacity);
             var evap = Math.Min(evapMeters, Math.Max(0f, available - infiltration));
@@ -58,11 +96,16 @@ internal static class PhysicalSurfaceHydrology
             runoff[i] = quick + baseflow;
             deepRecharge[i] = infiltration - baseflow;
             evapLand[i] = evap;
+        }
+
+        // 体积收支按索引顺序标量累加（保持与逐格顺序求和一致的舍入），并写入流量。
+        for (var i = 0; i < length; i++)
+        {
             discharge[i] = runoff[i] * cellArea;
             if (IsDomainCell(elevation[i], filled[i], seaLevel, runoff[i]))
             {
-                precipVolume += precipMeters * cellArea;
-                meltVolume += melt * cellArea;
+                precipVolume += grid.Precipitation[i] * 0.001f * cellArea;
+                meltVolume += Math.Max(0f, grid.GlacierMelt[i]) * cellArea;
             }
         }
 

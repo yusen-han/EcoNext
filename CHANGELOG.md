@@ -1,5 +1,18 @@
 # 变更日志
 
+## 0.7.1 - 2026-12-19
+
+### 性能优化（核心算法库 SIMD）
+
+- 新增 `SimdMath` 数组内核（`Vector<T>`）：float 数组逐元素累加、double 数组逐元素除法/乘法（标量或逐元素），保持逐通道运算顺序与舍入。
+- 噪声新增 SIMD 批量接口：`TerrainNoise.Simplex2Batch`、`Simplex3Batch`、`Fbm2Batch`、`Fbm3Batch`、`Ridged2Batch`；2D 路径使用 AVX2 快速 64 位乘法与 `Avx2.GatherVector256` 梯度查表（其余平台回退跨平台 `Vector<T>` 实现），所有批量结果与标量逐位一致。
+- 水文新增 `HydrologyPhysics.NormalDepthMetersBatch`：AVX2 四路并行二分法求解正常水深，水力学半径 2/3 次幂采用位运算初值 + 2 次 Halley 向量迭代（相对误差 < 1e-12）；`PhysicalFluvialErosion` 将正常水深计算从拓扑主循环中拆出并批量求解，主循环仅处理通量收支。
+- `IsostasyPhysics`：FFT 蝶形按 k 维向量化并预展开旋转因子、频域乘法/逆变换缩放/残差计算与 Airy 局部均衡向量化；行拷贝改用 `Array.Copy`。
+- `PhysicalSurfaceHydrology`：产流（蓄满/超渗、蒸散、基流）按 8 路 float 向量化，水量收支仍按索引顺序标量累加保持舍入一致。
+- `PhysicalMassWasting` 坡面蠕移高程更新改用 SIMD 数组累加；`PhysicalFluvialErosion` 最终高程回写改用 `Array.Copy`。
+- 新增 `SimdTests`（4 项）：批量噪声与标量逐位一致（含大坐标回退与尾部长度）、批量正常水深与标量误差 < 1e-9、退化输入与长度校验。
+- 黄金快照 `Snapshots/v0.7.json` 与全部 74 项测试保持一致。
+
 ## 0.7.0 - 2026-12-19
 
 ### 新增

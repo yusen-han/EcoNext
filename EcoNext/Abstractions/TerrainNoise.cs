@@ -23,4 +23,25 @@ public static class TerrainNoise
     /// <summary>二维山脊噪声，输出约 [0, 1]。</summary>
     public static double Ridged2(double x, double y, int seed, int octaves = 5) =>
         Noise.Ridged2(x, y, seed, octaves);
+
+    /// <summary>批量二维 Simplex 噪声：result[i] = Simplex2(x[i], y[i], seed)，SIMD 多采样点并行。</summary>
+    public static void Simplex2Batch(ReadOnlySpan<double> x, ReadOnlySpan<double> y, int seed, Span<double> result) =>
+        Noise.Simplex2Batch(x, y, seed, result);
+
+    /// <summary>批量三维 Simplex 噪声：result[i] = Simplex3(x[i], y[i], z[i], seed)，SIMD 多采样点并行。</summary>
+    public static void Simplex3Batch(ReadOnlySpan<double> x, ReadOnlySpan<double> y, ReadOnlySpan<double> z, int seed,
+        Span<double> result) => Noise.Simplex3Batch(x, y, z, seed, result);
+
+    /// <summary>批量二维分形噪声：result[i] = Fbm2(x[i], y[i], seed, octaves, lacunarity, gain)。</summary>
+    public static void Fbm2Batch(ReadOnlySpan<double> x, ReadOnlySpan<double> y, int seed, int octaves,
+        double lacunarity, double gain, Span<double> result) =>
+        Noise.Fbm2Batch(x, y, seed, octaves, lacunarity, gain, result);
+
+    /// <summary>批量三维分形噪声：result[i] = Fbm3(x[i], y[i], z[i], seed, octaves)。</summary>
+    public static void Fbm3Batch(ReadOnlySpan<double> x, ReadOnlySpan<double> y, ReadOnlySpan<double> z, int seed,
+        int octaves, Span<double> result) => Noise.Fbm3Batch(x, y, z, seed, octaves, result);
+
+    /// <summary>批量二维山脊噪声：result[i] = Ridged2(x[i], y[i], seed, octaves)。</summary>
+    public static void Ridged2Batch(ReadOnlySpan<double> x, ReadOnlySpan<double> y, int seed, int octaves,
+        Span<double> result) => Noise.Ridged2Batch(x, y, seed, octaves, result);
 }
