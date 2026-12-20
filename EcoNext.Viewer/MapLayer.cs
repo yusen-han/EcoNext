@@ -27,7 +27,12 @@ public enum MapLayer
     SoilMoisture,
     SoilPh,
     SoilTexture,
-    SoilSalinity
+    SoilSalinity,
+    VegetationCoverage,
+    VegetationLeafAreaIndex,
+    VegetationDominantSpecies,
+    VegetationSpeciesRichness,
+    VegetationTreeFraction
 }
 
 /// <summary>图层名称、图例与色带。</summary>
@@ -61,6 +66,11 @@ public static class MapLayers
         MapLayer.SoilPh => "土壤 pH",
         MapLayer.SoilTexture => "土壤质地",
         MapLayer.SoilSalinity => "土壤盐分",
+        MapLayer.VegetationCoverage => "植被覆盖度",
+        MapLayer.VegetationLeafAreaIndex => "叶面积指数 LAI",
+        MapLayer.VegetationDominantSpecies => "优势物种",
+        MapLayer.VegetationSpeciesRichness => "物种丰富度",
+        MapLayer.VegetationTreeFraction => "乔木生物量占比",
         _ => layer.ToString()
     };
 
@@ -90,6 +100,11 @@ public static class MapLayers
         MapLayer.SoilPh => "pH（4.5 酸性–9 碱性）",
         MapLayer.SoilTexture => "黏粒占比（0–1）",
         MapLayer.SoilSalinity => "dS/m（电导率）",
+        MapLayer.VegetationCoverage => "0–1（生态位模拟总覆盖度）",
+        MapLayer.VegetationLeafAreaIndex => "m²/m²（冠层 LAI）",
+        MapLayer.VegetationDominantSpecies => "按优势物种索引着色（灰=无植被）",
+        MapLayer.VegetationSpeciesRichness => "物种数（覆盖度 > 1%）",
+        MapLayer.VegetationTreeFraction => "0–1（乔木地上生物量占比）",
         _ => ""
     };
 
@@ -102,6 +117,10 @@ public static class MapLayers
         layer is MapLayer.NearSurfaceTemperature or MapLayer.GrowingDegreeDays or MapLayer.SolarIllumination
             or MapLayer.WindExposure or MapLayer.SoilMoisture or MapLayer.SoilPh or MapLayer.SoilTexture
             or MapLayer.SoilSalinity;
+
+    public static bool IsVegetationLayer(MapLayer layer) =>
+        layer is MapLayer.VegetationCoverage or MapLayer.VegetationLeafAreaIndex or MapLayer.VegetationDominantSpecies
+            or MapLayer.VegetationSpeciesRichness or MapLayer.VegetationTreeFraction;
 
     public static string FormatValue(MapLayer layer, float value)
     {
@@ -131,6 +150,11 @@ public static class MapLayers
             MapLayer.SoilPh => $"{value:0.0}",
             MapLayer.SoilTexture => $"黏粒 {value * 100:0}%",
             MapLayer.SoilSalinity => $"{value:0.00} dS/m",
+            MapLayer.VegetationCoverage => $"{value * 100:0} %",
+            MapLayer.VegetationLeafAreaIndex => $"{value:0.0}",
+            MapLayer.VegetationDominantSpecies => value < 0 ? "无植被" : $"物种 #{value:0}",
+            MapLayer.VegetationSpeciesRichness => $"{value:0} 种",
+            MapLayer.VegetationTreeFraction => $"{value * 100:0} %",
             _ => $"{value:0.##}"
         };
     }
@@ -162,6 +186,13 @@ public static class MapLayers
             MapLayer.SoilPh => Ramp(value, SoilPhStops),
             MapLayer.SoilTexture => Ramp(value, TextureStops),
             MapLayer.SoilSalinity => Ramp(value, SalinityStops),
+            MapLayer.VegetationCoverage => Ramp(value, VegetationCoverageStops),
+            MapLayer.VegetationLeafAreaIndex => Ramp(value, VegetationLaiStops),
+            MapLayer.VegetationDominantSpecies => value < 0
+                ? Color.FromArgb(28, 30, 34)
+                : Hsv((value * 0.618034f) % 1f, 0.62f, 0.88f),
+            MapLayer.VegetationSpeciesRichness => Ramp(value, VegetationRichnessStops),
+            MapLayer.VegetationTreeFraction => Ramp(value, VegetationTreeStops),
             _ => Color.FromArgb(128, 128, 128)
         };
     }
@@ -323,6 +354,33 @@ public static class MapLayers
         (1, Color.FromArgb(255, 248, 210))
     ];
 
+    private static readonly (float Value, Color Color)[] VegetationCoverageStops =
+    [
+        (0, Color.FromArgb(36, 34, 28)), (0.15f, Color.FromArgb(92, 104, 58)),
+        (0.4f, Color.FromArgb(96, 150, 66)), (0.7f, Color.FromArgb(46, 132, 52)),
+        (1, Color.FromArgb(16, 92, 34))
+    ];
+
+    private static readonly (float Value, Color Color)[] VegetationLaiStops =
+    [
+        (0, Color.FromArgb(32, 34, 30)), (1, Color.FromArgb(90, 110, 58)),
+        (2.5f, Color.FromArgb(88, 156, 70)), (4.5f, Color.FromArgb(38, 132, 54)),
+        (6, Color.FromArgb(18, 96, 38)), (8, Color.FromArgb(10, 64, 28))
+    ];
+
+    private static readonly (float Value, Color Color)[] VegetationRichnessStops =
+    [
+        (0, Color.FromArgb(32, 34, 30)), (1, Color.FromArgb(92, 118, 72)),
+        (3, Color.FromArgb(72, 150, 92)), (6, Color.FromArgb(200, 190, 80)),
+        (9, Color.FromArgb(228, 126, 52)), (14, Color.FromArgb(200, 60, 44))
+    ];
+
+    private static readonly (float Value, Color Color)[] VegetationTreeStops =
+    [
+        (0, Color.FromArgb(70, 82, 44)), (0.25f, Color.FromArgb(100, 132, 60)),
+        (0.6f, Color.FromArgb(46, 116, 56)), (1, Color.FromArgb(16, 72, 34))
+    ];
+
     private static readonly (float Value, Color Color)[] MoistureStops =
     [
         (0, Color.FromArgb(150, 110, 60)), (0.15f, Color.FromArgb(200, 170, 110)),
@@ -390,6 +448,11 @@ public static class OverviewSampler
             }
             case MapLayer.OutputSamples:
             case MapLayer.CompressionError:
+            case MapLayer.VegetationCoverage:
+            case MapLayer.VegetationLeafAreaIndex:
+            case MapLayer.VegetationDominantSpecies:
+            case MapLayer.VegetationSpeciesRichness:
+            case MapLayer.VegetationTreeFraction:
                 return MapLayers.Colorize(layer, float.NaN);
             case MapLayer.Tectonics:
                 return MapLayers.ColorizeTectonic(world.SampleTectonics(worldX, worldY));

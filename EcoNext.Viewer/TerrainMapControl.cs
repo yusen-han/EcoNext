@@ -161,6 +161,7 @@ public sealed class TerrainMapControl : Control
             MaxConcurrentChunks = chunkConcurrency
         };
         _world = TerrainWorld.Create(settings);
+        _world.SetVegetation(EcoNext.Ecology.ExampleSpeciesPool.Create());
         VoxelSizeMeters = _world.Definition.VoxelSizeMeters;
         _chunkSize = _world.Definition.SamplesPerChunk;
         _defaultCenter = (int)Math.Round(_world.Definition.RegionPhysicalSizeMeters * 0.5 / VoxelSizeMeters);

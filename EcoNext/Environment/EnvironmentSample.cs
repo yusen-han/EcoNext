@@ -38,4 +38,7 @@ public readonly record struct EnvironmentSample(
     double WeatheringIndex,
     double SaltInputRate,
     double SaltLeachingRate,
-    double SaltStorageChangeRate);
+    double SaltStorageChangeRate,
+    double PrecipitationMillimetersPerYear,
+    double WaterDepthMeters,
+    double GlacierIceThicknessMeters);

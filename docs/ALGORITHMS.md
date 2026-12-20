@@ -694,7 +694,7 @@
    - 风积沙：`WindDeposit > 0.35` 且 `aridity > 0.2` → `Sand`；
    - 冲积区：`deposition = SmoothStep(0.10, 0.02, slope)·SmoothStep(600, 1500, Flow)`；`deposition > 0.62+0.3·wobble` 或 `WaterDepth > 0` 时按粒径分选：`< 0.0006` → `Clay`，否则 `Sand`；
    - 陡坡露岩：`exposed = SmoothStep(0.85, 2.3, slope)`，`> 0.62+0.10·wobble` → 基岩；
-   - 植被覆盖：`cover = SmoothStep(−4, 12, T)·SmoothStep(0.06, 0.45, moisture)·(1 − aridity)`，`cover + wobble > 0.12` → `GrassSod`，否则 `Soil`。
+   - 地表覆盖：体素表面统一为 `Soil`；植被由 v0.8 生态位模拟独立输出（`GrassSod` 保留在调色板但默认不放置，避免草皮碎片化斑点）。
    - 土层厚度下限 `max(soilDepth·(1−SmoothStep(0.45,1.9,slope)), 18.4 m)`，使用固定米制覆盖厚度。
 
 ### 4.3 岩溶化学溶蚀 `KarstChemicalWeatheringProcess`（`Version = 4`）
@@ -758,6 +758,17 @@
 - **盐分收支**：海盐沉降 `0.004·marine·(0.4+0.6·wind/12)`、风化盐基 `0.006·weathering`、毛细上升 `0.015·浅水位·干旱度`；淋洗 `= 输入·clamp(1.6·P/(P+E), 0.05, 0.95)`；`蓄量变化 = 输入 − 淋洗`；电导率 `EC = 0.1 + 5·输入/(淋洗水 + 0.05)`（clamp 0–20 dS/m）。氮素收支 `Δ = 沉降 + 固氮 − 淋洗 − 反硝化`。
 - **微气候**：近地表温度 `T + (光照 − 0.45)·3`；GDD `= max(0, Tn − 5)·365`；季节振幅 `8 + 16·大陆度`；Tmin `= T − 振幅`；无霜期 `365·clamp(0.5 + T/(2·振幅))`；光照 `= clamp((0.7cosβ + 0.6sinβ·坡向对齐)·地形遮蔽)`（沿太阳水平方向步进 10 次判断遮挡）；风暴露 `= 风速·(0.5 + 0.5·地形暴露)`；稳定性 `clamp(1 − (β/安息角)^1.5 + 0.15·hardness)`。
 - **查询**：`TerrainWorld.SampleEnvironment(worldX, worldY)` 双线性插值返回 `EnvironmentSample`；`EcoCellGrid`（默认 4 m）以单元中心采样，与体素精度解耦。
+
+---
+
+### 4.6 生态位模拟与植被（v0.8）
+
+- **物种与适应度**：`PlantSpecies` 仅含通用性状（寿命、最大高度/冠幅、成熟生物量、LAI、比叶面积、根系深度、生长率、繁殖力、扩散距离、耐阴/耐火/耐干扰）与 `SpeciesFitnessProfile` 的 17 条因子响应曲线（温度、GDD、极端低温、降水、土壤水分、地下水埋深、光照、土壤厚度/质地/氮磷钾/pH/盐分、坡度、稳定性、风暴露）；`FitnessCurve` 提供线性/高斯与 `Unconstrained`，可替换自定义 `IFitnessFunction`。
+- **静态适应度**：每个单元每个物种对非竞争因子求值；`Accumulate` 以 `min` 记录限制因子值、以 `Σ wᵢ·ln(max(fᵢ, ε))` 记录加权对数适应度；任一因子为 0（超出耐受范围）或生境为水/冰（`WaterDepth > 0.5 m` 或 `Glacier > 0.25 m`）时适应度为 0。综合方式由 `EcologySettings.Aggregation` 选择限制因子最小律或加权几何平均 `exp(logSum / Σw)`。
+- **动态竞争**：每步由当前生物量推导覆盖度 `cover = min(1.2, B/B_mature)`、`LAI = MaxLAI·min(1.2, rel)`、株高 `H = MaxHeight·rel^0.33`。冠层遮阴按高于自身的物种 LAI 加权（同层/矮层按 0.15 权重），有效遮阴再乘 `(1 − 0.6·ShadeTolerance)`，光照 `L = SolarIllumination·exp(−k·shade)`；根系竞争按根系深度重叠 `overlap = min(d_s,d_t)/max(d_s,d_t)` 与邻居覆盖度求需求 `demand`，资源可用度 `= 1/(1 + CompetitionStrength·demand)`，作用于土壤水分与氮磷钾。
+- **更新**：扩散采用四邻域混合 `seed = localSeed·(1−p) + neighborSeed·p`，`p = clamp(0.15·dt·DispersalDistance/(100·cellSize), 0, 0.25)`，含背景种子雨；生长 `ΔB_g = B·r·potential·max(0, 1−B/B_mature)·dt`；定殖 `B_recruit = seed·B_mature·establishment·potential·max(0,1−cover)`；死亡 `mortality = 1/Lifespan + (1−potential)·0.05 + disturbance·max(0, 1−0.5·FireResistance−0.5·DisturbanceTolerance) + 0.02·max(0, Σcover−1)`，死亡量 `B·(1−exp(−mortality·dt))`；显式欧拉后限幅 `[0, B_mature]`，并记录生产与损失使 `B_after − B_before = production − loss`。干扰基底由坡度、地表稳定性、风暴露、浅地下水与冰川给出，火灾项由干旱、温度与当前生物量（可燃物）给出。
+- **输出**：`VegetationGrid` 汇总逐单元总覆盖度、LAI、地上生物量与碳（`× CarbonFraction`）、冠层高度、株数密度（`cover·10000/(π·CrownRadius²)`）、物种丰富度（覆盖度 > 1% 的物种数）、优势种、功能型生物量占比、干扰率；并暴露逐物种生物量/覆盖度/株数密度。群系名不是模拟输入，可由调用方根据组成统计只读派生。
+- **查询与缓存**：`VegetationWorld` 以固定物理模拟间距（默认 16 m，与体素精度无关）在模拟区上运行 `NicheSimulator`，按模拟区坐标懒加载缓存；`TerrainWorld.SetVegetation` 更换物种列表/配置时释放旧缓存并生成含模型版本、物种性状与适应度曲线、配置参数的 SHA-256 指纹。
 
 ---
 

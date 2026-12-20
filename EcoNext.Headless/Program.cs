@@ -62,6 +62,7 @@ internal static class Program
 
         var settings = new WorldSettings { Seed = seed, GeologicalTimeYears = timeYears, VoxelSizeMeters = voxelSize };
         using var world = TerrainWorld.Create(settings);
+        world.SetVegetation(EcoNext.Ecology.ExampleSpeciesPool.Create());
         if (!scaleExplicit) scale = 6 * 16 / world.Definition.VoxelSizeMeters;
         var overviewThreshold = 0.5 * 16 / world.Definition.VoxelSizeMeters;
         using var bitmap = scale < overviewThreshold

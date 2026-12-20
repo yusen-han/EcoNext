@@ -200,6 +200,13 @@
 - `TerrainWorld` 新增 `EcoCells`（`EcoCellGrid`，边长 `EcoCellSizeMeters` 默认 4 m）与 `SampleEnvironment` / `SampleEnvironmentCell`；环境场与体素精度解耦。
 - Viewer `MapLayer` 新增 8 个环境因子图层，精细瓦片经 `SampleEnvironment` 采样，宏观概览用解析气候近似。
 
+## 8.5 v0.8 生态位模拟与植被
+
+- 新增 `EcoNext.Ecology` 命名空间：`PlantSpecies`/`PlantSpeciesBuilder`、`SpeciesFitnessProfile`/`FitnessCurve`/`IFitnessFunction`、`EcologySettings`、`NicheSimulator`、`VegetationGrid`/`VegetationSample`、`VegetationWorld`、`ExampleSpeciesPool`。
+- 生态位模拟与地貌过程解耦：不注册为区域/体素过程，不改变地形与体素输出；`TerrainWorld.SetVegetation` 建立植被会话，`SampleVegetation`/`SampleVegetationCell` 按需计算并缓存模拟区植被网格（固定物理模拟间距，独立于体素精度），`ClearVolatileCaches` 清理缓存。
+- `NicheSimulator` 在模拟区网格上以并行逐单元更新 + 双缓冲生物量数组实现确定性演替；结果仅依赖物种列表、配置与环境场，不含群系/气候带规则或掩码；物种列表或性状变化改变指纹并使缓存失效。
+- 体素材料过程不再放置 `GrassSod`（材料仍保留在调色板），Viewer/Headless 新增 5 个植被图层并默认加载 `ExampleSpeciesPool`。
+
 ## 9. 查看器与无窗口工具
 
 `EcoNext.Viewer` 与 `EcoNext.Headless` 仅引用核心库，不反向影响类库：

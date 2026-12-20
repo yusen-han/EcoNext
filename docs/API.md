@@ -216,7 +216,7 @@ public static TerrainWorld Create(
 | 河曲迁移 | 区域 | `MeanderMigrationProcess` | `terrain.hydrology.meander` v1 |
 | 地表环境场 | 区域 | `EnvironmentProcess` | `terrain.environment.fields` v1 |
 | `IVoxelScaleProcess` + `IVoxelSampleProcess`（密度） | 体素 | `VoxelDensityProcess` | `terrain.voxel.density` v5 |
-| `ISoilFormationProcess` + `IVoxelSampleProcess`（材料） | 体素 | `VoxelMaterialProcess` | `terrain.voxel.material` v10 |
+| `ISoilFormationProcess` + `IVoxelSampleProcess`（材料） | 体素 | `VoxelMaterialProcess` | `terrain.voxel.material` v11 |
 | `IChemicalWeatheringProcess` + `IVoxelSampleProcess` | 体素 | `KarstChemicalWeatheringProcess` | `terrain.voxel.karst` v6 |
 | `IVoxelScaleProcess` + `IVoxelSampleProcess`（洞穴次生沉积） | 体素 | `SpeleothemProcess` | `terrain.voxel.speleothem` v1 |
 | `IVoxelScaleProcess` + `IVoxelSampleProcess`（风蚀磨蚀） | 体素 | `AeolianAbrasionProcess` | `terrain.voxel.abrasion` v1 |
@@ -261,6 +261,8 @@ var pipeline = TerrainPipelineBuilder.CreateDefault()
 - `TerrainNoise`：公开确定性噪声入口（`Simplex2/3`、`Fbm2/3`、`Ridged2`）及 SIMD 批量入口（`Simplex2Batch`、`Simplex3Batch`、`Fbm2Batch`、`Fbm3Batch`、`Ridged2Batch`，结果与标量逐位一致）。
 - `HydrologyPhysics.NormalDepthMetersBatch(discharges, widthMeters, roughness, slopes, maximumDepthMeters, results)`：批量正常水深（AVX2 四路并行二分法，非 AVX2 回退标量）。
 - `EcoNext.Environment`：`EnvironmentSample`（统一环境因子向量）、`EnvironmentPhysics`（连续公式：`SoilTexture`、`BulkDensityKgPerCubicMeter`、`Porosity`、`WaterRetention`、`SoilPh`、`CationExchangeCapacity`、`TotalNitrogen`、`AvailablePhosphorus`、`AvailablePotassium`、`SoilDepthMeters`、`DrainageIndex`、`SaltBudget`、`SalinityFromBudget`、`NitrogenBudget`、`NearSurfaceTemperature`、`GrowingDegreeDays`、`SeasonalAmplitude`、`MinimumTemperature`、`FrostFreeDays`、`SolarIllumination`、`WindExposure`、`SurfaceStability`）、`EcoCellGrid`（`CellSizeMeters`、`WorldToCellX/Y`、`CellCenterWorldX/Y`、`SampleCell`）。
+- `EcoNext.Ecology`：`PlantFunctionalType`（Tree/Shrub/Herb/Grass/Moss/Lichen）、`IFitnessFunction`、`FitnessCurve`（`Linear`、`Gaussian`、`Unconstrained`）、`SpeciesFitnessProfile`（17 项环境因子响应）、`PlantSpecies`、`PlantSpeciesBuilder`、`EcologySettings`（`EcologicalYears`、`TimeStepYears`、`LightExtinctionCoefficient`、`Aggregation`、`FactorWeights`、`CompetitionStrength`、`DisturbanceIntensity`、`BackgroundSeedRainPerYear`、`SeedEstablishmentRate`、`CarbonFraction`）、`NicheSimulator`（`ModelVersion`、`SpeciesFingerprint`、`Simulate`）、`VegetationGrid`（`OriginCellX/Y`、`Width/Height`、`CellSizeMeters`、`SpeciesIds`、`GetCell`、`GetSpeciesBiomass/Coverage/StemDensity`、`TotalBiomassKgPerSquareMeter`、`TotalCarbonKgPerSquareMeter`、`CumulativeProductionKgPerSquareMeter`、`CumulativeLossKgPerSquareMeter`）、`VegetationSample`、`VegetationWorld`（`Sample`、`SampleCell`、`GetRegionGrid`、`ClearCache`、`SpeciesFingerprint`）、`ExampleSpeciesPool.Create()`。
+- `TerrainWorld.SetVegetation(species, settings)`、`Vegetation`、`SampleVegetation(worldX, worldY)`、`SampleVegetationCell(cellX, cellY)`；`ClearVolatileCaches` 同时清除植被缓存。Viewer 新增 `VegetationCoverage`、`VegetationLeafAreaIndex`、`VegetationDominantSpecies`、`VegetationSpeciesRichness`、`VegetationTreeFraction` 图层。
 - `TerrainWorld.EcoCells`、`SampleEnvironment(worldX, worldY)`、`SampleEnvironmentCell(cellX, cellY)`。
 
 ### 自定义过程示例
@@ -379,3 +381,24 @@ Console.WriteLine($"初始高程 {macro.InitialElevationMeters:0} m, 降水 {cli
 world.ClearVolatileCaches();
 var chunk0 = await world.GenerateChunkAsync(new ChunkCoordinate(0, 0, 1));
 ```
+
+
+### 6.5 生态位模拟与植被查询
+
+```csharp
+using EcoNext.Ecology;
+
+using var world = TerrainWorld.Create(new WorldSettings { Seed = 5 });
+var vegetation = world.SetVegetation(ExampleSpeciesPool.Create(),
+    new EcologySettings { EcologicalYears = 600, TimeStepYears = 10 });
+
+VegetationSample sample = world.SampleVegetation(256, 128);
+Console.WriteLine($"{sample.DominantSpeciesName}: 覆盖度 {sample.TotalCoverage:P0}, LAI {sample.LeafAreaIndex:0.0}, 生物量 {sample.AbovegroundBiomassKgPerSquareMeter:0.0} kg/m²");
+
+// 逐物种组成
+var grid = vegetation.GetRegionGrid(0, 0);
+for (var s = 0; s < grid.SpeciesCount; s++)
+    Console.WriteLine($"{grid.SpeciesIds[s]} 覆盖度 {grid.GetSpeciesCoverage(0, 0, s):0.00}");
+```
+
+`NicheSimulator` 也可独立用于合成环境梯度或自定义环境采样器的离线模拟。

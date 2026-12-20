@@ -1,5 +1,23 @@
 # 变更日志
 
+## 0.8.0 - 2026-12-20
+
+### 新增
+
+- 生态位模拟与植被（`EcoNext.Ecology` 命名空间）：
+  - `PlantSpecies`（稳定 ID、名称、功能型与通用生理/生态性状，不含群系/气候带字段）与 `PlantSpeciesBuilder`；`SpeciesFitnessProfile` 对温度、GDD、极端低温、降水、土壤水分、地下水埋深、光照、土壤厚度/质地/氮磷钾/pH/盐分、坡度、稳定性、风暴露提供强类型适应度响应；`IFitnessFunction` 与 `FitnessCurve`（分段线性/高斯、`Unconstrained`、自定义函数）。
+  - `EcologySettings`（生态时间、时间步、冠层消光、限制因子最小律/加权几何平均、因子权重、竞争与干扰强度、背景种子雨、定殖系数、碳占比）；`NicheSimulator`（`ModelVersion = 1`）按生态单元确定性模拟：静态适应度预计算、冠层 Beer–Lambert 遮阴、根系深度重叠的水分/养分竞争、扩散限制、空间占位/竞争排斥、生长—死亡—定殖、坡面/风/洪水/冰川/火灾干扰更新；`VegetationGrid` / `VegetationSample` 输出逐物种覆盖度、生物量、株数密度及总覆盖度、LAI、冠层高度、物种丰富度、优势种、功能型占比、干扰率，并记录累计生产/损失与碳储量；无群系掩码。
+  - `VegetationWorld` 与 `TerrainWorld.SetVegetation` / `SampleVegetation` / `SampleVegetationCell`：按模拟区缓存植被网格（固定物理模拟间距，与体素精度解耦），缓存键包含模型版本、物种列表与配置指纹；`ClearVolatileCaches` 清除植被缓存；修改物种列表/性状/配置使指纹变化并失效。
+  - `ExampleSpeciesPool`：仅含通用性状与适应度曲线的示例物种池（常绿阔叶乔木、落叶阔叶乔木、耐寒针叶乔木、矮灌木、苔藓、地衣、禾草、旱生灌木、湿生草本）。
+- Viewer/Headless 新增 5 个植被图层：植被覆盖度、叶面积指数、优势物种、物种丰富度、乔木生物量占比；Viewer/Headless 默认加载示例物种池。
+- `SimdTests`/`EcologyTests`（11 项）：示例物种池沿温度—水分梯度涌现雨林/落叶林/针叶林/苔原/干旱稀疏植被结构、更换物种池与性状改变分布、空列表裸地、生物量/碳/生产收支守恒、确定性、植被缓存失效与 0.5 m vs 4 m 精度一致性、适应度曲线与校验。
+- 文档与计划：`docs/ROADMAP.md` 移除 `v1.0` 发布冻结条目，改为不设发布冻结的持续迭代；`v0.8` 标记完成。
+
+### 变更
+
+- 体素材料过程不再生成草皮材料（`GrassSod` 保留在调色板中但默认不放置），地表植被由生态位模拟独立输出；`VoxelMaterialProcess` 版本递增至 `v11`，黄金快照更新为 `Snapshots/v0.8.json`。
+- `EnvironmentSample` 新增 `PrecipitationMillimetersPerYear`、`WaterDepthMeters`、`GlacierIceThicknessMeters` 字段供生态位模拟使用。
+
 ## 0.7.1 - 2026-12-19
 
 ### 性能优化（核心算法库 SIMD）

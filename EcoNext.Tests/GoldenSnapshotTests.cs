@@ -8,8 +8,8 @@ public sealed class GoldenSnapshotTests
     private const string UpdateVariable = "ECONEXT_UPDATE_GOLDEN";
     private static readonly string ProjectDirectory = Path.GetFullPath(
         Path.Combine(AppContext.BaseDirectory, "..", "..", ".."));
-    private static readonly string SourceSnapshotPath = Path.Combine(ProjectDirectory, "Snapshots", "v0.7.json");
-    private static readonly string OutputSnapshotPath = Path.Combine(AppContext.BaseDirectory, "Snapshots", "v0.7.json");
+    private static readonly string SourceSnapshotPath = Path.Combine(ProjectDirectory, "Snapshots", "v0.8.json");
+    private static readonly string OutputSnapshotPath = Path.Combine(AppContext.BaseDirectory, "Snapshots", "v0.8.json");
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     [TestMethod]

@@ -18,7 +18,7 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess, IVoxelSamplePr
     /// <inheritdoc/>
     public string Id => "terrain.voxel.material";
     /// <inheritdoc/>
-    public int Version => 10;
+    public int Version => 11;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.density"];
     /// <inheritdoc/>
@@ -153,8 +153,7 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess, IVoxelSamplePr
         }
         var exposed = Noise.SmoothStep(0.85, 2.3, region.Slope);
         if (exposed > 0.62 + wobble * 0.10) return bedrockMaterialId;
-        var cover = Noise.SmoothStep(-4, 12, region.TemperatureCelsius) *
-                    Noise.SmoothStep(0.06, 0.45, moisture) * (1 - aridity);
-        return cover + wobble > 0.12 ? VoxelMaterials.GrassSod : VoxelMaterials.Soil;
+        // 地表植被由 v0.8 生态位模拟作为独立场输出；体素表面不再以草皮材料拼贴（避免碎片化斑点），统一为土壤。
+        return VoxelMaterials.Soil;
     }
 }

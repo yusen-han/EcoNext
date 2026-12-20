@@ -460,6 +460,22 @@ public static class TerrainTileBuilder
                     continue;
                 }
 
+                if (MapLayers.IsVegetationLayer(layer))
+                {
+                    var vegetation = world.SampleVegetation(worldX, worldY);
+                    value = layer switch
+                    {
+                        MapLayer.VegetationCoverage => (float)vegetation.TotalCoverage,
+                        MapLayer.VegetationLeafAreaIndex => (float)vegetation.LeafAreaIndex,
+                        MapLayer.VegetationDominantSpecies => vegetation.DominantSpeciesIndex,
+                        MapLayer.VegetationSpeciesRichness => vegetation.SpeciesRichness,
+                        MapLayer.VegetationTreeFraction => (float)vegetation.TreeShare,
+                        _ => float.NaN
+                    };
+                    values[column] = value;
+                    continue;
+                }
+
                 switch (layer)
                 {
                     case MapLayer.Elevation:

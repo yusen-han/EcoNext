@@ -18,6 +18,8 @@ public sealed class TerrainWorld : IDisposable
     private readonly CoarseDrainageModel _coarseDrainage = new();
     private readonly IChunkStore _chunkStore;
     private readonly IWorldStateStore _worldStateStore;
+    private readonly object _vegetationGate = new();
+    private volatile EcoNext.Ecology.VegetationWorld? _vegetation;
     private bool _disposed;
 
     private TerrainWorld(WorldDefinition definition, TerrainPipeline pipeline,
@@ -56,12 +58,41 @@ public sealed class TerrainWorld : IDisposable
             s.WiltingPoint, s.FieldCapacity, s.SaturationMoisture, s.WaterTableDepthMeters, s.DrainageIndex,
             s.NearSurfaceTemperatureCelsius, s.GrowingDegreeDays, s.FrostFreeDays, s.MinimumTemperatureCelsius,
             s.SolarIllumination, s.WindSpeedMetersPerSecond, s.WindExposure, s.Slope * 180.0 / Math.PI,
-            s.SurfaceStability, s.WeatheringIndex, s.SaltInputRate, s.SaltLeachingRate, s.SaltStorageChangeRate);
+            s.SurfaceStability, s.WeatheringIndex, s.SaltInputRate, s.SaltLeachingRate, s.SaltStorageChangeRate,
+            s.PrecipitationMillimetersPerYear, s.WaterDepthMeters, s.GlacierIceThicknessMeters);
     }
 
     /// <summary>按生态单元索引查询环境因子向量（取单元中心）。</summary>
     public EcoNext.Environment.EnvironmentSample SampleEnvironmentCell(long cellX, long cellY) =>
         EcoCells.SampleCell(this, cellX, cellY);
+
+    /// <summary>获取当前会话的植被查询会话（未设置物种列表时为 null）。</summary>
+    public EcoNext.Ecology.VegetationWorld? Vegetation => _vegetation;
+
+    /// <summary>
+    /// 设置生态位模拟的物种列表与配置，返回新的植被查询会话；旧会话缓存被释放，物种或参数变化使缓存失效。
+    /// </summary>
+    public EcoNext.Ecology.VegetationWorld SetVegetation(IReadOnlyList<EcoNext.Ecology.PlantSpecies> species,
+        EcoNext.Ecology.EcologySettings? settings = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var vegetation = new EcoNext.Ecology.VegetationWorld(this, species, settings);
+        lock (_vegetationGate)
+        {
+            _vegetation?.Dispose();
+            _vegetation = vegetation;
+        }
+
+        return vegetation;
+    }
+
+    /// <summary>按世界坐标查询植被汇总；未设置物种列表时返回无植被零值。</summary>
+    public EcoNext.Ecology.VegetationSample SampleVegetation(double worldX, double worldY) =>
+        _vegetation?.Sample(worldX, worldY) ?? EcoNext.Ecology.VegetationSample.Empty;
+
+    /// <summary>按生态单元索引查询植被汇总（取单元中心）；未设置物种列表时返回无植被零值。</summary>
+    public EcoNext.Ecology.VegetationSample SampleVegetationCell(long cellX, long cellY) =>
+        _vegetation?.SampleCell(cellX, cellY) ?? EcoNext.Ecology.VegetationSample.Empty;
 
     /// <summary>采样指定世界坐标处的大洋环流（海流、海表温度、盐度）；未配置洋流模型时返回 null。</summary>
     public OceanCurrentSample? SampleOceanCurrent(double worldX, double worldY, double time = 0) =>
@@ -168,6 +199,7 @@ public sealed class TerrainWorld : IDisposable
         _chunks.Clear();
         _regions.Clear();
         _columns.Clear();
+        _vegetation?.ClearCache();
         _chunkStore.Clear(Definition.ConfigurationFingerprint);
     }
 
@@ -434,5 +466,10 @@ public sealed class TerrainWorld : IDisposable
         _disposeCancellation.Cancel();
         _disposeCancellation.Dispose();
         _chunkGate.Dispose();
+        lock (_vegetationGate)
+        {
+            _vegetation?.Dispose();
+            _vegetation = null;
+        }
     }
 }

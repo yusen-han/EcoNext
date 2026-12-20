@@ -1,0 +1,498 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using EcoNext.Environment;
+
+namespace EcoNext.Ecology;
+
+/// <summary>
+/// 生态位与植被模拟器：按环境因子适应度、限制因子/加权几何平均综合、冠层光照衰减、根系水分与养分竞争、
+/// 扩散限制、空间占位与竞争排斥、干扰更新与独立生态时间演替，计算逐生态单元的植被组成与结构。
+/// 模拟结果完全由物种性状与适应度响应、环境场和确定性规则涌现；不包含群系/气候带规则或掩码。
+/// </summary>
+public sealed class NicheSimulator
+{
+    /// <summary>当前模拟模型版本（参与缓存指纹）。</summary>
+    public const int ModelVersion = 1;
+
+    private readonly PlantSpecies[] _species;
+    private readonly EcologySettings _settings;
+    private readonly double[] _weights;
+    private readonly double _totalWeight;
+
+    /// <summary>创建生态位模拟器并校验物种列表与配置。</summary>
+    public NicheSimulator(IReadOnlyList<PlantSpecies> species, EcologySettings? settings = null)
+    {
+        ArgumentNullException.ThrowIfNull(species);
+        _species = species.ToArray();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in _species)
+        {
+            if (item is null) throw new ArgumentException("Species list must not contain null entries.", nameof(species));
+            item.Validate();
+            if (!ids.Add(item.Id))
+                throw new ArgumentException($"Duplicate species id '{item.Id}'.", nameof(species));
+        }
+
+        _settings = settings ?? new EcologySettings();
+        _settings.Validate();
+        _weights = new double[Enum.GetValues<EcologyFactor>().Length];
+        var total = 0.0;
+        foreach (var factor in Enum.GetValues<EcologyFactor>())
+        {
+            var weight = _settings.Weight(factor);
+            _weights[(int)factor] = weight;
+            total += weight;
+        }
+
+        _totalWeight = total > 0 ? total : 1;
+        SpeciesFingerprint = ComputeFingerprint(_species, _settings);
+    }
+
+    /// <summary>获取物种列表。</summary>
+    public IReadOnlyList<PlantSpecies> Species => _species;
+    /// <summary>获取生态配置。</summary>
+    public EcologySettings Settings => _settings;
+    /// <summary>获取模型版本、物种列表与配置的确定性指纹。</summary>
+    public string SpeciesFingerprint { get; }
+
+    /// <summary>
+    /// 在给定生态单元矩形区域上运行生态位模拟。环境采样器按全局生态单元坐标返回环境因子；
+    /// 结果按索引顺序确定，同一输入并行/串行结果一致。
+    /// </summary>
+    public VegetationGrid Simulate(long originCellX, long originCellY, int width, int height, double cellSizeMeters,
+        Func<long, long, EnvironmentSample> environmentSampler, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(environmentSampler);
+        if (width <= 0) throw new ArgumentOutOfRangeException(nameof(width));
+        if (height <= 0) throw new ArgumentOutOfRangeException(nameof(height));
+        if (!double.IsFinite(cellSizeMeters) || cellSizeMeters <= 0)
+            throw new ArgumentOutOfRangeException(nameof(cellSizeMeters));
+        var cells = checked(width * height);
+        var speciesCount = _species.Length;
+        var envs = new EnvironmentSample[cells];
+        var parallelOptions = new ParallelOptions { CancellationToken = cancellationToken };
+        Parallel.For(0, height, parallelOptions, y =>
+        {
+            var globalY = originCellY + y;
+            for (var x = 0; x < width; x++)
+                envs[x + y * width] = environmentSampler(originCellX + x, globalY);
+        });
+
+        var biomass = new float[cells * speciesCount];
+        var nextBiomass = new float[cells * speciesCount];
+        var cover = new float[cells * speciesCount];
+        var lai = new float[cells * speciesCount];
+        var heightState = new float[cells * speciesCount];
+        var cellTotalCover = new float[cells];
+        var cellTotalBiomass = new float[cells];
+        var staticLog = new float[cells * speciesCount];
+        var staticMin = new float[cells * speciesCount];
+        var habitable = new bool[cells];
+        var disturbanceBase = new float[cells];
+        var cellProduction = new double[cells];
+        var cellLoss = new double[cells];
+
+        // 静态（非竞争/非遮阴）适应度与干扰基底按单元预计算。
+        Parallel.For(0, height, parallelOptions, y =>
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var cell = x + y * width;
+                var env = envs[cell];
+                var isHabitable = env.WaterDepthMeters <= 0.5 && env.GlacierIceThicknessMeters <= 0.25;
+                habitable[cell] = isHabitable;
+                var stabilityRisk = Math.Clamp(1 - env.SurfaceStability, 0, 1);
+                var slopeRisk = Math.Clamp(env.SlopeDegrees / 45.0, 0, 1);
+                var windRisk = Math.Clamp((env.WindExposure - 6) / 14.0, 0, 1);
+                var floodRisk = env.WaterTableDepthMeters < 0.5 ? 0.5 : 0;
+                var glacierRisk = env.GlacierIceThicknessMeters > 0 ? 0.1 : 0;
+                disturbanceBase[cell] = (float)(_settings.DisturbanceIntensity *
+                    (0.015 * stabilityRisk + 0.01 * slopeRisk + 0.008 * windRisk + 0.005 * floodRisk + 0.02 * glacierRisk));
+                for (var s = 0; s < speciesCount; s++)
+                {
+                    var index = cell * speciesCount + s;
+                    if (!isHabitable)
+                    {
+                        staticLog[index] = float.NegativeInfinity;
+                        staticMin[index] = 0;
+                        continue;
+                    }
+
+                    var profile = _species[s].Fitness;
+                    var min = 1.0;
+                    var logSum = 0.0;
+                    var zero = false;
+                    Accumulate(profile.Temperature, env.NearSurfaceTemperatureCelsius,
+                        _weights[(int)EcologyFactor.Temperature], ref min, ref logSum, ref zero);
+                    Accumulate(profile.GrowingDegreeDays, env.GrowingDegreeDays,
+                        _weights[(int)EcologyFactor.GrowingDegreeDays], ref min, ref logSum, ref zero);
+                    Accumulate(profile.MinimumTemperature, env.MinimumTemperatureCelsius,
+                        _weights[(int)EcologyFactor.MinimumTemperature], ref min, ref logSum, ref zero);
+                    Accumulate(profile.Precipitation, env.PrecipitationMillimetersPerYear,
+                        _weights[(int)EcologyFactor.Precipitation], ref min, ref logSum, ref zero);
+                    Accumulate(profile.WaterTableDepth, env.WaterTableDepthMeters,
+                        _weights[(int)EcologyFactor.WaterTableDepth], ref min, ref logSum, ref zero);
+                    Accumulate(profile.SoilDepth, env.SoilDepthMeters,
+                        _weights[(int)EcologyFactor.SoilDepth], ref min, ref logSum, ref zero);
+                    Accumulate(profile.SoilTexture, env.ClayFraction,
+                        _weights[(int)EcologyFactor.SoilTexture], ref min, ref logSum, ref zero);
+                    Accumulate(profile.SoilPh, env.SoilPh,
+                        _weights[(int)EcologyFactor.SoilPh], ref min, ref logSum, ref zero);
+                    Accumulate(profile.Salinity, env.SoilSalinityDecisiemensPerMeter,
+                        _weights[(int)EcologyFactor.Salinity], ref min, ref logSum, ref zero);
+                    Accumulate(profile.Slope, env.SlopeDegrees,
+                        _weights[(int)EcologyFactor.Slope], ref min, ref logSum, ref zero);
+                    Accumulate(profile.SurfaceStability, env.SurfaceStability,
+                        _weights[(int)EcologyFactor.SurfaceStability], ref min, ref logSum, ref zero);
+                    Accumulate(profile.WindExposure, env.WindExposure,
+                        _weights[(int)EcologyFactor.WindExposure], ref min, ref logSum, ref zero);
+                    staticLog[index] = zero ? float.NegativeInfinity : (float)logSum;
+                    staticMin[index] = zero ? 0 : (float)min;
+                }
+            }
+        });
+
+        var traits = new double[speciesCount * 11];
+        for (var s = 0; s < speciesCount; s++)
+        {
+            var species = _species[s];
+            traits[s * 11] = species.LifespanYears;
+            traits[s * 11 + 1] = species.MaxHeightMeters;
+            traits[s * 11 + 2] = species.MaxCrownRadiusMeters;
+            traits[s * 11 + 3] = species.MatureBiomassKgPerSquareMeter;
+            traits[s * 11 + 4] = species.MaxLeafAreaIndex;
+            traits[s * 11 + 5] = species.RootingDepthMeters;
+            traits[s * 11 + 6] = species.GrowthRatePerYear;
+            traits[s * 11 + 7] = species.FecundityPerYear;
+            traits[s * 11 + 8] = species.ShadeTolerance;
+            traits[s * 11 + 9] = species.FireResistance;
+            traits[s * 11 + 10] = species.DisturbanceTolerance;
+        }
+
+        var dispersalStep = new double[speciesCount];
+        for (var s = 0; s < speciesCount; s++)
+        {
+            var p = 0.15 * _settings.TimeStepYears * _species[s].DispersalDistanceMeters / (cellSizeMeters * 100.0);
+            dispersalStep[s] = Math.Clamp(p, 0, 0.25);
+        }
+
+        var iterations = Math.Max(1, (int)Math.Round(_settings.EcologicalYears / _settings.TimeStepYears));
+        var dt = _settings.EcologicalYears / iterations;
+        var extinction = _settings.LightExtinctionCoefficient;
+        var competitionStrength = _settings.CompetitionStrength;
+        var backgroundSeed = _settings.BackgroundSeedRainPerYear;
+        var establishment = _settings.SeedEstablishmentRate;
+        var geometric = _settings.Aggregation == PotentialFitnessMode.WeightedGeometricMean;
+        var weights = _weights;
+        var totalWeight = _totalWeight;
+        var totalProduction = 0.0;
+        var totalLoss = 0.0;
+
+        for (var iteration = 0; iteration < iterations; iteration++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // 1) 由当前生物量推导覆盖度、LAI、株高与单元总量（旧状态，供并行更新只读访问）。
+            Parallel.For(0, height, parallelOptions, y =>
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    var cell = x + y * width;
+                    var baseIndex = cell * speciesCount;
+                    double totalCover = 0;
+                    double totalBiomass = 0;
+                    for (var s = 0; s < speciesCount; s++)
+                    {
+                        var index = baseIndex + s;
+                        var mature = traits[s * 11 + 3];
+                        var rel = biomass[index] / mature;
+                        cover[index] = (float)Math.Min(1.2, rel);
+                        lai[index] = (float)(traits[s * 11 + 4] * Math.Min(1.2, rel));
+                        heightState[index] = (float)(traits[s * 11 + 1] * Math.Pow(Math.Max(0, rel), 0.33));
+                        totalCover += Math.Min(1.0, rel);
+                        totalBiomass += biomass[index];
+                    }
+
+                    cellTotalCover[cell] = (float)totalCover;
+                    cellTotalBiomass[cell] = (float)totalBiomass;
+                    cellProduction[cell] = 0;
+                    cellLoss[cell] = 0;
+                }
+            });
+
+            // 2) 更新各单元各物种生物量：扩散、遮阴、资源竞争、适应度、生长/定殖/死亡。
+            Parallel.For(0, height, parallelOptions, y =>
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    var cell = x + y * width;
+                    var env = envs[cell];
+                    var baseIndex = cell * speciesCount;
+                    var totalCover = cellTotalCover[cell];
+                    var totalBiomass = cellTotalBiomass[cell];
+                    var fireRisk = 0.01 * Math.Clamp((1 - env.SoilMoisture) * 2, 0, 1) *
+                                   Math.Clamp((env.NearSurfaceTemperatureCelsius - 5) / 25.0, 0, 1) *
+                                   Math.Clamp(totalBiomass / 5.0, 0, 1);
+                    var disturbance = disturbanceBase[cell] + _settings.DisturbanceIntensity * fireRisk;
+                    var left = x > 0 ? cell - 1 : cell;
+                    var right = x + 1 < width ? cell + 1 : cell;
+                    var down = y > 0 ? cell - width : cell;
+                    var up = y + 1 < height ? cell + width : cell;
+                    double production = 0;
+                    for (var s = 0; s < speciesCount; s++)
+                    {
+                        var index = baseIndex + s;
+                        var before = biomass[index];
+                        if (!habitable[cell])
+                        {
+                            nextBiomass[index] = 0;
+                            cellLoss[cell] += before; // 生境丧失：生物量全部进入损失项
+                            continue;
+                        }
+
+                        var mature = traits[s * 11 + 3];
+                        var fecundity = traits[s * 11 + 7];
+                        var localSeed = (cover[index] * fecundity + backgroundSeed) * dt;
+                        var neighborCover = (cover[left * speciesCount + s] + cover[right * speciesCount + s] +
+                                             cover[down * speciesCount + s] + cover[up * speciesCount + s]) * 0.25;
+                        var neighborSeed = (neighborCover * fecundity + backgroundSeed) * dt;
+                        var p = dispersalStep[s];
+                        var seed = localSeed * (1 - p) + neighborSeed * p;
+
+                        double shade = 0;
+                        double demand = 0;
+                        var ownHeight = heightState[index];
+                        var ownRoot = traits[s * 11 + 5];
+                        for (var t = 0; t < speciesCount; t++)
+                        {
+                            if (t == s) continue;
+                            var otherIndex = baseIndex + t;
+                            var otherLai = lai[otherIndex];
+                            if (otherLai <= 0) continue;
+                            shade += otherLai * (heightState[otherIndex] >= ownHeight ? 1.0 : 0.15);
+                            demand += Math.Min(1.0, cover[otherIndex]) *
+                                      Math.Min(ownRoot, traits[t * 11 + 5]) / Math.Max(ownRoot, traits[t * 11 + 5]);
+                        }
+
+                        var effectiveShade = shade * (1 - 0.6 * traits[s * 11 + 8]);
+                        var light = Math.Clamp(env.SolarIllumination * Math.Exp(-extinction * effectiveShade), 0, 1);
+                        var resource = 1.0 / (1.0 + competitionStrength * demand);
+                        var moisture = env.SoilMoisture * resource;
+                        var nitrogen = env.TotalNitrogenGramsPerKilogram * resource;
+                        var phosphorus = env.AvailablePhosphorusMilligramsPerKilogram * resource;
+                        var potassium = env.AvailablePotassiumMilligramsPerKilogram * resource;
+                        var profile = _species[s].Fitness;
+
+                        var potential = ComputePotential(staticLog[index], staticMin[index], profile,
+                            light, moisture, nitrogen, phosphorus, potassium, weights, totalWeight, geometric);
+
+                        var growth = before * traits[s * 11 + 6] * potential *
+                                     Math.Max(0, 1 - before / mature) * dt;
+                        var recruit = seed * mature * establishment * potential *
+                                      Math.Max(0, 1 - Math.Min(1.0, cover[index]));
+                        var mortality = 1.0 / traits[s * 11] + (1 - potential) * 0.05 +
+                                        disturbance * Math.Max(0, 1 - 0.5 * traits[s * 11 + 9] - 0.5 * traits[s * 11 + 10]) +
+                                        0.02 * Math.Max(0, totalCover - 1);
+                        var death = before * (1 - Math.Exp(-mortality * dt));
+                        var after = before + growth + recruit - death;
+                        if (after < 0) after = 0;
+                        if (after > mature) after = mature;
+                        nextBiomass[index] = (float)after;
+                        var gained = growth + recruit;
+                        production += gained;
+                        cellLoss[cell] += gained + before - after;
+                    }
+
+                    cellProduction[cell] += production;
+                }
+            });
+
+            var temp = biomass;
+            biomass = nextBiomass;
+            nextBiomass = temp;
+            for (var cell = 0; cell < cells; cell++)
+            {
+                totalProduction += cellProduction[cell];
+                totalLoss += cellLoss[cell];
+            }
+        }
+
+        // 汇总输出。
+        var totalCoverage = new float[cells];
+        var leafAreaIndex = new float[cells];
+        var canopyHeight = new float[cells];
+        var stemTotal = new float[cells];
+        var disturbanceOut = new float[cells];
+        var richness = new int[cells];
+        var dominant = new int[cells];
+        var shares = new float[cells * 6];
+        var coverageOut = new float[cells * speciesCount];
+        var stemOut = new float[cells * speciesCount];
+        Parallel.For(0, height, parallelOptions, y =>
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var cell = x + y * width;
+                var env = envs[cell];
+                var baseIndex = cell * speciesCount;
+                double totalBiomass = 0;
+                double totalCover = 0;
+                double totalLai = 0;
+                double maxHeight = 0;
+                double stems = 0;
+                var rich = 0;
+                var dominantIndex = -1;
+                var maxBiomass = 0.0;
+                double[] typeBiomass = new double[6];
+                for (var s = 0; s < speciesCount; s++)
+                {
+                    var index = baseIndex + s;
+                    var b = biomass[index];
+                    if (b <= 1e-9) continue;
+                    var mature = traits[s * 11 + 3];
+                    var rel = b / mature;
+                    var cov = Math.Min(1.0, rel);
+                    var laiValue = traits[s * 11 + 4] * Math.Min(1.2, rel);
+                    var height = traits[s * 11 + 1] * Math.Pow(Math.Max(0, rel), 0.33);
+                    var crownArea = Math.PI * traits[s * 11 + 2] * traits[s * 11 + 2];
+                    var stemDensity = cov * 10000.0 / Math.Max(1e-6, crownArea);
+                    coverageOut[index] = (float)cov;
+                    stemOut[index] = (float)stemDensity;
+                    totalBiomass += b;
+                    totalCover += cov;
+                    totalLai += laiValue;
+                    if (height > maxHeight) maxHeight = height;
+                    stems += stemDensity;
+                    if (cov > 0.01) rich++;
+                    if (b > maxBiomass)
+                    {
+                        maxBiomass = b;
+                        dominantIndex = s;
+                    }
+
+                    typeBiomass[(int)_species[s].FunctionalType] += b;
+                }
+
+                totalCoverage[cell] = (float)Math.Min(1.0, totalCover);
+                leafAreaIndex[cell] = (float)totalLai;
+                canopyHeight[cell] = (float)maxHeight;
+                stemTotal[cell] = (float)stems;
+                richness[cell] = rich;
+                dominant[cell] = dominantIndex;
+                if (totalBiomass > 0)
+                {
+                    for (var t = 0; t < 6; t++)
+                        shares[cell * 6 + t] = (float)(typeBiomass[t] / totalBiomass);
+                }
+
+                var fireRisk = 0.01 * Math.Clamp((1 - env.SoilMoisture) * 2, 0, 1) *
+                               Math.Clamp((env.NearSurfaceTemperatureCelsius - 5) / 25.0, 0, 1) *
+                               Math.Clamp(totalBiomass / 5.0, 0, 1);
+                disturbanceOut[cell] = (float)(disturbanceBase[cell] + _settings.DisturbanceIntensity * fireRisk);
+            }
+        });
+
+        var speciesIds = _species.Select(species => species.Id).ToArray();
+        var speciesNames = _species.Select(species => species.Name).ToArray();
+        return new VegetationGrid(originCellX, originCellY, width, height, cellSizeMeters, speciesIds, speciesNames,
+            biomass, coverageOut, stemOut, totalCoverage, leafAreaIndex, canopyHeight, stemTotal, disturbanceOut,
+            richness, dominant, shares, totalProduction, totalLoss, ModelVersion, SpeciesFingerprint,
+            _settings.CarbonFraction);
+    }
+
+    private static void Accumulate(IFitnessFunction function, double value, double weight, ref double min,
+        ref double logSum, ref bool zero)
+    {
+        if (zero) return;
+        var fitness = function.Evaluate(value);
+        if (!(fitness > 0))
+        {
+            zero = true;
+            min = 0;
+            return;
+        }
+
+        if (fitness > 1) fitness = 1;
+        if (fitness < min) min = fitness;
+        if (weight > 0) logSum += weight * Math.Log(fitness);
+    }
+
+    private static double ComputePotential(double staticLog, double staticMin, SpeciesFitnessProfile profile,
+        double light, double moisture, double nitrogen, double phosphorus, double potassium, double[] weights,
+        double totalWeight, bool geometric)
+    {
+        if (staticMin <= 0 || double.IsNegativeInfinity(staticLog)) return 0;
+        var min = (double)staticMin;
+        var logSum = (double)staticLog;
+        var zero = false;
+        Accumulate(profile.Light, light, weights[(int)EcologyFactor.Light], ref min, ref logSum, ref zero);
+        Accumulate(profile.SoilMoisture, moisture, weights[(int)EcologyFactor.SoilMoisture], ref min, ref logSum, ref zero);
+        Accumulate(profile.Nitrogen, nitrogen, weights[(int)EcologyFactor.Nitrogen], ref min, ref logSum, ref zero);
+        Accumulate(profile.Phosphorus, phosphorus, weights[(int)EcologyFactor.Phosphorus], ref min, ref logSum, ref zero);
+        Accumulate(profile.Potassium, potassium, weights[(int)EcologyFactor.Potassium], ref min, ref logSum, ref zero);
+        if (zero) return 0;
+        return geometric ? Math.Exp(logSum / totalWeight) : min;
+    }
+
+
+    private static void AppendCurve(StringBuilder builder, IFitnessFunction function)
+    {
+        builder.Append(';');
+        if (function is FitnessCurve curve)
+        {
+            builder.Append(curve.Minimum.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(curve.Optimum.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(curve.Maximum.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append((int)curve.Shape);
+        }
+        else
+        {
+            builder.Append(function.GetType().FullName);
+        }
+    }
+
+    private static string ComputeFingerprint(PlantSpecies[] species, EcologySettings settings)
+    {
+        var builder = new StringBuilder();
+        builder.Append(ModelVersion).Append('|').Append(settings.Fingerprint());
+        foreach (var item in species)
+        {
+            builder.Append('|').Append(item.Id).Append(',').Append(item.Name).Append(',')
+                .Append((int)item.FunctionalType).Append(',')
+                .Append(item.LifespanYears.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(item.MaxHeightMeters.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(item.MaxCrownRadiusMeters.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(item.MatureBiomassKgPerSquareMeter.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(item.MaxLeafAreaIndex.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(item.SpecificLeafAreaSquareMetersPerKilogram.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(item.RootingDepthMeters.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(item.GrowthRatePerYear.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(item.FecundityPerYear.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(item.DispersalDistanceMeters.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(item.ShadeTolerance.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(item.FireResistance.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(item.DisturbanceTolerance.ToString("R", CultureInfo.InvariantCulture));
+            var fitness = item.Fitness;
+            AppendCurve(builder, fitness.Temperature);
+            AppendCurve(builder, fitness.GrowingDegreeDays);
+            AppendCurve(builder, fitness.MinimumTemperature);
+            AppendCurve(builder, fitness.Precipitation);
+            AppendCurve(builder, fitness.SoilMoisture);
+            AppendCurve(builder, fitness.WaterTableDepth);
+            AppendCurve(builder, fitness.Light);
+            AppendCurve(builder, fitness.SoilDepth);
+            AppendCurve(builder, fitness.SoilTexture);
+            AppendCurve(builder, fitness.Nitrogen);
+            AppendCurve(builder, fitness.Phosphorus);
+            AppendCurve(builder, fitness.Potassium);
+            AppendCurve(builder, fitness.SoilPh);
+            AppendCurve(builder, fitness.Salinity);
+            AppendCurve(builder, fitness.Slope);
+            AppendCurve(builder, fitness.SurfaceStability);
+            AppendCurve(builder, fitness.WindExposure);
+        }
+
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()));
+        return Convert.ToHexString(bytes);
+    }
+}
