@@ -5,6 +5,7 @@
 ### 新增
 
 - 等值面网格提取（`EcoNext.Meshing`）：`SurfaceNetsMesher` 从区块密度场输出 `TerrainMesh`（顶点、外法线、逐顶点材料、三角形索引），利用区块 halo 保证相邻区块边界无缝；`TerrainWorld.GenerateMeshAsync` 提供区块生成到网格的一站式异步接口；`MeshingTests` 覆盖拓扑/法线一致性、边界无缝与常量区块空网格。
+- 查询 API（`EcoNext.Query`）：`QueryColumnAsync` 垂直列剖面、`RaycastAsync` 射线步进命中（含二分细化与梯度法线）、`SearchVoxelsAsync` 包围盒 + 材料/高程/密度/数量过滤；`VegetationWorld.QueryRange` 植被范围检索；`RegionSampler.SampleEnvironment` / `SampleVegetation` 打通环境场与植被采样；`QueryTests` 覆盖列一致性、射线命中/反向/嵌入、过滤与植被范围。
 
 ## 0.8.0 - 2026-12-20
 

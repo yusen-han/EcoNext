@@ -91,6 +91,14 @@ public sealed class RegionSampler
         };
     }
 
+    /// <summary>读取指定世界坐标处的统一环境场采样。</summary>
+    public EcoNext.Environment.EnvironmentSample SampleEnvironment(double worldX, double worldY) =>
+        _world.SampleEnvironment(worldX, worldY);
+
+    /// <summary>读取指定世界坐标处的植被汇总；未配置植被时抛 <see cref="InvalidOperationException"/>。</summary>
+    public EcoNext.Ecology.VegetationSample SampleVegetation(double worldX, double worldY) =>
+        _world.SampleVegetation(worldX, worldY);
+
     private RegionSample SampleSimulation(long simulationX, long simulationY)
     {
         var definition = _world.Definition;

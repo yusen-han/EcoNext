@@ -143,6 +143,14 @@ public static TerrainWorld Create(
 - `VoxelVolume`：`SizeX/Y/Z`、`Origin`、体素尺寸、`Palette`、`Densities`、`MaterialIds`、`GetCell/GetDensity/GetMaterialId`（仅核心坐标 `0..Size−1`）。
 - `VoxelCell(double Density, ushort MaterialId)`。
 
+### 查询接口 `EcoNext.Query`
+
+- `TerrainWorld.QueryColumnAsync(worldX, worldY, cancellationToken)`：返回 `VoxelColumn`，包含整列原始精度密度/材料（`Densities`、`MaterialIds`、`Count`、`OriginZ`、`GetElevationMeters`、`GetCell`、`SurfaceIndex`、`SurfaceElevationMeters`）；查询位置取最近体素中心。
+- `TerrainWorld.RaycastAsync(origin, direction, maxDistanceMeters = 1024, cancellationToken)`：`direction` 自动归一化，沿射线以半体素步进+二分细化寻找进入实体的首个表面，返回 `RaycastHit(Position, Normal, MaterialId, DistanceMeters, Chunk)`；法线由密度场梯度反方向给出，起点已在实体内返回距离 0 命中，未命中返回 `null`。
+- `TerrainWorld.SearchVoxelsAsync(bounds, filter, cancellationToken)`：在 `WorldBounds` 内按 `VoxelQueryFilter`（`MaterialIds`、`MinimumElevationMeters`、`MaximumElevationMeters`、`MinimumDensity`、`MaximumDensity`、`Limit`）检索原始精度核心样本，返回 `VoxelQueryMatch(Chunk, Position, Cell)`；只返回区块核心样本，不会重复计算 halo。
+- `VegetationWorld.QueryRange(minX, minY, maxX, maxY, predicate)`：遍历与矩形相交生态单元，返回满足条件的 `VegetationQueryMatch(CellX, CellY, WorldX, WorldY, Sample)`。
+- `RegionSampler.SampleEnvironment(worldX, worldY)` / `SampleVegetation(worldX, worldY)`：通过采样器直接访问环境场与植被汇总。
+
 ### 等值面网格 `EcoNext.Meshing`
 
 - `MeshVertex(WorldPosition Position, double NormalX, double NormalY, double NormalZ, ushort MaterialId)`：顶点世界坐标、指向实体外侧的单位法线、表面材料 ID。
@@ -268,6 +276,7 @@ var pipeline = TerrainPipelineBuilder.CreateDefault()
 - `TerrainNoise`：公开确定性噪声入口（`Simplex2/3`、`Fbm2/3`、`Ridged2`）及 SIMD 批量入口（`Simplex2Batch`、`Simplex3Batch`、`Fbm2Batch`、`Fbm3Batch`、`Ridged2Batch`，结果与标量逐位一致）。
 - `HydrologyPhysics.NormalDepthMetersBatch(discharges, widthMeters, roughness, slopes, maximumDepthMeters, results)`：批量正常水深（AVX2 四路并行二分法，非 AVX2 回退标量）。
 - `EcoNext.Environment`：`EnvironmentSample`（统一环境因子向量）、`EnvironmentPhysics`（连续公式：`SoilTexture`、`BulkDensityKgPerCubicMeter`、`Porosity`、`WaterRetention`、`SoilPh`、`CationExchangeCapacity`、`TotalNitrogen`、`AvailablePhosphorus`、`AvailablePotassium`、`SoilDepthMeters`、`DrainageIndex`、`SaltBudget`、`SalinityFromBudget`、`NitrogenBudget`、`NearSurfaceTemperature`、`GrowingDegreeDays`、`SeasonalAmplitude`、`MinimumTemperature`、`FrostFreeDays`、`SolarIllumination`、`WindExposure`、`SurfaceStability`）、`EcoCellGrid`（`CellSizeMeters`、`WorldToCellX/Y`、`CellCenterWorldX/Y`、`SampleCell`）。
+- `EcoNext.Query`：`VoxelColumn`（`QueryColumnAsync`）、`TerrainQueries.RaycastAsync`（`RaycastHit`）、`WorldBounds`、`VoxelQueryFilter`、`VoxelQueryMatch` 与 `SearchVoxelsAsync`；`RegionSampler` 新增 `SampleEnvironment` / `SampleVegetation`；`VegetationWorld.QueryRange` 按范围检索植被。
 - `EcoNext.Meshing`：`MeshVertex`、`TerrainMesh`、`SurfaceNetsMesher.Build(chunk, cancellationToken)`；`TerrainWorld.GenerateMeshAsync` 生成区块并提取无缝等值面网格。
 - `EcoNext.Ecology`：`PlantFunctionalType`（Tree/Shrub/Herb/Grass/Moss/Lichen）、`IFitnessFunction`、`FitnessCurve`（`Linear`、`Gaussian`、`Unconstrained`）、`SpeciesFitnessProfile`（17 项环境因子响应）、`PlantSpecies`、`PlantSpeciesBuilder`、`EcologySettings`（`EcologicalYears`、`TimeStepYears`、`LightExtinctionCoefficient`、`Aggregation`、`FactorWeights`、`CompetitionStrength`、`DisturbanceIntensity`、`BackgroundSeedRainPerYear`、`SeedEstablishmentRate`、`CarbonFraction`）、`NicheSimulator`（`ModelVersion`、`SpeciesFingerprint`、`Simulate`）、`VegetationGrid`（`OriginCellX/Y`、`Width/Height`、`CellSizeMeters`、`SpeciesIds`、`GetCell`、`GetSpeciesBiomass/Coverage/StemDensity`、`TotalBiomassKgPerSquareMeter`、`TotalCarbonKgPerSquareMeter`、`CumulativeProductionKgPerSquareMeter`、`CumulativeLossKgPerSquareMeter`）、`VegetationSample`、`VegetationWorld`（`Sample`、`SampleCell`、`GetRegionGrid`、`ClearCache`、`SpeciesFingerprint`）、`ExampleSpeciesPool.Create()`。
 - `TerrainWorld.SetVegetation(species, settings)`、`Vegetation`、`SampleVegetation(worldX, worldY)`、`SampleVegetationCell(cellX, cellY)`；`ClearVolatileCaches` 同时清除植被缓存。Viewer 新增 `VegetationCoverage`、`VegetationLeafAreaIndex`、`VegetationDominantSpecies`、`VegetationSpeciesRichness`、`VegetationTreeFraction` 图层。

@@ -212,6 +212,7 @@
 - 新增 `EcoNext.Meshing` 命名空间：`SurfaceNetsMesher.Build(VoxelChunk)` 将区块密度场提取为 `TerrainMesh`（顶点、法线、逐顶点材料、三角形索引），按原始精度 `(N+2)³` halo 存储逐单元生成；相邻区块在共享边界单元上得到一致顶点，天然无缝。
 - `TerrainWorld.GenerateMeshAsync` 封装“生成区块 + 网格提取”；`Constant` 区块直接返回空网格；核心库不依赖任何图形/UI API。
 - 测试覆盖：网格拓扑与法线—绕序一致性、正/负坐标相邻区块边界面顶点一致、常量区块空网格。
+- 新增 `EcoNext.Query` 查询接口：`QueryColumnAsync`（整列密度/材料与地表定位）、`RaycastAsync`（半体素步进 + 二分细化 + 密度梯度法线）、`SearchVoxelsAsync`（包围盒与材料/高程/密度/数量过滤）、`VegetationWorld.QueryRange`（植被范围检索）；`RegionSampler` 转发环境场与植被采样。查询全部按需生成并复用区块缓存，不改变模拟输出。
 
 ## 9. 查看器与无窗口工具
 
