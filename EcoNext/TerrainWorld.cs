@@ -167,6 +167,17 @@ public sealed class TerrainWorld : IDisposable
         return SurfaceNetsMesher.Build(chunk, cancellationToken);
     }
 
+    /// <summary>导入与当前世界指纹一致的快照区块到区块存储。</summary>
+    internal void ImportSnapshotChunk(VoxelChunk chunk)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(chunk);
+        if (chunk.WorldFingerprint != Definition.ConfigurationFingerprint)
+            throw new InvalidOperationException(
+                "Snapshot chunk fingerprint does not match this world configuration and pipeline.");
+        _chunkStore.Store(Definition.ConfigurationFingerprint, chunk);
+    }
+
     /// <summary>并行生成去重后的坐标，并按完成顺序流式返回；提前停止会取消生产者。</summary>
     public async IAsyncEnumerable<VoxelChunk> StreamChunksAsync(IEnumerable<ChunkCoordinate> coordinates,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)

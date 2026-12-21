@@ -140,6 +140,32 @@ public sealed class ChunkRepresentation
             densities, materialIds, 0, 0);
     }
 
+    /// <summary>从持久化数据恢复压缩表示并校验存储尺寸与内容指纹。</summary>
+    internal static ChunkRepresentation CreatePersisted(int sourceSamples, int outputSamples,
+        ChunkRepresentationKind kind, double[] densities, ushort[] materials,
+        double maxDensityError, int materialMismatchCount)
+    {
+        if (sourceSamples < 1 || sourceSamples > 4096)
+            throw new ArgumentOutOfRangeException(nameof(sourceSamples));
+        if (outputSamples < 1 || outputSamples > sourceSamples)
+            throw new ArgumentOutOfRangeException(nameof(outputSamples));
+        if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
+        var expected = kind == ChunkRepresentationKind.Constant ? 1 : CheckedCube(outputSamples + 2);
+        if (densities.Length != expected || materials.Length != expected)
+            throw new InvalidDataException("Serialized chunk sample count does not match its representation.");
+        if (!double.IsFinite(maxDensityError) || maxDensityError < 0 || materialMismatchCount < 0)
+            throw new InvalidDataException("Serialized chunk metadata is invalid.");
+        return new ChunkRepresentation(sourceSamples, outputSamples, kind, densities, materials,
+            maxDensityError, materialMismatchCount);
+    }
+
+    internal static int CheckedCube(int size)
+    {
+        var count = (long)size * size * size;
+        if (count > int.MaxValue) throw new InvalidDataException("Chunk representation is too large.");
+        return (int)count;
+    }
+
     internal static ChunkRepresentation CreateFull(int samples, double[] densities, ushort[] materialIds)
     {
         var length = checked((samples + 2) * (samples + 2) * (samples + 2));

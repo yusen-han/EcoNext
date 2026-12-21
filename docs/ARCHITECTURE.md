@@ -213,6 +213,7 @@
 - `TerrainWorld.GenerateMeshAsync` 封装“生成区块 + 网格提取”；`Constant` 区块直接返回空网格；核心库不依赖任何图形/UI API。
 - 测试覆盖：网格拓扑与法线—绕序一致性、正/负坐标相邻区块边界面顶点一致、常量区块空网格。
 - 新增 `EcoNext.Query` 查询接口：`QueryColumnAsync`（整列密度/材料与地表定位）、`RaycastAsync`（半体素步进 + 二分细化 + 密度梯度法线）、`SearchVoxelsAsync`（包围盒与材料/高程/密度/数量过滤）、`VegetationWorld.QueryRange`（植被范围检索）；`RegionSampler` 转发环境场与植被采样。查询全部按需生成并复用区块缓存，不改变模拟输出。
+- 新增 `EcoNext.Serialization`：`TerrainSnapshot` 以版本化二进制保存世界元数据（种子、指纹、过程版本、物种指纹、调色板）与区块压缩表示（含 halo 与内容指纹）；`ImportInto(TerrainWorld)` 在指纹匹配时把区块导入世界存储，命中后与重新生成逐样本一致。
 
 ## 9. 查看器与无窗口工具
 
