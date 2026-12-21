@@ -579,9 +579,9 @@
 ### 3.11 均衡过程 `IsostasyProcess`
 
 **位置**：`EcoNext/Processes/Geology/IsostasyProcess.cs`、`IsostasyPhysics.cs`  
-**接口**：`IIsostasyProcess`；`Id = terrain.geology.isostasy`，`Version = 1`，依赖 `terrain.hydrology.surface`
+**接口**：`IIsostasyProcess`；`Id = terrain.geology.isostasy`，`Version = 3`，依赖 `terrain.hydrology.surface`
 
-**物理模型**：岩石圈弹性薄板方程 `D∇⁴w + (ρm − ρinfill)·g·w = q`，`D = E·Te³/(12(1 − ν²))`（`E = 70 GPa`、`ν = 0.25`，`Te = IsostasyElasticThicknessMeters` 默认 20 km），`q = ρc·g·(Elevation − BaseElevation)` 为地表载荷变化（剥蚀为负、沉积/火山堆积为正），`ρinfill` 在陆上取 0、海面以下取 1000 kg/m³；向下挠曲为正，调整后 `Elevation −= w`、水面与地下水位同步调整、水深不变。
+**物理模型**：岩石圈弹性薄板方程 `D∇⁴w + (ρm − ρinfill)·g·w = q`，`D = E·Te³/(12(1 − ν²))`（`E = 70 GPa`、`ν = 0.25`，`Te = IsostasyElasticThicknessMeters` 默认 20 km），`q = ρc·g·(Elevation − BaseElevation)` 为地表载荷变化（剥蚀为负、沉积/火山堆积为正），`ρinfill` 在陆上取 0、海面以下取 1000 kg/m³；向下挠曲为正，调整后 `Elevation −= w`、水面与地下水位同步调整，水深按写入后的 float 水面与高程差重算（无水体格严格为 0）。
 
 **求解**：
 

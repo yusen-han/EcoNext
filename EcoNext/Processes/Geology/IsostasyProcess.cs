@@ -10,7 +10,7 @@ public sealed class IsostasyProcess : IIsostasyProcess
     /// <inheritdoc/>
     public string Id => "terrain.geology.isostasy";
     /// <inheritdoc/>
-    public int Version => 2;
+    public int Version => 3;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.hydrology.surface"];
     /// <inheritdoc/>
@@ -75,11 +75,12 @@ public sealed class IsostasyProcess : IIsostasyProcess
                 var delta = w - grid.IsostaticAdjustmentMeters[index];
                 grid.IsostaticAdjustmentMeters[index] = (float)w;
                 if (!grid.IsCore(x, y)) continue;
-                // 向下挠曲为正：地表高程与水面同步调整，水深保持不变。
+                // 向下挠曲为正：地表高程与水面同步调整，水深按写入的 float 场重算，避免 double/float 舍入残留微量水深。
                 var adjusted = Math.Clamp(grid.Elevation[index] - delta, minimum, maximum);
-                grid.Elevation[index] = (float)adjusted;
+                var elevation = (float)adjusted;
+                grid.Elevation[index] = elevation;
                 grid.WaterSurface[index] = (float)Math.Max(adjusted, grid.WaterSurface[index] - delta);
-                grid.WaterDepth[index] = (float)Math.Max(0, grid.WaterSurface[index] - adjusted);
+                grid.WaterDepth[index] = Math.Max(0f, grid.WaterSurface[index] - elevation);
                 grid.WaterTable[index] = (float)(grid.WaterTable[index] - delta);
             }
         });

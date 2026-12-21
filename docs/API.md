@@ -211,7 +211,7 @@ public static TerrainWorld Create(
 | `IAeolianProcess` | 区域 | `AeolianErosionProcess` | `terrain.erosion.aeolian` v5 |
 | `IGroundwaterModel` 区域过程 | 区域 | `GroundwaterProcess` | `terrain.groundwater.recharge` v5 |
 | `ISurfaceHydrologyModel` | 区域 | `SurfaceHydrologyProcess` | `terrain.hydrology.surface` v12 |
-| `IIsostasyProcess` | 区域 | `IsostasyProcess` | `terrain.geology.isostasy` v2 |
+| `IIsostasyProcess` | 区域 | `IsostasyProcess` | `terrain.geology.isostasy` v3 |
 | 土壤雏形 | 区域 | `SoilProcess` | `terrain.soil.genesis` v2 |
 | 河曲迁移 | 区域 | `MeanderMigrationProcess` | `terrain.hydrology.meander` v1 |
 | 地表环境场 | 区域 | `EnvironmentProcess` | `terrain.environment.fields` v1 |

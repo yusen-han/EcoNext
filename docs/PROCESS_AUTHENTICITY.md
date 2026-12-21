@@ -31,7 +31,7 @@
 | `SurfaceHydrologyProcess`（河道表示） | `Processes/Hydrology/` | 物理宽深在粗网格下亚体素导致河流不可见 | v0.7 修复：河道单元按物理宽深并以不小于一个模拟格宽/深的代表河槽刻蚀 | 物理 + 网格表示，`v12` |
 | `VoxelDensityProcess` | `Voxels/VoxelDensityProcess.cs` | 地表细节噪声用于体素几何细节，不是地貌类型模板 | 保留（几何细节表示） | 保留，`v4` |
 | `VoxelMaterialProcess` | `Voxels/VoxelMaterialProcess.cs` | 按坡度/温湿/沉积环境连续选择覆盖材料，无标签路由；部分覆盖规则经验 | 纳入新岩性（岩盐/石膏/有机质泥岩/冲积物/洪积物）；土壤物理化列为缺口（v0.5/v0.7） | 增强，`v9` |
-| `IsostasyProcess` / `IsostasyPhysics` | `Processes/Geology/IsostasyProcess.cs`、`IsostasyPhysics.cs` | — | 新增：Airy 均衡 + 弹性薄板挠曲（FFT 双调和求解 + 恢复系数残差修正），与侵蚀/沉积/火山载荷双向耦合 | 新物理模型，`v1` |
+| `IsostasyProcess` / `IsostasyPhysics` | `Processes/Geology/IsostasyProcess.cs`、`IsostasyPhysics.cs` | — | 新增：Airy 均衡 + 弹性薄板挠曲（FFT 双调和求解 + 恢复系数残差修正），与侵蚀/沉积/火山载荷双向耦合 | 新物理模型，`v3` |
 | `DiagenesisPhysics` | `Processes/Geology/DiagenesisPhysics.cs` | — | 新增：埋藏温度、Lopatin 温度—时间指数、连续变质程度、蒸发岩沉淀潜势 | 新物理模型 |
 | `RegionInitializationProcess` | `Processes/Geology/RegionInitializationProcess.cs` | — | 写入断层节理密度、埋藏温度、热成熟度 | 增强，`v3` |
 

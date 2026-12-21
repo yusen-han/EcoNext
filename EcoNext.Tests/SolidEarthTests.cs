@@ -365,6 +365,33 @@ public sealed class SolidEarthTests
         }
     }
 
+    [TestMethod]
+    public void IsostasyWaterDepthIsConsistentWithStoredSurfaceAndElevation()
+    {
+        var settings = new WorldSettings
+        {
+            Seed = 5,
+            VoxelSizeMeters = 16,
+            SimulationVoxelSizeMeters = 16,
+            RegionSizeMeters = 4096,
+            GeologicalTimeYears = 100_000,
+            MaxCacheSizeBytes = 0
+        };
+        using var world = TerrainWorld.Create(settings);
+        var core = world.Definition.RegionSize;
+        var dryCells = 0;
+        for (var y = 0; y < core; y += 3)
+        for (var x = 0; x < core; x += 3)
+        {
+            var sample = world.Sampler.Sample(x, y);
+            var expected = Math.Max(0f, (float)(sample.WaterSurfaceElevationMeters - sample.ElevationMeters));
+            Assert.AreEqual(expected, sample.WaterDepthMeters,
+                $"Inconsistent water depth at simulation cell ({x}, {y}).");
+            if (sample.WaterDepthMeters == 0) dryCells++;
+        }
+        Assert.IsTrue(dryCells > 0, "Expected dry cells in the sample region.");
+    }
+
     private static WorldSettings VolcanicSettings() => new()
     {
         Seed = 5,
