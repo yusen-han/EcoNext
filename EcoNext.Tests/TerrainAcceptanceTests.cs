@@ -87,7 +87,7 @@ public sealed class TerrainAcceptanceTests
         for (var i = 0; i < chunk.Core.Densities.Length; i++)
         {
             var density = chunk.Core.Densities.Span[i];
-            Assert.IsTrue(float.IsFinite(density));
+            Assert.IsTrue(double.IsFinite(density));
             Assert.IsTrue(chunk.Palette.Contains(chunk.Core.MaterialIds.Span[i]));
             hasSolid |= density > 0;
             hasNonSolid |= density <= 0;
@@ -113,7 +113,7 @@ public sealed class TerrainAcceptanceTests
             var chunk = await world.GenerateChunkAsync(coordinate);
             for (var i = 0; i < chunk.StorageDensities.Length; i++)
             {
-                Assert.IsTrue(float.IsFinite(chunk.StorageDensities.Span[i]));
+                Assert.IsTrue(double.IsFinite(chunk.StorageDensities.Span[i]));
                 var material = chunk.Palette.Get(chunk.StorageMaterialIds.Span[i]);
                 if (material.IsAir || material.IsFluid) Assert.IsTrue(chunk.StorageDensities.Span[i] <= 0);
             }

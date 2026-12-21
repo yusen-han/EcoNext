@@ -22,7 +22,7 @@ public sealed class AnalyticAtmosphereModel : IAtmosphereModel
     /// <inheritdoc/>
     public string Id => "terrain.atmosphere.analytic";
     /// <inheritdoc/>
-    public int Version => 4;
+    public int Version => 5;
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["field.atmosphere"];
     /// <inheritdoc/>
@@ -78,12 +78,12 @@ public sealed class AnalyticAtmosphereModel : IAtmosphereModel
         windY *= Math.Min(1.0, absoluteLatitude / 6.0);
         var wind = new Vector2((float)windX, (float)windY);
         var speed = wind.Length();
-        if (speed > 35f) wind *= 35f / speed;
+        if (speed > 35.0) wind *= (float)(35.0 / speed);
 
         // 湿度：Clausius-Clapeyron 饱和水汽压与三圈环流上升/下沉带、海洋性、地形抬升。
         var saturationVaporPressure = 611.2 * Math.Exp(17.67 * temperature / (temperature + 243.5));
         var belt = Math.Cos(6 * latitudeRadians);
-        var uplift = Noise.Clamp01((float)(context.UpwindSlope * 4.0));
+        var uplift = Noise.Clamp01((double)(context.UpwindSlope * 4.0));
         var humidity = Noise.Clamp01(0.42 + 0.26 * belt + maritime * 0.18 + uplift * 0.16 +
                                      (saturationVaporPressure / 3000.0 - 0.35) * 0.15);
         if (settings.PhysicalClimateEnabled)
@@ -96,11 +96,11 @@ public sealed class AnalyticAtmosphereModel : IAtmosphereModel
             var roughness = EnergyBalancePhysics.RoughnessLengthMeters(isOcean, isOcean ? 0 : snowCover, vegetation);
             var terrainFactor = EnergyBalancePhysics.TopographicWindFactor(context.UpwindSlope);
             wind *= (float)terrainFactor;
-            var speedAfter = wind.Length();
-            if (speedAfter > 35f)
+            var speedAfter = (double)wind.Length();
+            if (speedAfter > 35.0)
             {
-                wind *= 35f / speedAfter;
-                speedAfter = 35f;
+                wind *= (float)(35.0 / speedAfter);
+                speedAfter = 35.0;
             }
 
             return new AtmosphereSample(temperature, pressure, humidity, wind)

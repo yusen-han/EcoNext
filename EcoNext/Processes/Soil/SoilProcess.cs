@@ -11,7 +11,7 @@ public sealed class SoilProcess : IRegionScaleProcess
     /// <inheritdoc/>
     public string Id => "terrain.soil.genesis";
     /// <inheritdoc/>
-    public int Version => 2;
+    public int Version => 3;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.geology.isostasy"];
     /// <inheritdoc/>
@@ -57,10 +57,10 @@ public sealed class SoilProcess : IRegionScaleProcess
                 var salinity = SoilPhysics.SalinityDecisiemensPerMeter(precipitation, evaporation, weathering,
                     marineInfluence);
 
-                grid.SoilMoisture[index] = (float)soilMoisture;
-                grid.SoilOrganicMatter[index] = (float)organicMatter;
-                grid.SoilSalinity[index] = (float)salinity;
-                grid.WeatheringIndex[index] = (float)weathering;
+                grid.SoilMoisture[index] = (double)soilMoisture;
+                grid.SoilOrganicMatter[index] = (double)organicMatter;
+                grid.SoilSalinity[index] = (double)salinity;
+                grid.WeatheringIndex[index] = (double)weathering;
             }
         }
     }

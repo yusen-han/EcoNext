@@ -12,7 +12,7 @@ public sealed class EnvironmentProcess : IRegionScaleProcess
     /// <inheritdoc/>
     public string Id => "terrain.environment.fields";
     /// <inheritdoc/>
-    public int Version => 1;
+    public int Version => 2;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.soil.genesis"];
     /// <inheritdoc/>
@@ -40,7 +40,7 @@ public sealed class EnvironmentProcess : IRegionScaleProcess
         // 风场在区域尺度平滑：按 4 格步长采样后双线性插值，避免逐格大气采样开销。
         const int windStep = 4;
         var windNodes = (size - 1) / windStep + 1;
-        var nodeWind = new float[windNodes * windNodes];
+        var nodeWind = new double[windNodes * windNodes];
         Parallel.For(0, windNodes, new ParallelOptions { CancellationToken = cancellationToken }, ny =>
         {
             var y = Math.Min(size - 1, ny * windStep);
@@ -50,11 +50,11 @@ public sealed class EnvironmentProcess : IRegionScaleProcess
                 var x = Math.Min(size - 1, nx * windStep);
                 var worldX = grid.GlobalSampleX(x) * spacing;
                 var air = world.SampleAtmosphere(worldX, worldY, grid.Elevation[grid.Index(x, y)]);
-                nodeWind[nx + ny * windNodes] = air is { } a ? a.WindMetersPerSecond.Length() : 0f;
+                nodeWind[nx + ny * windNodes] = air is { } a ? a.WindMetersPerSecond.Length() : 0.0;
             }
         });
 
-        float WindAt(int x, int y)
+        double WindAt(int x, int y)
         {
             var nx = Math.Min(windNodes - 2, x / windStep);
             var ny = Math.Min(windNodes - 2, y / windStep);
@@ -62,8 +62,8 @@ public sealed class EnvironmentProcess : IRegionScaleProcess
             var y0 = Math.Min(size - 1, ny * windStep);
             var x1 = Math.Min(size - 1, (nx + 1) * windStep);
             var y1 = Math.Min(size - 1, (ny + 1) * windStep);
-            var tx = x1 > x0 ? (x - x0) / (float)(x1 - x0) : 0f;
-            var ty = y1 > y0 ? (y - y0) / (float)(y1 - y0) : 0f;
+            var tx = x1 > x0 ? (x - x0) / (double)(x1 - x0) : 0.0;
+            var ty = y1 > y0 ? (y - y0) / (double)(y1 - y0) : 0.0;
             var a = nodeWind[nx + ny * windNodes];
             var b = nodeWind[nx + 1 + ny * windNodes];
             var c = nodeWind[nx + (ny + 1) * windNodes];
@@ -178,34 +178,34 @@ public sealed class EnvironmentProcess : IRegionScaleProcess
                     ? Math.Clamp(30 + 8 * marineInfluence, 0, 40)
                     : EnvironmentPhysics.SalinityFromBudget(saltBudget, precipitation, evaporation, moisture);
 
-                grid.SoilDepthMeters[index] = (float)soilDepth;
-                grid.SandFraction[index] = (float)sand;
-                grid.SiltFraction[index] = (float)silt;
-                grid.ClayFraction[index] = (float)clay;
-                grid.BulkDensityKgPerCubicMeter[index] = (float)bulk;
-                grid.SoilPh[index] = (float)ph;
-                grid.CationExchangeCapacityCmolPerKilogram[index] = (float)cec;
-                grid.TotalNitrogenGramsPerKilogram[index] = (float)nitrogen;
-                grid.AvailablePhosphorusMilligramsPerKilogram[index] = (float)phosphorus;
-                grid.AvailablePotassiumMilligramsPerKilogram[index] = (float)potassium;
-                grid.WiltingPoint[index] = (float)wilting;
-                grid.FieldCapacity[index] = (float)field;
-                grid.SaturationMoisture[index] = (float)saturation;
-                grid.WaterTableDepthMeters[index] = (float)waterTableDepth;
-                grid.DrainageIndex[index] = (float)drainage;
-                grid.NearSurfaceTemperatureCelsius[index] = (float)nearSurfaceTemperature;
-                grid.GrowingDegreeDays[index] = (float)EnvironmentPhysics.GrowingDegreeDays(nearSurfaceTemperature);
-                grid.FrostFreeDays[index] = (float)EnvironmentPhysics.FrostFreeDays(temperature, amplitude);
-                grid.MinimumTemperatureCelsius[index] = (float)EnvironmentPhysics.MinimumTemperature(temperature, amplitude);
-                grid.SolarIllumination[index] = (float)illumination;
-                grid.WindSpeedMetersPerSecond[index] = (float)windSpeed;
-                grid.WindExposure[index] = (float)windExposure;
-                grid.SurfaceStability[index] = (float)EnvironmentPhysics.SurfaceStability(slopeRadians,
+                grid.SoilDepthMeters[index] = (double)soilDepth;
+                grid.SandFraction[index] = (double)sand;
+                grid.SiltFraction[index] = (double)silt;
+                grid.ClayFraction[index] = (double)clay;
+                grid.BulkDensityKgPerCubicMeter[index] = (double)bulk;
+                grid.SoilPh[index] = (double)ph;
+                grid.CationExchangeCapacityCmolPerKilogram[index] = (double)cec;
+                grid.TotalNitrogenGramsPerKilogram[index] = (double)nitrogen;
+                grid.AvailablePhosphorusMilligramsPerKilogram[index] = (double)phosphorus;
+                grid.AvailablePotassiumMilligramsPerKilogram[index] = (double)potassium;
+                grid.WiltingPoint[index] = (double)wilting;
+                grid.FieldCapacity[index] = (double)field;
+                grid.SaturationMoisture[index] = (double)saturation;
+                grid.WaterTableDepthMeters[index] = (double)waterTableDepth;
+                grid.DrainageIndex[index] = (double)drainage;
+                grid.NearSurfaceTemperatureCelsius[index] = (double)nearSurfaceTemperature;
+                grid.GrowingDegreeDays[index] = (double)EnvironmentPhysics.GrowingDegreeDays(nearSurfaceTemperature);
+                grid.FrostFreeDays[index] = (double)EnvironmentPhysics.FrostFreeDays(temperature, amplitude);
+                grid.MinimumTemperatureCelsius[index] = (double)EnvironmentPhysics.MinimumTemperature(temperature, amplitude);
+                grid.SolarIllumination[index] = (double)illumination;
+                grid.WindSpeedMetersPerSecond[index] = (double)windSpeed;
+                grid.WindExposure[index] = (double)windExposure;
+                grid.SurfaceStability[index] = (double)EnvironmentPhysics.SurfaceStability(slopeRadians,
                     grid.TalusAngleDegrees[index] * Math.PI / 180.0, hardness);
-                grid.SaltInputRate[index] = (float)saltBudget.Input;
-                grid.SaltLeachingRate[index] = (float)saltBudget.Leaching;
-                grid.SaltStorageChangeRate[index] = (float)saltBudget.StorageChange;
-                grid.SoilSalinity[index] = (float)salinity;
+                grid.SaltInputRate[index] = (double)saltBudget.Input;
+                grid.SaltLeachingRate[index] = (double)saltBudget.Leaching;
+                grid.SaltStorageChangeRate[index] = (double)saltBudget.StorageChange;
+                grid.SoilSalinity[index] = (double)salinity;
             }
         });
     }

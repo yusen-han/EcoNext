@@ -23,8 +23,8 @@ internal static class PhysicalMassWasting
         var iterations = Math.Max(1, (int)Math.Round(totalIterations / (double)rounds));
         var stepYears = settings.GeologicalTimeYears / Math.Max(1, iterations * rounds);
 
-        var delta = new float[length];
-        var deposit = new float[length];
+        var delta = new double[length];
+        var deposit = new double[length];
         double landslideEroded = 0, landslideDeposited = 0;
 
         for (var iteration = 0; iteration < iterations; iteration++)
@@ -39,7 +39,7 @@ internal static class PhysicalMassWasting
                 var index = grid.Index(x, y);
                 var diffusivity = SlopeStabilityPhysics.CreepDiffusivity(grid.Hardness[index], grid.Permeability[index],
                     grid.SoilMoisture[index], grid.Temperature[index]);
-                var rate = (float)Math.Min(0.2, diffusivity * stepYears / (spacing * spacing));
+                var rate = (double)Math.Min(0.2, diffusivity * stepYears / (spacing * spacing));
                 var laplacian = grid.Elevation[index - 1] + grid.Elevation[index + 1] +
                                 grid.Elevation[index - size] + grid.Elevation[index + size] -
                                 4 * grid.Elevation[index];
@@ -58,15 +58,15 @@ internal static class PhysicalMassWasting
                 {
                     var index = x + y * size;
                     var elevation = grid.Elevation[index];
-                    if (elevation <= (float)settings.SeaLevelMeters) continue;
+                    if (elevation <= (double)settings.SeaLevelMeters) continue;
                     var receiver = -1;
-                    var steepest = 0f;
+                    var steepest = 0.0;
                     for (var direction = 0; direction < 8; direction++)
                     {
                         var nx = x + DirectionX[direction];
                         var ny = y + DirectionY[direction];
                         var next = nx + ny * size;
-                        var distance = (float)(spacing * ((direction & 1) == 0 ? 1 : 1.41421356));
+                        var distance = (double)(spacing * ((direction & 1) == 0 ? 1 : 1.41421356));
                         var slope = (elevation - grid.Elevation[next]) / distance;
                         if (slope > steepest)
                         {
@@ -75,7 +75,7 @@ internal static class PhysicalMassWasting
                         }
                     }
 
-                    if (receiver < 0 || steepest <= 0.05f) continue;
+                    if (receiver < 0 || steepest <= 0.05) continue;
                     var hardness = Math.Clamp(grid.Hardness[index], 0, 1);
                     var regolith = 3 + 12 * (1 - hardness);
                     var cohesion = 2000 + 15000 * hardness;
@@ -90,7 +90,7 @@ internal static class PhysicalMassWasting
                     // 失稳深度随安全系数不足程度连续增长，单步不超过风化层厚度。
                     var failureDepth = Math.Min(regolith, regolith * (1 - factor) * 0.5 + 0.2);
                     var volume = failureDepth * cellArea;
-                    delta[index] -= (float)failureDepth;
+                    delta[index] -= (double)failureDepth;
                     landslideEroded += volume;
 
                     // 沿最陡下降路径搬运，直到坡度小于残余摩擦角。
@@ -104,14 +104,14 @@ internal static class PhysicalMassWasting
                         var cx = current % size;
                         var cy = current / size;
                         var next = -1;
-                        var bestSlope = 0f;
+                        var bestSlope = 0.0;
                         for (var direction = 0; direction < 8; direction++)
                         {
                             var nx = cx + DirectionX[direction];
                             var ny = cy + DirectionY[direction];
                             if ((uint)nx >= (uint)size || (uint)ny >= (uint)size) continue;
                             var candidate = nx + ny * size;
-                            var distance = (float)(spacing * ((direction & 1) == 0 ? 1 : 1.41421356));
+                            var distance = (double)(spacing * ((direction & 1) == 0 ? 1 : 1.41421356));
                             var slope = (grid.Elevation[current] - grid.Elevation[candidate]) / distance;
                             if (slope > bestSlope)
                             {
@@ -129,7 +129,7 @@ internal static class PhysicalMassWasting
                     if (weights.Count == 0)
                     {
                         // 无下坡路径时原地堆积为松散体。
-                        deposit[index] += (float)failureDepth;
+                        deposit[index] += (double)failureDepth;
                         landslideDeposited += volume;
                         continue;
                     }
@@ -139,9 +139,9 @@ internal static class PhysicalMassWasting
                     foreach (var item in weights)
                     {
                         var thickness = volume * (item.Weight / totalWeight) / cellArea;
-                        deposit[item.Cell] += (float)thickness;
+                        deposit[item.Cell] += (double)thickness;
                         landslideDeposited += thickness * cellArea;
-                        grid.SedimentGrainSize[item.Cell] = Math.Max(grid.SedimentGrainSize[item.Cell], 0.02f);
+                        grid.SedimentGrainSize[item.Cell] = Math.Max(grid.SedimentGrainSize[item.Cell], 0.02);
                     }
                 }
             }
@@ -170,7 +170,7 @@ internal static class PhysicalMassWasting
             var weight = Noise.SmoothStep(0, transition, distance);
             var index = grid.CoreIndex(x, y);
             var before = grid.Elevation[index];
-            var after = (float)Noise.Lerp(grid.BaseElevation[index], before, weight);
+            var after = (double)Noise.Lerp(grid.BaseElevation[index], before, weight);
             grid.Elevation[index] = after;
             adjustment += after - before;
         }

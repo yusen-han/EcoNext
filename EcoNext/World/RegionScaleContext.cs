@@ -13,63 +13,63 @@ public sealed class RegionGrid
         HaloSize = haloSize;
         Size = checked(coreSize + 2 * haloSize);
         var length = checked(Size * Size);
-        BaseElevation = new float[length];
-        Elevation = new float[length];
-        Hardness = new float[length];
-        Solubility = new float[length];
-        TalusAngleDegrees = new float[length];
-        StratigraphicCoordinate = new float[length];
+        BaseElevation = new double[length];
+        Elevation = new double[length];
+        Hardness = new double[length];
+        Solubility = new double[length];
+        TalusAngleDegrees = new double[length];
+        StratigraphicCoordinate = new double[length];
         BedrockMaterialId = new ushort[length];
-        SedimentGrainSize = new float[length];
-        Precipitation = new float[length];
-        Temperature = new float[length];
-        Evaporation = new float[length];
-        WaterDepth = new float[length];
-        WaterSurface = new float[length];
-        Flow = new float[length];
-        GlacierThickness = new float[length];
-        GlacierMelt = new float[length];
-        VolcanicThickness = new float[length];
-        Permeability = new float[length];
-        WaterTable = new float[length];
-        Infiltration = new float[length];
-        GroundwaterFlow = new float[length];
-        WindDeposit = new float[length];
-        FractureDensity = new float[length];
-        IsostaticAdjustmentMeters = new float[length];
-        CrustalRootMeters = new float[length];
-        BurialTemperature = new float[length];
-        ThermalMaturity = new float[length];
-        SoilMoisture = new float[length];
-        SoilOrganicMatter = new float[length];
-        SoilSalinity = new float[length];
-        WeatheringIndex = new float[length];
-        SoilDepthMeters = new float[length];
-        SandFraction = new float[length];
-        SiltFraction = new float[length];
-        ClayFraction = new float[length];
-        BulkDensityKgPerCubicMeter = new float[length];
-        SoilPh = new float[length];
-        CationExchangeCapacityCmolPerKilogram = new float[length];
-        TotalNitrogenGramsPerKilogram = new float[length];
-        AvailablePhosphorusMilligramsPerKilogram = new float[length];
-        AvailablePotassiumMilligramsPerKilogram = new float[length];
-        WiltingPoint = new float[length];
-        FieldCapacity = new float[length];
-        SaturationMoisture = new float[length];
-        WaterTableDepthMeters = new float[length];
-        DrainageIndex = new float[length];
-        NearSurfaceTemperatureCelsius = new float[length];
-        GrowingDegreeDays = new float[length];
-        FrostFreeDays = new float[length];
-        MinimumTemperatureCelsius = new float[length];
-        SolarIllumination = new float[length];
-        WindSpeedMetersPerSecond = new float[length];
-        WindExposure = new float[length];
-        SurfaceStability = new float[length];
-        SaltInputRate = new float[length];
-        SaltLeachingRate = new float[length];
-        SaltStorageChangeRate = new float[length];
+        SedimentGrainSize = new double[length];
+        Precipitation = new double[length];
+        Temperature = new double[length];
+        Evaporation = new double[length];
+        WaterDepth = new double[length];
+        WaterSurface = new double[length];
+        Flow = new double[length];
+        GlacierThickness = new double[length];
+        GlacierMelt = new double[length];
+        VolcanicThickness = new double[length];
+        Permeability = new double[length];
+        WaterTable = new double[length];
+        Infiltration = new double[length];
+        GroundwaterFlow = new double[length];
+        WindDeposit = new double[length];
+        FractureDensity = new double[length];
+        IsostaticAdjustmentMeters = new double[length];
+        CrustalRootMeters = new double[length];
+        BurialTemperature = new double[length];
+        ThermalMaturity = new double[length];
+        SoilMoisture = new double[length];
+        SoilOrganicMatter = new double[length];
+        SoilSalinity = new double[length];
+        WeatheringIndex = new double[length];
+        SoilDepthMeters = new double[length];
+        SandFraction = new double[length];
+        SiltFraction = new double[length];
+        ClayFraction = new double[length];
+        BulkDensityKgPerCubicMeter = new double[length];
+        SoilPh = new double[length];
+        CationExchangeCapacityCmolPerKilogram = new double[length];
+        TotalNitrogenGramsPerKilogram = new double[length];
+        AvailablePhosphorusMilligramsPerKilogram = new double[length];
+        AvailablePotassiumMilligramsPerKilogram = new double[length];
+        WiltingPoint = new double[length];
+        FieldCapacity = new double[length];
+        SaturationMoisture = new double[length];
+        WaterTableDepthMeters = new double[length];
+        DrainageIndex = new double[length];
+        NearSurfaceTemperatureCelsius = new double[length];
+        GrowingDegreeDays = new double[length];
+        FrostFreeDays = new double[length];
+        MinimumTemperatureCelsius = new double[length];
+        SolarIllumination = new double[length];
+        WindSpeedMetersPerSecond = new double[length];
+        WindExposure = new double[length];
+        SurfaceStability = new double[length];
+        SaltInputRate = new double[length];
+        SaltLeachingRate = new double[length];
+        SaltStorageChangeRate = new double[length];
     }
 
     /// <summary>获取模拟区坐标。</summary>
@@ -81,59 +81,59 @@ public sealed class RegionGrid
     /// <summary>获取包含 halo 的网格每轴采样数。</summary>
     public int Size { get; }
     /// <summary>获取区域演化前的基准高程（米）。</summary>
-    public float[] BaseElevation { get; }
+    public double[] BaseElevation { get; }
     /// <summary>获取当前地表高程（米）。</summary>
-    public float[] Elevation { get; }
+    public double[] Elevation { get; }
     /// <summary>获取岩石硬度。</summary>
-    public float[] Hardness { get; }
+    public double[] Hardness { get; }
     /// <summary>获取岩石溶解度。</summary>
-    public float[] Solubility { get; }
+    public double[] Solubility { get; }
     /// <summary>获取安息角（度）。</summary>
-    public float[] TalusAngleDegrees { get; }
+    public double[] TalusAngleDegrees { get; }
     /// <summary>获取连续地层坐标。</summary>
-    public float[] StratigraphicCoordinate { get; }
+    public double[] StratigraphicCoordinate { get; }
     /// <summary>获取基岩材料 ID。</summary>
     public ushort[] BedrockMaterialId { get; }
     /// <summary>获取沉积物粒径（米）。</summary>
-    public float[] SedimentGrainSize { get; }
+    public double[] SedimentGrainSize { get; }
     /// <summary>获取年降水量（mm/yr）。</summary>
-    public float[] Precipitation { get; }
+    public double[] Precipitation { get; }
     /// <summary>获取气温（摄氏度）。</summary>
-    public float[] Temperature { get; }
+    public double[] Temperature { get; }
     /// <summary>年潜在蒸发量（mm/yr）。</summary>
-    public float[] Evaporation { get; }
+    public double[] Evaporation { get; }
     /// <summary>获取地表水深（米）。</summary>
-    public float[] WaterDepth { get; }
+    public double[] WaterDepth { get; }
     /// <summary>获取水面高程（米）。</summary>
-    public float[] WaterSurface { get; }
+    public double[] WaterSurface { get; }
     /// <summary>获取地表径流强度。</summary>
-    public float[] Flow { get; }
+    public double[] Flow { get; }
     /// <summary>冰川冰厚度（米），0 表示无冰川。</summary>
-    public float[] GlacierThickness { get; }
+    public double[] GlacierThickness { get; }
     /// <summary>冰川年融水量（m/yr 水当量），作为下游径流补给。</summary>
-    public float[] GlacierMelt { get; }
+    public double[] GlacierMelt { get; }
     /// <summary>火山机构/熔岩台地相对基底的新增高程（米），0 表示非火山岩区。</summary>
-    public float[] VolcanicThickness { get; }
+    public double[] VolcanicThickness { get; }
     /// <summary>渗透性（0..1），由岩性占比加权得到。</summary>
-    public float[] Permeability { get; }
+    public double[] Permeability { get; }
     /// <summary>地下水位高程（米）。</summary>
-    public float[] WaterTable { get; }
+    public double[] WaterTable { get; }
     /// <summary>地下水年入渗补给量（m/yr，水当量）。</summary>
-    public float[] Infiltration { get; }
+    public double[] Infiltration { get; }
     /// <summary>地下水比流量（m/yr，达西通量大小）。</summary>
-    public float[] GroundwaterFlow { get; }
+    public double[] GroundwaterFlow { get; }
     /// <summary>风成沉积厚度（米），0 表示无风成沉积。</summary>
-    public float[] WindDeposit { get; }
+    public double[] WindDeposit { get; }
     /// <summary>断层与节理密度（0..1），影响侵蚀与岩溶各向异性。</summary>
-    public float[] FractureDensity { get; }
+    public double[] FractureDensity { get; }
     /// <summary>均衡调整量（米，向下为正的挠曲量）；零表示未做均衡补偿。</summary>
-    public float[] IsostaticAdjustmentMeters { get; }
+    public double[] IsostaticAdjustmentMeters { get; }
     /// <summary>地壳根厚度（米），由 Airy 均衡给出。</summary>
-    public float[] CrustalRootMeters { get; }
+    public double[] CrustalRootMeters { get; }
     /// <summary>埋藏温度（摄氏度）。</summary>
-    public float[] BurialTemperature { get; }
+    public double[] BurialTemperature { get; }
     /// <summary>热成熟度（0..1）。</summary>
-    public float[] ThermalMaturity { get; }
+    public double[] ThermalMaturity { get; }
     /// <summary>岩浆过程累计供给量（m³）。</summary>
     public double MagmaSuppliedCubicMeters { get; set; }
     /// <summary>岩浆过程累计喷发量（m³）。</summary>
@@ -147,65 +147,65 @@ public sealed class RegionGrid
     /// <summary>破火山口塌陷体积（m³）。</summary>
     public double CalderaCollapseCubicMeters { get; set; }
     /// <summary>土壤体积含水量（0..1）。</summary>
-    public float[] SoilMoisture { get; }
+    public double[] SoilMoisture { get; }
     /// <summary>土壤有机质面密度（kg/m²）。</summary>
-    public float[] SoilOrganicMatter { get; }
+    public double[] SoilOrganicMatter { get; }
     /// <summary>土壤盐分（dS/m）。</summary>
-    public float[] SoilSalinity { get; }
+    public double[] SoilSalinity { get; }
     /// <summary>化学风化强度指数（0..1）。</summary>
-    public float[] WeatheringIndex { get; }
+    public double[] WeatheringIndex { get; }
     /// <summary>环境因子场：SoilDepthMeters。</summary>
-    public float[] SoilDepthMeters { get; }
+    public double[] SoilDepthMeters { get; }
     /// <summary>环境因子场：SandFraction。</summary>
-    public float[] SandFraction { get; }
+    public double[] SandFraction { get; }
     /// <summary>环境因子场：SiltFraction。</summary>
-    public float[] SiltFraction { get; }
+    public double[] SiltFraction { get; }
     /// <summary>环境因子场：ClayFraction。</summary>
-    public float[] ClayFraction { get; }
+    public double[] ClayFraction { get; }
     /// <summary>环境因子场：BulkDensityKgPerCubicMeter。</summary>
-    public float[] BulkDensityKgPerCubicMeter { get; }
+    public double[] BulkDensityKgPerCubicMeter { get; }
     /// <summary>环境因子场：SoilPh。</summary>
-    public float[] SoilPh { get; }
+    public double[] SoilPh { get; }
     /// <summary>环境因子场：CationExchangeCapacityCmolPerKilogram。</summary>
-    public float[] CationExchangeCapacityCmolPerKilogram { get; }
+    public double[] CationExchangeCapacityCmolPerKilogram { get; }
     /// <summary>环境因子场：TotalNitrogenGramsPerKilogram。</summary>
-    public float[] TotalNitrogenGramsPerKilogram { get; }
+    public double[] TotalNitrogenGramsPerKilogram { get; }
     /// <summary>环境因子场：AvailablePhosphorusMilligramsPerKilogram。</summary>
-    public float[] AvailablePhosphorusMilligramsPerKilogram { get; }
+    public double[] AvailablePhosphorusMilligramsPerKilogram { get; }
     /// <summary>环境因子场：AvailablePotassiumMilligramsPerKilogram。</summary>
-    public float[] AvailablePotassiumMilligramsPerKilogram { get; }
+    public double[] AvailablePotassiumMilligramsPerKilogram { get; }
     /// <summary>环境因子场：WiltingPoint。</summary>
-    public float[] WiltingPoint { get; }
+    public double[] WiltingPoint { get; }
     /// <summary>环境因子场：FieldCapacity。</summary>
-    public float[] FieldCapacity { get; }
+    public double[] FieldCapacity { get; }
     /// <summary>环境因子场：SaturationMoisture。</summary>
-    public float[] SaturationMoisture { get; }
+    public double[] SaturationMoisture { get; }
     /// <summary>环境因子场：WaterTableDepthMeters。</summary>
-    public float[] WaterTableDepthMeters { get; }
+    public double[] WaterTableDepthMeters { get; }
     /// <summary>环境因子场：DrainageIndex。</summary>
-    public float[] DrainageIndex { get; }
+    public double[] DrainageIndex { get; }
     /// <summary>环境因子场：NearSurfaceTemperatureCelsius。</summary>
-    public float[] NearSurfaceTemperatureCelsius { get; }
+    public double[] NearSurfaceTemperatureCelsius { get; }
     /// <summary>环境因子场：GrowingDegreeDays。</summary>
-    public float[] GrowingDegreeDays { get; }
+    public double[] GrowingDegreeDays { get; }
     /// <summary>环境因子场：FrostFreeDays。</summary>
-    public float[] FrostFreeDays { get; }
+    public double[] FrostFreeDays { get; }
     /// <summary>环境因子场：MinimumTemperatureCelsius。</summary>
-    public float[] MinimumTemperatureCelsius { get; }
+    public double[] MinimumTemperatureCelsius { get; }
     /// <summary>环境因子场：SolarIllumination。</summary>
-    public float[] SolarIllumination { get; }
+    public double[] SolarIllumination { get; }
     /// <summary>环境因子场：WindSpeedMetersPerSecond。</summary>
-    public float[] WindSpeedMetersPerSecond { get; }
+    public double[] WindSpeedMetersPerSecond { get; }
     /// <summary>环境因子场：WindExposure。</summary>
-    public float[] WindExposure { get; }
+    public double[] WindExposure { get; }
     /// <summary>环境因子场：SurfaceStability。</summary>
-    public float[] SurfaceStability { get; }
+    public double[] SurfaceStability { get; }
     /// <summary>环境因子场：SaltInputRate。</summary>
-    public float[] SaltInputRate { get; }
+    public double[] SaltInputRate { get; }
     /// <summary>环境因子场：SaltLeachingRate。</summary>
-    public float[] SaltLeachingRate { get; }
+    public double[] SaltLeachingRate { get; }
     /// <summary>环境因子场：SaltStorageChangeRate。</summary>
-    public float[] SaltStorageChangeRate { get; }
+    public double[] SaltStorageChangeRate { get; }
     /// <summary>滑坡/泥石流侵蚀体积（m³，核心区）。</summary>
     public double LandslideErodedCubicMeters { get; set; }
     /// <summary>滑坡/泥石流堆积体积（m³，核心区）。</summary>

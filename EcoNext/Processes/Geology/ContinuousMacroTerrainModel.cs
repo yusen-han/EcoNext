@@ -14,7 +14,7 @@ namespace EcoNext.Processes
         /// <inheritdoc/>
         public string Id => "terrain.macro.continuous";
         /// <inheritdoc/>
-        public int Version => 8;
+        public int Version => 9;
         /// <inheritdoc/>
         public IReadOnlyList<string> ProvidedFields { get; } = ["field.crust", "field.uplift", "field.base_level"];
 

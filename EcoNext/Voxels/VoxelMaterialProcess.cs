@@ -18,7 +18,7 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess, IVoxelSamplePr
     /// <inheritdoc/>
     public string Id => "terrain.voxel.material";
     /// <inheritdoc/>
-    public int Version => 11;
+    public int Version => 12;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.density"];
     /// <inheritdoc/>

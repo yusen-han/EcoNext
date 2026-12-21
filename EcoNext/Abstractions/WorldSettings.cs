@@ -199,7 +199,7 @@ public sealed record WorldSettings
             throw new ArgumentOutOfRangeException(nameof(CaveStrength));
         if (!double.IsFinite(SurfaceDetailStrength) || SurfaceDetailStrength < 0 || SurfaceDetailStrength > 1)
             throw new ArgumentOutOfRangeException(nameof(SurfaceDetailStrength));
-        if (!float.IsFinite(PrevailingWind.X) || !float.IsFinite(PrevailingWind.Y) || PrevailingWind.LengthSquared() < 1e-8f)
+        if (!double.IsFinite(PrevailingWind.X) || !double.IsFinite(PrevailingWind.Y) || PrevailingWind.LengthSquared() < 1e-8)
             throw new ArgumentException("A finite, non-zero prevailing wind direction is required.", nameof(PrevailingWind));
         if (!double.IsFinite(BasePrecipitationMillimeters) || BasePrecipitationMillimeters < 0 ||
             BasePrecipitationMillimeters > 10000)

@@ -25,7 +25,7 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
     /// <inheritdoc/>
     public string Id => "terrain.erosion.fluvial";
     /// <inheritdoc/>
-    public int Version => 9;
+    public int Version => 10;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = [InitializationId];
     /// <inheritdoc/>
@@ -52,15 +52,15 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
         var grid = context.Grid;
         var size = grid.Size;
         var length = checked(size * size);
-        var spacing = (float)context.World.Definition.SimulationVoxelSizeMeters;
-        var seaLevel = (float)settings.SeaLevelMeters;
+        var spacing = (double)context.World.Definition.SimulationVoxelSizeMeters;
+        var seaLevel = (double)settings.SeaLevelMeters;
         var cellArea = spacing * spacing;
         var iterations = GeologicalTime.Iterations(settings, 40, 160);
-        var stepYears = (float)GeologicalTime.StepYears(settings, iterations);
+        var stepYears = (double)GeologicalTime.StepYears(settings, iterations);
 
-        var elevation = new float[length];
+        var elevation = new double[length];
         Array.Copy(grid.Elevation, elevation, length);
-        var filled = new float[length];
+        var filled = new double[length];
         var receiver = new int[length];
         var order = new int[length];
         var accumulation = new double[length];
@@ -93,7 +93,7 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
                 var slope = target >= 0 ? Math.Max(0, drop) / spacing : 0;
                 var actualDrop = target >= 0 ? elevation[cell] - elevation[target] : 0;
                 // 河流侵蚀与淤积只发生在陆地表面，水下地形由海岸/海洋过程控制。
-                if (target >= 0 && slope > 1e-5f && elevation[cell] > seaLevel)
+                if (target >= 0 && slope > 1e-5 && elevation[cell] > seaLevel)
                 {
                     var capacity = sedimentCapacity * Math.Pow(slope, ExponentN);
                     var incoming = flux[cell];
@@ -104,12 +104,12 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
                         var deposit = Math.Min(excess * stepYears / cellArea, Math.Max(0, actualDrop) * 0.5);
                         if (deposit > 0)
                         {
-                            elevation[cell] += (float)deposit;
+                            elevation[cell] += (double)deposit;
                             deposited += deposit * cellArea;
                             flux[cell] -= deposit * cellArea / Math.Max(1e-6, stepYears);
                         }
                     }
-                    else if (actualDrop > 0.01f)
+                    else if (actualDrop > 0.01)
                     {
                         // 水流功率侵蚀：E = K·A^m·S^n，单步受实际下切高差的 Courant 限制，避免切穿接收点形成深坑。
                         var power = erodibility * Math.Pow(accumulation[cell], ExponentM) * Math.Pow(slope, ExponentN);
@@ -118,7 +118,7 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
                         depth = Math.Min(depth, Math.Max(0, deficit));
                         if (depth > 0)
                         {
-                            elevation[cell] -= (float)depth;
+                            elevation[cell] -= (double)depth;
                             eroded += depth * cellArea;
                             flux[cell] += depth * cellArea / Math.Max(1e-6, stepYears);
                         }
@@ -143,11 +143,11 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
         context.MassBalance = new RegionMassBalance(eroded, deposited, exported, suspended, 0, residual);
     }
 
-    private static void FillDepressions(float[] elevation, float[] filled, int size, CancellationToken cancellationToken)
+    private static void FillDepressions(double[] elevation, double[] filled, int size, CancellationToken cancellationToken)
     {
         var length = filled.Length;
         var seen = new bool[length];
-        var queue = new PriorityQueue<int, float>();
+        var queue = new PriorityQueue<int, double>();
         for (var y = 0; y < size; y++)
         for (var x = 0; x < size; x++)
         {
@@ -171,20 +171,20 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
                 var next = nx + ny * size;
                 if (seen[next]) continue;
                 seen[next] = true;
-                filled[next] = Math.Max(elevation[next], filled[current] + 1e-4f);
+                filled[next] = Math.Max(elevation[next], filled[current] + 1e-4);
                 queue.Enqueue(next, filled[next]);
             }
         }
     }
 
-    private static void ComputeReceivers(float[] filled, int[] receiver, int size)
+    private static void ComputeReceivers(double[] filled, int[] receiver, int size)
     {
         for (var y = 0; y < size; y++)
         for (var x = 0; x < size; x++)
         {
             var cell = x + y * size;
             var best = -1;
-            var lowest = filled[cell] - 1e-6f;
+            var lowest = filled[cell] - 1e-6;
             for (var direction = 0; direction < 8; direction++)
             {
                 var nx = x + DirectionX[direction];
@@ -202,7 +202,7 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
         }
     }
 
-    private static void BuildOrder(float[] filled, int[] order, int size)
+    private static void BuildOrder(double[] filled, int[] order, int size)
     {
         var length = order.Length;
         for (var i = 0; i < length; i++) order[i] = i;
@@ -217,7 +217,7 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
     /// 多流向（MFD）汇流累积：把每格来水按各下坡方向坡度^p 的比例分配给所有更低的邻居。
     /// 相比单流向 D8，山坡来水分散进入沟谷、河道不会锁死在固定 8 方向上，河网与谷地形态更自然。
     /// </summary>
-    private static void ComputeAccumulation(double[] accumulation, float[] filled, int[] order, int size, double spacing)
+    private static void ComputeAccumulation(double[] accumulation, double[] filled, int[] order, int size, double spacing)
     {
         var length = accumulation.Length;
         for (var i = 0; i < length; i++) accumulation[i] = spacing * spacing;
@@ -240,7 +240,7 @@ public sealed class FluvialErosionProcess : IFluvialErosionProcess, ISedimentTra
                 }
                 var next = nx + ny * size;
                 var drop = elevation - filled[next];
-                if (drop <= 1e-6f)
+                if (drop <= 1e-6)
                 {
                     weights[direction] = 0;
                     continue;

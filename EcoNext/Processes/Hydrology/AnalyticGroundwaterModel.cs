@@ -10,7 +10,7 @@ public sealed class AnalyticGroundwaterModel : IGroundwaterModel
     /// <inheritdoc/>
     public string Id => "terrain.groundwater.analytic";
     /// <inheritdoc/>
-    public int Version => 1;
+    public int Version => 2;
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["field.groundwater"];
 

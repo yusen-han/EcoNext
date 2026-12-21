@@ -15,10 +15,10 @@ internal static class PhysicalSurfaceHydrology
     private static readonly int[] NeighborX = [1, 0, -1, 0];
     private static readonly int[] NeighborY = [0, 1, 0, -1];
 
-    private const float FillEpsilon = 0.0005f;
-    private const float LakeThresholdMeters = 2.0f;
-    private const float MinimumSeaDepthMeters = 1.0f;
-    private const float BaseflowReturnFraction = 0.6f;
+    private const double FillEpsilon = 0.0005;
+    private const double LakeThresholdMeters = 2.0;
+    private const double MinimumSeaDepthMeters = 1.0;
+    private const double BaseflowReturnFraction = 0.6;
 
     public static void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
@@ -27,32 +27,32 @@ internal static class PhysicalSurfaceHydrology
         var definition = context.World.Definition;
         var size = grid.Size;
         var length = checked(size * size);
-        var seaLevel = (float)settings.SeaLevelMeters;
-        var spacing = (float)definition.SimulationVoxelSizeMeters;
+        var seaLevel = (double)settings.SeaLevelMeters;
+        var spacing = (double)definition.SimulationVoxelSizeMeters;
         var cellArea = spacing * spacing;
         var rounds = Math.Max(1, context.CouplingRounds);
-        var carveScale = 1f;
+        var carveScale = 1.0;
 
-        var elevation = new float[length];
+        var elevation = new double[length];
         Array.Copy(grid.Elevation, elevation, length);
-        var filled = new float[length];
+        var filled = new double[length];
         var parent = new int[length];
         FillDepressions(elevation, filled, parent, size, seaLevel, cancellationToken);
 
-        var runoff = new float[length];
+        var runoff = new double[length];
         var discharge = new double[length];
-        var deepRecharge = new float[length];
-        var evapLand = new float[length];
+        var deepRecharge = new double[length];
+        var evapLand = new double[length];
         var meltVolume = 0.0;
         var precipVolume = 0.0;
 
         var vectorStart = 0;
-        if (Avx2.IsSupported && Vector<float>.Count == 8)
+        if (Avx2.IsSupported && Vector<double>.Count == 8)
         {
-            var zero = Vector256<float>.Zero;
+            var zero = Vector256<double>.Zero;
             var seaVector = Vector256.Create(seaLevel);
-            var half = Vector256.Create(0.5f);
-            var milli = Vector256.Create(0.001f);
+            var half = Vector256.Create(0.5);
+            var milli = Vector256.Create(0.001);
             var baseflowFactor = Vector256.Create(BaseflowReturnFraction);
             for (var i = 0; i + 8 <= length; i += 8)
             {
@@ -83,15 +83,15 @@ internal static class PhysicalSurfaceHydrology
 
         for (var i = vectorStart; i < length; i++)
         {
-            var precipMeters = grid.Precipitation[i] * 0.001f;
-            var evapMeters = grid.Evaporation[i] * 0.001f;
-            var melt = Math.Max(0f, grid.GlacierMelt[i]);
+            var precipMeters = grid.Precipitation[i] * 0.001;
+            var evapMeters = grid.Evaporation[i] * 0.001;
+            var melt = Math.Max(0.0, grid.GlacierMelt[i]);
             var available = precipMeters + melt;
-            var infiltrationCapacity = Math.Max(0f, grid.Infiltration[i]);
-            var saturated = elevation[i] > seaLevel && grid.WaterTable[i] >= elevation[i] - 0.5f;
-            var infiltration = saturated ? 0f : Math.Min(available, infiltrationCapacity);
-            var evap = Math.Min(evapMeters, Math.Max(0f, available - infiltration));
-            var quick = Math.Max(0f, available - infiltration - evap);
+            var infiltrationCapacity = Math.Max(0.0, grid.Infiltration[i]);
+            var saturated = elevation[i] > seaLevel && grid.WaterTable[i] >= elevation[i] - 0.5;
+            var infiltration = saturated ? 0.0 : Math.Min(available, infiltrationCapacity);
+            var evap = Math.Min(evapMeters, Math.Max(0.0, available - infiltration));
+            var quick = Math.Max(0.0, available - infiltration - evap);
             var baseflow = BaseflowReturnFraction * infiltration;
             runoff[i] = quick + baseflow;
             deepRecharge[i] = infiltration - baseflow;
@@ -104,8 +104,8 @@ internal static class PhysicalSurfaceHydrology
             discharge[i] = runoff[i] * cellArea;
             if (IsDomainCell(elevation[i], filled[i], seaLevel, runoff[i]))
             {
-                precipVolume += grid.Precipitation[i] * 0.001f * cellArea;
-                meltVolume += Math.Max(0f, grid.GlacierMelt[i]) * cellArea;
+                precipVolume += grid.Precipitation[i] * 0.001 * cellArea;
+                meltVolume += Math.Max(0.0, grid.GlacierMelt[i]) * cellArea;
             }
         }
 
@@ -138,7 +138,7 @@ internal static class PhysicalSurfaceHydrology
             }
 
             var best = -1;
-            var lowest = filled[cell] - 1e-6f;
+            var lowest = filled[cell] - 1e-6;
             for (var direction = 0; direction < 8; direction++)
             {
                 var nx = x + DirectionX[direction];
@@ -158,8 +158,8 @@ internal static class PhysicalSurfaceHydrology
         }
 
         // 河槽水力几何：临界起动剪应力决定水深，Manning 公式决定河宽，仅在核心区刻蚀。
-        var carve = new float[length];
-        var channelDepth = new float[length];
+        var carve = new double[length];
+        var channelDepth = new double[length];
         var roughness = HydrologyPhysics.DefaultManningRoughness;
         for (var cell = 0; cell < length; cell++)
         {
@@ -174,50 +174,50 @@ internal static class PhysicalSurfaceHydrology
             if (target < 0) continue;
             var tx = target % size;
             var ty = target / size;
-            var distance = spacing * (tx != x && ty != y ? 1.41421356f : 1f);
+            var distance = spacing * (tx != x && ty != y ? 1.41421356 : 1.0);
             var slope = (filled[cell] - filled[target]) / distance;
-            if (slope <= 1e-5f) continue;
+            if (slope <= 1e-5) continue;
 
             var criticalShear = HydrologyPhysics.CriticalShearStressPascals(grid.Hardness[cell]);
             var physicalDepth = Math.Min(HydrologyPhysics.BankfullDepthMeters(criticalShear, slope), 8.0);
             var physicalWidth = HydrologyPhysics.BankfullWidthMeters(q, physicalDepth, roughness, slope);
             double depth;
-            float width;
+            double width;
             if (q >= 700000.0)
             {
                 // 河道（达到河道流量阈值）：按临界剪应力—Manning 物理宽深，并在网格分辨率下
                 // 以不小于一个模拟格宽/深的代表河槽刻蚀，使河流在粗精度世界中仍以水体呈现。
                 depth = Math.Max(physicalDepth, spacing);
-                width = (float)Math.Max(Math.Clamp(physicalWidth, 0.5, spacing * 6), spacing);
+                width = (double)Math.Max(Math.Clamp(physicalWidth, 0.5, spacing * 6), spacing);
             }
             else if (physicalWidth >= 0.3 * spacing)
             {
                 // 低流量但河宽可分辨的河段：按物理宽深刻蚀。
                 depth = physicalDepth;
-                width = (float)Math.Clamp(physicalWidth, 0.5, spacing * 6);
+                width = (double)Math.Clamp(physicalWidth, 0.5, spacing * 6);
             }
             else
             {
                 // 坡面细沟流量不足，不刻蚀。
                 continue;
             }
-            var radiusCells = Math.Max(1f, width * 0.5f / spacing + 0.75f);
-            var reach = (int)MathF.Ceiling(radiusCells) + 1;
+            var radiusCells = Math.Max(1.0, width * 0.5 / spacing + 0.75);
+            var reach = (int)Math.Ceiling(radiusCells) + 1;
             for (var dy = -reach; dy <= reach; dy++)
             for (var dx = -reach; dx <= reach; dx++)
             {
                 var nx = x + dx;
                 var ny = y + dy;
                 if (!grid.IsCore(nx, ny)) continue;
-                var distanceCells = MathF.Sqrt(dx * dx + dy * dy);
-                var weight = (float)Noise.SmoothStep(radiusCells + 0.6, radiusCells - 0.6, distanceCells);
-                if (weight <= 0.001f) continue;
+                var distanceCells = Math.Sqrt(dx * dx + dy * dy);
+                var weight = (double)Noise.SmoothStep(radiusCells + 0.6, radiusCells - 0.6, distanceCells);
+                if (weight <= 0.001) continue;
                 var index = nx + ny * size;
-                var amount = (float)depth * weight * carveScale;
+                var amount = (double)depth * weight * carveScale;
                 if (amount > carve[index]) carve[index] = amount;
             }
 
-            if (depth > channelDepth[cell]) channelDepth[cell] = (float)depth;
+            if (depth > channelDepth[cell]) channelDepth[cell] = (double)depth;
         }
 
         double evapVolume = 0.0;
@@ -248,7 +248,7 @@ internal static class PhysicalSurfaceHydrology
             var local = x + y * size;
             var original = elevation[local];
             var standing = IsStandingWater(original, filled[local], seaLevel, runoff[local]);
-            var isLake = original >= seaLevel && filled[local] - original > LakeThresholdMeters && runoff[local] > 0.05f;
+            var isLake = original >= seaLevel && filled[local] - original > LakeThresholdMeters && runoff[local] > 0.05;
             var newElevation = original;
             var surface = original;
             if (standing)
@@ -269,21 +269,21 @@ internal static class PhysicalSurfaceHydrology
             if (isLake)
             {
                 var inflow = discharge[local];
-                var depth = Math.Max(0f, filled[local] - original);
-                var evapVolumeCell = Math.Max(0f, grid.Evaporation[local]) * 0.001 * cellArea;
+                var depth = Math.Max(0.0, filled[local] - original);
+                var evapVolumeCell = Math.Max(0.0, grid.Evaporation[local]) * 0.001 * cellArea;
                 var levelChange = HydrologyPhysics.LakeLevelChangeMeters(inflow, grid.Evaporation[local], cellArea, depth);
                 var lakeEt = Math.Min(evapVolumeCell, Math.Max(0.0, inflow + Math.Max(0.0, -levelChange) * cellArea));
                 var overflow = Math.Max(0.0, inflow - evapVolumeCell);
                 var deltaStorage = inflow - lakeEt - overflow;
                 lakeEvapVolume += lakeEt;
                 storageChangeVolume += deltaStorage;
-                if (levelChange < 0) surface = Math.Max(newElevation, surface + (float)levelChange);
+                if (levelChange < 0) surface = Math.Max(newElevation, surface + (double)levelChange);
             }
 
             grid.Elevation[index] = newElevation;
             grid.WaterSurface[index] = Math.Max(surface, newElevation);
             grid.WaterDepth[index] = Math.Max(0, grid.WaterSurface[index] - newElevation);
-            grid.Flow[index] = (float)(discharge[local] / cellArea);
+            grid.Flow[index] = (double)(discharge[local] / cellArea);
         }
 
         var retained = lakeEvapVolume + storageChangeVolume;
@@ -296,20 +296,20 @@ internal static class PhysicalSurfaceHydrology
         context.Grid.HydrologyOutflowCubicMetersPerYear = Math.Max(0, routedOutflow - retained);
     }
 
-    private static bool IsDomainCell(float elevation, float filled, float seaLevel, float runoffMeters) =>
+    private static bool IsDomainCell(double elevation, double filled, double seaLevel, double runoffMeters) =>
         elevation > seaLevel ||
-        (elevation >= seaLevel && filled - elevation > LakeThresholdMeters && runoffMeters > 0.05f);
+        (elevation >= seaLevel && filled - elevation > LakeThresholdMeters && runoffMeters > 0.05);
 
-    private static bool IsStandingWater(float elevation, float filled, float seaLevel, float runoffMeters) =>
+    private static bool IsStandingWater(double elevation, double filled, double seaLevel, double runoffMeters) =>
         elevation < seaLevel ||
-        (filled - elevation > LakeThresholdMeters && runoffMeters > 0.05f);
+        (filled - elevation > LakeThresholdMeters && runoffMeters > 0.05);
 
-    private static void FillDepressions(float[] elevation, float[] filled, int[] parent, int size, float seaLevel,
+    private static void FillDepressions(double[] elevation, double[] filled, int[] parent, int size, double seaLevel,
         CancellationToken cancellationToken)
     {
         var length = filled.Length;
         var seen = new bool[length];
-        var queue = new PriorityQueue<int, float>();
+        var queue = new PriorityQueue<int, double>();
         Array.Fill(parent, -1);
         for (var y = 0; y < size; y++)
         for (var x = 0; x < size; x++)
@@ -343,12 +343,12 @@ internal static class PhysicalSurfaceHydrology
         }
     }
 
-    private static double AddIncoming(double[] discharge, float[] filled, int size, BoundaryFlux flux, int edge)
+    private static double AddIncoming(double[] discharge, double[] filled, int size, BoundaryFlux flux, int edge)
     {
         var incoming = Math.Max(0, -flux.WaterFlow);
         if (incoming <= 0) return 0;
         var outlet = 0;
-        var lowest = float.MaxValue;
+        var lowest = double.MaxValue;
         for (var i = 0; i < size; i++)
         {
             var index = edge switch

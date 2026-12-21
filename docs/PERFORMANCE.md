@@ -37,6 +37,6 @@ dotnet run --project EcoNext.Headless -c Release -- --bench
 
 ## 核心算法 SIMD（v0.7.1）
 
-- 区域求解热点：河流侵蚀的正常水深批量 SIMD 求解（AVX2 四路并行二分 + 向量 Halley 立方根）；均衡挠曲 FFT 蝶形、频域乘法与残差向量化；地表产流 8 路 float 向量化；坡面蠕移与高程回写向量/块操作。
+- 区域求解热点：河流侵蚀的正常水深批量 SIMD 求解（AVX2 四路并行二分 + 向量 Halley 立方根）；均衡挠曲 FFT 蝶形、频域乘法与残差向量化；地表产流 `Vector256<double>` 向量化；坡面蠕移与高程回写向量/块操作。
 - 噪声批量接口（`TerrainNoise.*Batch`）在 2D 上使用 AVX2 哈希与梯度 gather，结果与标量逐位一致；3D 批量与标量一致，供批量采样与测试使用。
 - 所有 SIMD 内核在非 AVX2 平台回退到跨平台 `Vector<T>` 或标量路径；黄金快照与 74 项测试保持一致。

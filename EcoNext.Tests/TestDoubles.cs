@@ -20,7 +20,7 @@ internal sealed class ConstantVoxelProcess : IVoxelScaleProcess
             var gx = context.GlobalSampleX(x);
             var gy = context.GlobalSampleY(y);
             var value = (int)((gx * 31 + gy * 17 + z * 13 + context.Coordinate.Z * 7) % 11) - 5;
-            var density = value == 0 ? 0.5f : value;
+            var density = value == 0 ? 0.5 : value;
             var index = context.StorageIndex(x, y, z);
             context.Densities[index] = density;
             context.MaterialIds[index] = density > 0 ? VoxelMaterials.Granite : VoxelMaterials.Air;

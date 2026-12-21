@@ -79,17 +79,17 @@ public sealed class NicheSimulator
                 envs[x + y * width] = environmentSampler(originCellX + x, globalY);
         });
 
-        var biomass = new float[cells * speciesCount];
-        var nextBiomass = new float[cells * speciesCount];
-        var cover = new float[cells * speciesCount];
-        var lai = new float[cells * speciesCount];
-        var heightState = new float[cells * speciesCount];
-        var cellTotalCover = new float[cells];
-        var cellTotalBiomass = new float[cells];
-        var staticLog = new float[cells * speciesCount];
-        var staticMin = new float[cells * speciesCount];
+        var biomass = new double[cells * speciesCount];
+        var nextBiomass = new double[cells * speciesCount];
+        var cover = new double[cells * speciesCount];
+        var lai = new double[cells * speciesCount];
+        var heightState = new double[cells * speciesCount];
+        var cellTotalCover = new double[cells];
+        var cellTotalBiomass = new double[cells];
+        var staticLog = new double[cells * speciesCount];
+        var staticMin = new double[cells * speciesCount];
         var habitable = new bool[cells];
-        var disturbanceBase = new float[cells];
+        var disturbanceBase = new double[cells];
         var cellProduction = new double[cells];
         var cellLoss = new double[cells];
 
@@ -107,14 +107,14 @@ public sealed class NicheSimulator
                 var windRisk = Math.Clamp((env.WindExposure - 6) / 14.0, 0, 1);
                 var floodRisk = env.WaterTableDepthMeters < 0.5 ? 0.5 : 0;
                 var glacierRisk = env.GlacierIceThicknessMeters > 0 ? 0.1 : 0;
-                disturbanceBase[cell] = (float)(_settings.DisturbanceIntensity *
+                disturbanceBase[cell] = (double)(_settings.DisturbanceIntensity *
                     (0.015 * stabilityRisk + 0.01 * slopeRisk + 0.008 * windRisk + 0.005 * floodRisk + 0.02 * glacierRisk));
                 for (var s = 0; s < speciesCount; s++)
                 {
                     var index = cell * speciesCount + s;
                     if (!isHabitable)
                     {
-                        staticLog[index] = float.NegativeInfinity;
+                        staticLog[index] = double.NegativeInfinity;
                         staticMin[index] = 0;
                         continue;
                     }
@@ -147,8 +147,8 @@ public sealed class NicheSimulator
                         _weights[(int)EcologyFactor.SurfaceStability], ref min, ref logSum, ref zero);
                     Accumulate(profile.WindExposure, env.WindExposure,
                         _weights[(int)EcologyFactor.WindExposure], ref min, ref logSum, ref zero);
-                    staticLog[index] = zero ? float.NegativeInfinity : (float)logSum;
-                    staticMin[index] = zero ? 0 : (float)min;
+                    staticLog[index] = zero ? double.NegativeInfinity : (double)logSum;
+                    staticMin[index] = zero ? 0 : (double)min;
                 }
             }
         });
@@ -206,15 +206,15 @@ public sealed class NicheSimulator
                         var index = baseIndex + s;
                         var mature = traits[s * 11 + 3];
                         var rel = biomass[index] / mature;
-                        cover[index] = (float)Math.Min(1.2, rel);
-                        lai[index] = (float)(traits[s * 11 + 4] * Math.Min(1.2, rel));
-                        heightState[index] = (float)(traits[s * 11 + 1] * Math.Pow(Math.Max(0, rel), 0.33));
+                        cover[index] = (double)Math.Min(1.2, rel);
+                        lai[index] = (double)(traits[s * 11 + 4] * Math.Min(1.2, rel));
+                        heightState[index] = (double)(traits[s * 11 + 1] * Math.Pow(Math.Max(0, rel), 0.33));
                         totalCover += Math.Min(1.0, rel);
                         totalBiomass += biomass[index];
                     }
 
-                    cellTotalCover[cell] = (float)totalCover;
-                    cellTotalBiomass[cell] = (float)totalBiomass;
+                    cellTotalCover[cell] = (double)totalCover;
+                    cellTotalBiomass[cell] = (double)totalBiomass;
                     cellProduction[cell] = 0;
                     cellLoss[cell] = 0;
                 }
@@ -297,7 +297,7 @@ public sealed class NicheSimulator
                         var after = before + growth + recruit - death;
                         if (after < 0) after = 0;
                         if (after > mature) after = mature;
-                        nextBiomass[index] = (float)after;
+                        nextBiomass[index] = (double)after;
                         var gained = growth + recruit;
                         production += gained;
                         cellLoss[cell] += gained + before - after;
@@ -318,16 +318,16 @@ public sealed class NicheSimulator
         }
 
         // 汇总输出。
-        var totalCoverage = new float[cells];
-        var leafAreaIndex = new float[cells];
-        var canopyHeight = new float[cells];
-        var stemTotal = new float[cells];
-        var disturbanceOut = new float[cells];
+        var totalCoverage = new double[cells];
+        var leafAreaIndex = new double[cells];
+        var canopyHeight = new double[cells];
+        var stemTotal = new double[cells];
+        var disturbanceOut = new double[cells];
         var richness = new int[cells];
         var dominant = new int[cells];
-        var shares = new float[cells * 6];
-        var coverageOut = new float[cells * speciesCount];
-        var stemOut = new float[cells * speciesCount];
+        var shares = new double[cells * 6];
+        var coverageOut = new double[cells * speciesCount];
+        var stemOut = new double[cells * speciesCount];
         Parallel.For(0, height, parallelOptions, y =>
         {
             for (var x = 0; x < width; x++)
@@ -356,8 +356,8 @@ public sealed class NicheSimulator
                     var height = traits[s * 11 + 1] * Math.Pow(Math.Max(0, rel), 0.33);
                     var crownArea = Math.PI * traits[s * 11 + 2] * traits[s * 11 + 2];
                     var stemDensity = cov * 10000.0 / Math.Max(1e-6, crownArea);
-                    coverageOut[index] = (float)cov;
-                    stemOut[index] = (float)stemDensity;
+                    coverageOut[index] = (double)cov;
+                    stemOut[index] = (double)stemDensity;
                     totalBiomass += b;
                     totalCover += cov;
                     totalLai += laiValue;
@@ -373,22 +373,22 @@ public sealed class NicheSimulator
                     typeBiomass[(int)_species[s].FunctionalType] += b;
                 }
 
-                totalCoverage[cell] = (float)Math.Min(1.0, totalCover);
-                leafAreaIndex[cell] = (float)totalLai;
-                canopyHeight[cell] = (float)maxHeight;
-                stemTotal[cell] = (float)stems;
+                totalCoverage[cell] = (double)Math.Min(1.0, totalCover);
+                leafAreaIndex[cell] = (double)totalLai;
+                canopyHeight[cell] = (double)maxHeight;
+                stemTotal[cell] = (double)stems;
                 richness[cell] = rich;
                 dominant[cell] = dominantIndex;
                 if (totalBiomass > 0)
                 {
                     for (var t = 0; t < 6; t++)
-                        shares[cell * 6 + t] = (float)(typeBiomass[t] / totalBiomass);
+                        shares[cell * 6 + t] = (double)(typeBiomass[t] / totalBiomass);
                 }
 
                 var fireRisk = 0.01 * Math.Clamp((1 - env.SoilMoisture) * 2, 0, 1) *
                                Math.Clamp((env.NearSurfaceTemperatureCelsius - 5) / 25.0, 0, 1) *
                                Math.Clamp(totalBiomass / 5.0, 0, 1);
-                disturbanceOut[cell] = (float)(disturbanceBase[cell] + _settings.DisturbanceIntensity * fireRisk);
+                disturbanceOut[cell] = (double)(disturbanceBase[cell] + _settings.DisturbanceIntensity * fireRisk);
             }
         });
 

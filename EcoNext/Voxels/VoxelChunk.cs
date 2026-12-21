@@ -3,7 +3,7 @@ namespace EcoNext;
 /// <summary>不可变的三维体素区块，保存压缩表示并提供原始精度核心与 halo 视图。</summary>
 public sealed class VoxelChunk
 {
-    private readonly Lazy<(float[] Densities, ushort[] MaterialIds)> _fullStorage;
+    private readonly Lazy<(double[] Densities, ushort[] MaterialIds)> _fullStorage;
     private readonly Lazy<VoxelVolume> _core;
 
     internal VoxelChunk(ChunkCoordinate coordinate, string worldFingerprint, int coreSize,
@@ -15,7 +15,7 @@ public sealed class VoxelChunk
         Representation = representation;
         Origin = origin;
         Palette = palette;
-        _fullStorage = new Lazy<(float[], ushort[])>(representation.GetFullStorage,
+        _fullStorage = new Lazy<(double[], ushort[])>(representation.GetFullStorage,
             LazyThreadSafetyMode.ExecutionAndPublication);
         _core = new Lazy<VoxelVolume>(ExtractCore, LazyThreadSafetyMode.ExecutionAndPublication);
     }
@@ -49,7 +49,7 @@ public sealed class VoxelChunk
     /// <summary>获取压缩表示的估算字节数。</summary>
     public long CompressedSizeInBytes => Representation.CompressedSizeInBytes;
     /// <summary>获取惰性上采样的完整密度存储。</summary>
-    public ReadOnlyMemory<float> StorageDensities => _fullStorage.Value.Densities;
+    public ReadOnlyMemory<double> StorageDensities => _fullStorage.Value.Densities;
     /// <summary>获取惰性上采样的完整材料 ID 存储。</summary>
     public ReadOnlyMemory<ushort> StorageMaterialIds => _fullStorage.Value.MaterialIds;
     /// <summary>获取仅含原始精度核心区且惰性提取的体素视图。</summary>
@@ -59,7 +59,7 @@ public sealed class VoxelChunk
     public VoxelCell GetCell(int x, int y, int z) => Representation.SampleSource(x, y, z);
 
     /// <summary>读取原始精度核心或 halo 中体素的密度。</summary>
-    public float GetDensity(int x, int y, int z) => Representation.SampleSource(x, y, z).Density;
+    public double GetDensity(int x, int y, int z) => Representation.SampleSource(x, y, z).Density;
     /// <summary>读取原始精度核心或 halo 中体素的材料 ID。</summary>
     public ushort GetMaterialId(int x, int y, int z) => Representation.SampleSource(x, y, z).MaterialId;
 
@@ -72,7 +72,7 @@ public sealed class VoxelChunk
     private VoxelVolume ExtractCore()
     {
         var length = checked(CoreSize * CoreSize * CoreSize);
-        var densities = new float[length];
+        var densities = new double[length];
         var materials = new ushort[length];
         for (var z = 0; z < CoreSize; z++)
         for (var y = 0; y < CoreSize; y++)

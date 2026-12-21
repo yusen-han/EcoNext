@@ -13,7 +13,7 @@ public sealed class MagmaEruptionProcess : IVolcanicProcess
     /// <inheritdoc/>
     public string Id => "terrain.volcanic.eruption";
     /// <inheritdoc/>
-    public int Version => 2;
+    public int Version => 3;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.region.initialize"];
     /// <inheritdoc/>
@@ -99,7 +99,7 @@ public sealed class MagmaEruptionProcess : IVolcanicProcess
             : totalYears / GeologicalTime.Iterations(settings, 40, (int)MaximumSteps);
         if (!double.IsFinite(stepYears) || stepYears <= 0) stepYears = totalYears;
         var elapsed = 0.0;
-        var distanceBuffer = new float[length];
+        var distanceBuffer = new double[length];
         var wind = settings.PrevailingWind;
         var windSpeed = Math.Max(0.5, Math.Sqrt(wind.LengthSquared()));
         var windX = wind.X / windSpeed;
@@ -307,7 +307,7 @@ public sealed class MagmaEruptionProcess : IVolcanicProcess
 
     private static void Erupt(RegionScaleContext context, Chamber chamber, double volume, double spacing, int size,
         double cellArea, int seed, double windX, double windY, double windSpeed, double minimum, double maximum,
-        double seaLevel, float[] distanceBuffer, CancellationToken cancellationToken)
+        double seaLevel, double[] distanceBuffer, CancellationToken cancellationToken)
     {
         var grid = context.Grid;
         var ventX = chamber.X;
@@ -382,18 +382,18 @@ public sealed class MagmaEruptionProcess : IVolcanicProcess
     }
 
     private static void SpreadAndDeposit(RegionGrid grid, int ventIndex, int size, double spacing, double cellArea,
-        double runout, double volume, ushort rock, bool descending, bool exponentialWeight, float[] distanceBuffer,
+        double runout, double volume, ushort rock, bool descending, bool exponentialWeight, double[] distanceBuffer,
         double minimum, double maximum, CancellationToken cancellationToken)
     {
         if (runout <= 0 || volume <= 0) return;
         var length = size * size;
-        Array.Fill(distanceBuffer, -1f);
+        Array.Fill(distanceBuffer, -1.0);
         var queue = new Queue<int>();
         var cells = new List<int>();
         distanceBuffer[ventIndex] = 0;
         queue.Enqueue(ventIndex);
         cells.Add(ventIndex);
-        var limit = (float)runout;
+        var limit = (double)runout;
         while (queue.Count > 0)
         {
             if ((cells.Count & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
@@ -410,10 +410,10 @@ public sealed class MagmaEruptionProcess : IVolcanicProcess
                 var next = nx + ny * size;
                 if (distanceBuffer[next] >= 0) continue;
                 var step = spacing * (direction % 2 == 0 ? 1 : Math.Sqrt(2));
-                var nextDistance = currentDistance + (float)step;
+                var nextDistance = currentDistance + (double)step;
                 if (nextDistance > limit) continue;
                 // 仅沿下坡或近平坦方向流动（允许 1 m 的局部起伏容差）。
-                if (descending && grid.Elevation[next] > currentElevation + 1.0f) continue;
+                if (descending && grid.Elevation[next] > currentElevation + 1.0) continue;
                 distanceBuffer[next] = nextDistance;
                 queue.Enqueue(next);
                 cells.Add(next);
@@ -443,11 +443,11 @@ public sealed class MagmaEruptionProcess : IVolcanicProcess
     }
 
     private static void SpreadPyroclasticFlow(RegionGrid grid, int ventIndex, int size, double spacing,
-        double cellArea, double friction, double volume, ushort rock, float[] distanceBuffer, double minimum,
+        double cellArea, double friction, double volume, ushort rock, double[] distanceBuffer, double minimum,
         double maximum, CancellationToken cancellationToken)
     {
         var length = size * size;
-        Array.Fill(distanceBuffer, -1f);
+        Array.Fill(distanceBuffer, -1.0);
         var ventElevation = grid.Elevation[ventIndex];
         var queue = new Queue<int>();
         var cells = new List<int>();
@@ -470,8 +470,8 @@ public sealed class MagmaEruptionProcess : IVolcanicProcess
                 var next = nx + ny * size;
                 if (distanceBuffer[next] >= 0) continue;
                 var step = spacing * (direction % 2 == 0 ? 1 : Math.Sqrt(2));
-                var nextDistance = currentDistance + (float)step;
-                if (grid.Elevation[next] > currentElevation + 1.0f) continue;
+                var nextDistance = currentDistance + (double)step;
+                if (grid.Elevation[next] > currentElevation + 1.0) continue;
                 // 能量条件：总高程降必须足以克服沿程库仑摩擦。
                 if (ventElevation - grid.Elevation[next] < friction * nextDistance) continue;
                 if (nextDistance > 20000) continue;
@@ -562,10 +562,10 @@ public sealed class MagmaEruptionProcess : IVolcanicProcess
             if (weight <= 0) continue;
             var depth = collapseVolume * (weight / totalWeight) / cellArea;
             var before = grid.Elevation[i];
-            var after = (float)Math.Max(minimum, before - depth);
+            var after = (double)Math.Max(minimum, before - depth);
             grid.Elevation[i] = after;
             removed += (before - after) * cellArea;
-            if (after < seaLevel && grid.WaterSurface[i] < seaLevel) grid.WaterSurface[i] = (float)seaLevel;
+            if (after < seaLevel && grid.WaterSurface[i] < seaLevel) grid.WaterSurface[i] = (double)seaLevel;
         }
 
         grid.CalderaCollapseCubicMeters += removed;
@@ -578,13 +578,13 @@ public sealed class MagmaEruptionProcess : IVolcanicProcess
         var elevation = Math.Clamp(grid.Elevation[index] + thickness, minimum, maximum);
         var added = elevation - grid.Elevation[index];
         if (added <= 0) return;
-        grid.Elevation[index] = (float)elevation;
-        grid.VolcanicThickness[index] += (float)added;
+        grid.Elevation[index] = (double)elevation;
+        grid.VolcanicThickness[index] += (double)added;
         grid.BedrockMaterialId[index] = rock;
         var properties = Lithology.Of(rock);
-        grid.Hardness[index] = (float)properties.Hardness;
-        grid.Solubility[index] = (float)properties.Solubility;
-        grid.TalusAngleDegrees[index] = (float)properties.TalusAngleDegrees;
-        grid.SedimentGrainSize[index] = (float)Math.Max(grid.SedimentGrainSize[index], properties.GrainSizeMeters);
+        grid.Hardness[index] = (double)properties.Hardness;
+        grid.Solubility[index] = (double)properties.Solubility;
+        grid.TalusAngleDegrees[index] = (double)properties.TalusAngleDegrees;
+        grid.SedimentGrainSize[index] = (double)Math.Max(grid.SedimentGrainSize[index], properties.GrainSizeMeters);
     }
 }

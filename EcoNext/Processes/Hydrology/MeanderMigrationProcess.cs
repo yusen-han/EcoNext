@@ -15,7 +15,7 @@ public sealed class MeanderMigrationProcess : IRegionScaleProcess
     /// <inheritdoc/>
     public string Id => "terrain.hydrology.meander";
     /// <inheritdoc/>
-    public int Version => 1;
+    public int Version => 2;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.hydrology.surface"];
     /// <inheritdoc/>
@@ -37,15 +37,15 @@ public sealed class MeanderMigrationProcess : IRegionScaleProcess
         var size = grid.Size;
         var length = checked(size * size);
         var cellArea = spacing * spacing;
-        var seaLevel = (float)settings.SeaLevelMeters;
+        var seaLevel = (double)settings.SeaLevelMeters;
         var durationYears = 500.0 * Math.Sqrt(GeologicalTime.Scale(settings));
 
         var channel = new bool[length];
         for (var i = 0; i < length; i++)
-            channel[i] = grid.WaterDepth[i] > 0.05f && grid.Flow[i] > 0 && grid.Elevation[i] > seaLevel;
+            channel[i] = grid.WaterDepth[i] > 0.05 && grid.Flow[i] > 0 && grid.Elevation[i] > seaLevel;
 
-        var cut = new float[length];
-        var fill = new float[length];
+        var cut = new double[length];
+        var fill = new double[length];
         for (var y = 1; y < size - 1; y++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -132,10 +132,10 @@ public sealed class MeanderMigrationProcess : IRegionScaleProcess
                 migration = Math.Min(migration, spacing * 0.3);
 
                 var waterSurface = grid.WaterSurface[cell];
-                var cutAmount = (float)Math.Min(migration, Math.Max(0, grid.Elevation[outer] - (waterSurface - 0.5f)));
-                if (cutAmount > 0.01f && cutAmount > cut[outer]) cut[outer] = cutAmount;
-                var fillAmount = (float)Math.Min(migration * 0.8, Math.Max(0, waterSurface - grid.Elevation[inner] - 0.05f));
-                if (fillAmount > 0.01f && fillAmount > fill[inner]) fill[inner] = fillAmount;
+                var cutAmount = (double)Math.Min(migration, Math.Max(0, grid.Elevation[outer] - (waterSurface - 0.5)));
+                if (cutAmount > 0.01 && cutAmount > cut[outer]) cut[outer] = cutAmount;
+                var fillAmount = (double)Math.Min(migration * 0.8, Math.Max(0, waterSurface - grid.Elevation[inner] - 0.05));
+                if (fillAmount > 0.01 && fillAmount > fill[inner]) fill[inner] = fillAmount;
             }
         }
 
@@ -146,7 +146,7 @@ public sealed class MeanderMigrationProcess : IRegionScaleProcess
         for (var x = 0; x < grid.CoreSize; x++)
         {
             var distance = Math.Min(Math.Min(x, y), Math.Min(grid.CoreSize - 1 - x, grid.CoreSize - 1 - y));
-            var weight = (float)Noise.SmoothStep(0, transition, distance);
+            var weight = (double)Noise.SmoothStep(0, transition, distance);
             var index = grid.Index(x + halo, y + halo);
             cut[index] *= weight;
             fill[index] *= weight;
@@ -162,7 +162,7 @@ public sealed class MeanderMigrationProcess : IRegionScaleProcess
 
         if (fillVolume > cutVolume && fillVolume > 1e-9)
         {
-            var scale = (float)(cutVolume / fillVolume);
+            var scale = (double)(cutVolume / fillVolume);
             for (var i = 0; i < length; i++) fill[i] *= scale;
         }
 

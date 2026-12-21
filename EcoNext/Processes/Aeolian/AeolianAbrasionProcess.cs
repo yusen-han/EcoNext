@@ -20,7 +20,7 @@ public sealed class AeolianAbrasionProcess : IVoxelScaleProcess, IVoxelSamplePro
     /// <inheritdoc/>
     public string Id => "terrain.voxel.abrasion";
     /// <inheritdoc/>
-    public int Version => 1;
+    public int Version => 2;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.karst"];
     /// <inheritdoc/>
@@ -91,7 +91,7 @@ public sealed class AeolianAbrasionProcess : IVoxelScaleProcess, IVoxelSamplePro
         var rate = AbrasionPhysics.AbrasionRateMetersPerYear(flux, hardness, defect);
         var erosion = rate * settings.GeologicalTimeYears * 0.01;
         if (erosion < 0.02 * voxel || depthFromFace > erosion) return previous;
-        return new VoxelCell(-1f, VoxelMaterials.Air);
+        return new VoxelCell(-1.0, VoxelMaterials.Air);
     }
 
     private static WindInfo EnsureColumn(ColumnStore store, VoxelSampleContext context, CancellationToken cancellationToken)
@@ -102,9 +102,9 @@ public sealed class AeolianAbrasionProcess : IVoxelScaleProcess, IVoxelSamplePro
         var position = context.Position;
         var region = context.Region;
         var windSpeed = 4.0;
-        var windX = definition.Settings.PrevailingWind.X;
-        var windY = definition.Settings.PrevailingWind.Y;
-        var length = Math.Max(1e-6f, MathF.Sqrt(windX * windX + windY * windY));
+        var windX = (double)definition.Settings.PrevailingWind.X;
+        var windY = (double)definition.Settings.PrevailingWind.Y;
+        var length = Math.Max(1e-6, Math.Sqrt(windX * windX + windY * windY));
         windX /= length;
         windY /= length;
         if (world.Atmosphere is not null)
@@ -114,9 +114,9 @@ public sealed class AeolianAbrasionProcess : IVoxelScaleProcess, IVoxelSamplePro
             {
                 windSpeed = Math.Max(1.0, atmosphere.WindMetersPerSecond.Length());
                 var wind = atmosphere.WindMetersPerSecond;
-                if (wind.LengthSquared() > 1e-6f)
+                if (wind.LengthSquared() > 1e-6)
                 {
-                    var wl = MathF.Sqrt(wind.X * wind.X + wind.Y * wind.Y);
+                    var wl = Math.Sqrt(wind.X * wind.X + wind.Y * wind.Y);
                     windX = wind.X / wl;
                     windY = wind.Y / wl;
                 }
@@ -127,11 +127,11 @@ public sealed class AeolianAbrasionProcess : IVoxelScaleProcess, IVoxelSamplePro
         var frictionVelocity = EnergyBalancePhysics.FrictionVelocity(windSpeed, roughness);
         var diameter = Math.Clamp(region.SedimentGrainSizeMeters, 5e-5, 6e-4);
         var airDensity = AeolianPhysics.AirDensitySeaLevel *
-                         (float)Math.Exp(-Math.Max(0, region.ElevationMeters - definition.Settings.SeaLevelMeters) / 8400.0);
+                         (double)Math.Exp(-Math.Max(0, region.ElevationMeters - definition.Settings.SeaLevelMeters) / 8400.0);
         var threshold = AeolianPhysics.ThresholdFrictionVelocity(diameter, airDensity);
         var flux = AeolianPhysics.SaltationFluxKgPerMeterSecond(frictionVelocity, threshold, airDensity);
-        var stepX = Math.Abs(windX) > 0.35f ? Math.Sign(windX) : 0;
-        var stepY = Math.Abs(windY) > 0.35f ? Math.Sign(windY) : 0;
+        var stepX = Math.Abs(windX) > 0.35 ? Math.Sign(windX) : 0;
+        var stepY = Math.Abs(windY) > 0.35 ? Math.Sign(windY) : 0;
         if (stepX == 0 && stepY == 0) stepX = windX >= 0 ? 1 : -1;
         var info = new WindInfo(flux, stepX, stepY);
         store.Wind = info;

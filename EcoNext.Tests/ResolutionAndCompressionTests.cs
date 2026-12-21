@@ -37,13 +37,13 @@ public sealed class ResolutionAndCompressionTests
     {
         foreach (var (material, density) in new[]
                  {
-                     (VoxelMaterials.Air, -1f), (VoxelMaterials.FreshWater, -1f),
-                     (VoxelMaterials.SaltWater, -1f), (VoxelMaterials.Granite, 1f)
+                     (VoxelMaterials.Air, -1.0), (VoxelMaterials.FreshWater, -1.0),
+                     (VoxelMaterials.SaltWater, -1.0), (VoxelMaterials.Granite, 1.0)
                  })
         {
             const int n = 4;
             var length = (n + 2) * (n + 2) * (n + 2);
-            var densities = new float[length];
+            var densities = new double[length];
             var materials = new ushort[length];
             Array.Fill(densities, density);
             Array.Fill(materials, material);
@@ -65,7 +65,7 @@ public sealed class ResolutionAndCompressionTests
     {
         const int n = 4;
         var size = n + 2;
-        var densities = new float[size * size * size];
+        var densities = new double[size * size * size];
         var materials = new ushort[densities.Length];
         for (var z = -1; z <= n; z++)
         for (var y = -1; y <= n; y++)
@@ -96,11 +96,11 @@ public sealed class ResolutionAndCompressionTests
     {
         const int n = 4;
         var size = n + 2;
-        var densities = new float[size * size * size];
+        var densities = new double[size * size * size];
         var materials = new ushort[densities.Length];
         for (var i = 0; i < densities.Length; i++)
         {
-            densities[i] = (i * 17 % 31) * 0.37f;
+            densities[i] = (i * 17 % 31) * 0.37;
             materials[i] = i % 2 == 0 ? VoxelMaterials.Granite : VoxelMaterials.Basalt;
         }
 

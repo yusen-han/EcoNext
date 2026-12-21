@@ -14,7 +14,7 @@ internal static class PhysicalCoastalErosion
         var definition = world.Definition;
         var settings = definition.Settings;
         var seaLevel = settings.SeaLevelMeters;
-        var vertical = 16.0f;
+        var vertical = 16.0;
         var spacing = definition.SimulationVoxelSizeMeters;
         var size = grid.Size;
         var halo = grid.HaloSize;
@@ -22,9 +22,9 @@ internal static class PhysicalCoastalErosion
         var durationYears = 30.0 * Math.Sqrt(GeologicalTime.Scale(settings));
         var seconds = durationYears * HydrologyPhysics.SecondsPerYear;
 
-        var elevation = new float[size * size];
+        var elevation = new double[size * size];
         Array.Copy(grid.Elevation, elevation, elevation.Length);
-        var transport = new float[size * size];
+        var transport = new double[size * size];
         var shoreMask = new bool[size * size];
         var upper = seaLevel + 1.5 * vertical;
         var lower = seaLevel - 2.0 * vertical;
@@ -50,8 +50,8 @@ internal static class PhysicalCoastalErosion
                     if (elevation[nx + ny * size] < seaLevel) water++;
                 }
 
-                var openness = total > 0 ? water / (float)total : 0f;
-                if (openness < 0.08f) continue;
+                var openness = total > 0 ? water / (double)total : 0.0;
+                if (openness < 0.08) continue;
                 shoreMask[index] = true;
 
                 var worldX = definition.GetWorldX(grid.GlobalSampleX(x));
@@ -64,26 +64,26 @@ internal static class PhysicalCoastalErosion
                     {
                         wind = atmosphere.WindMetersPerSecond;
                         windSpeed = Math.Max(2.0, wind.Length());
-                        if (windSpeed > 0.01f) wind /= (float)windSpeed;
+                        if (windSpeed > 0.01) wind /= (float)windSpeed;
                     }
                 }
 
-                var fetch = 50_000 * Math.Max(0.15f, openness);
+                var fetch = 50_000 * Math.Max(0.15, openness);
                 var waveHeight = CoastalPhysics.SignificantWaveHeight(windSpeed, fetch);
                 var wavePeriod = CoastalPhysics.WavePeriod(windSpeed, fetch);
                 var waveAngle = 0.6; // 代表性斜向入射角（弧度）
-                transport[index] = (float)CoastalPhysics.LongshoreTransportRate(waveHeight, wavePeriod, waveAngle);
+                transport[index] = (double)CoastalPhysics.LongshoreTransportRate(waveHeight, wavePeriod, waveAngle);
             }
         }
 
         var windDir = definition.Settings.PrevailingWind;
-        var windLength = Math.Max(1e-6f, windDir.Length());
+        var windLength = Math.Max(1e-6, windDir.Length());
         var wx = windDir.X / windLength;
         var wy = windDir.Y / windLength;
         // 北半球沿岸流方向为风向右侧 90°。
         var hemisphere = (definition.GetWorldY(grid.GlobalSampleY(halo)) / 111320.0) >= 0 ? 1.0 : -1.0;
-        var tx = -wy * (float)hemisphere;
-        var ty = wx * (float)hemisphere;
+        var tx = -wy * (double)hemisphere;
+        var ty = wx * (double)hemisphere;
         var stepX = tx;
         var stepY = ty;
 
@@ -102,25 +102,25 @@ internal static class PhysicalCoastalErosion
                 var plus = transport[plusX + plusY * size];
                 var minus = transport[minusX + minusY * size];
                 var gradient = (plus - minus) / (2.0 * spacing);
-                var thickness = (float)(-gradient * seconds / (1 - CoastalPhysics.Porosity));
-                if (!float.IsFinite(thickness)) continue;
+                var thickness = (double)(-gradient * seconds / (1 - CoastalPhysics.Porosity));
+                if (!double.IsFinite(thickness)) continue;
                 var gridIndex = grid.Index(x, y);
                 var cellElevation = elevation[index];
                 if (thickness < 0)
                 {
                     // 通量发散：侵蚀，受可用高度与单步上限约束。
-                    var cut = Math.Min(-thickness, Math.Min(0.75f * vertical, Math.Max(0, cellElevation - (float)lower)));
-                    if (cut <= 0.02f) continue;
+                    var cut = Math.Min(-thickness, Math.Min(0.75 * vertical, Math.Max(0, cellElevation - (double)lower)));
+                    if (cut <= 0.02) continue;
                     grid.Elevation[gridIndex] = cellElevation - cut;
-                    grid.SedimentGrainSize[gridIndex] = 0.024f;
+                    grid.SedimentGrainSize[gridIndex] = 0.024;
                     eroded += cut * cellArea;
                 }
                 else if (thickness > 0)
                 {
-                    var add = Math.Min(thickness, 0.5f * vertical);
-                    if (add <= 0.02f) continue;
+                    var add = Math.Min(thickness, 0.5 * vertical);
+                    if (add <= 0.02) continue;
                     grid.Elevation[gridIndex] = cellElevation + add;
-                    grid.SedimentGrainSize[gridIndex] = 0.004f;
+                    grid.SedimentGrainSize[gridIndex] = 0.004;
                     deposited += add * cellArea;
                 }
             }

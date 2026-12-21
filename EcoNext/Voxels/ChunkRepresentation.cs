@@ -18,12 +18,12 @@ public enum ChunkRepresentationKind
 /// <summary>一个区块的确定性压缩表示及按需上采样访问。</summary>
 public sealed class ChunkRepresentation
 {
-    private readonly float[] _densities;
+    private readonly double[] _densities;
     private readonly ushort[] _materialIds;
     private readonly ushort[] _localMaterialIds;
 
     private ChunkRepresentation(int sourceSamples, int outputSamples, ChunkRepresentationKind kind,
-        float[] densities, ushort[] materialIds, double maxDensityError, int materialMismatchCount)
+        double[] densities, ushort[] materialIds, double maxDensityError, int materialMismatchCount)
     {
         SourceSampleCountPerAxis = sourceSamples;
         SampleCountPerAxis = outputSamples;
@@ -49,7 +49,7 @@ public sealed class ChunkRepresentation
     /// <summary>获取压缩核心的有效间距（米）。</summary>
     public double EffectiveVoxelSizeMeters => WorldDefinition.ChunkPhysicalSizeMeters / SampleCountPerAxis;
     /// <summary>获取压缩密度样本；常量块长度为 1。</summary>
-    public ReadOnlyMemory<float> Densities => _densities;
+    public ReadOnlyMemory<double> Densities => _densities;
     /// <summary>获取压缩材料样本；常量块长度为 1。</summary>
     public ReadOnlyMemory<ushort> MaterialIds => _materialIds;
     /// <summary>获取本表示实际包含的局部材料 ID 集合。</summary>
@@ -61,7 +61,7 @@ public sealed class ChunkRepresentation
     /// <summary>获取上采样后材料与完整生成不一致的采样数。</summary>
     public int MaterialMismatchCount { get; }
     /// <summary>获取压缩数据及局部材料表的估算字节数。</summary>
-    public long CompressedSizeInBytes => (long)_densities.Length * sizeof(float) +
+    public long CompressedSizeInBytes => (long)_densities.Length * sizeof(double) +
         (long)_materialIds.Length * sizeof(ushort) + (long)_localMaterialIds.Length * sizeof(ushort) + 128;
     /// <summary>获取核心样本数压缩比 N³:M³。</summary>
     public double CompressionRatio => Math.Pow((double)SourceSampleCountPerAxis / SampleCountPerAxis, 3);
@@ -93,7 +93,7 @@ public sealed class ChunkRepresentation
         return SampleSourceUnchecked(x, y, z);
     }
 
-    internal static ChunkRepresentation CompressOwned(float[] densities, ushort[] materialIds, int samples,
+    internal static ChunkRepresentation CompressOwned(double[] densities, ushort[] materialIds, int samples,
         bool enabled, double tolerance, CancellationToken cancellationToken)
     {
         var length = checked((samples + 2) * (samples + 2) * (samples + 2));
@@ -140,7 +140,7 @@ public sealed class ChunkRepresentation
             densities, materialIds, 0, 0);
     }
 
-    internal static ChunkRepresentation CreateFull(int samples, float[] densities, ushort[] materialIds)
+    internal static ChunkRepresentation CreateFull(int samples, double[] densities, ushort[] materialIds)
     {
         var length = checked((samples + 2) * (samples + 2) * (samples + 2));
         if (densities.Length != length || materialIds.Length != length)
@@ -189,12 +189,12 @@ public sealed class ChunkRepresentation
         return GenerateFull(generator, samples, cancellationToken);
     }
 
-    private static (float[] Densities, ushort[] MaterialIds) BuildCandidateGenerated(
+    private static (double[] Densities, ushort[] MaterialIds) BuildCandidateGenerated(
         Func<int, int, int, VoxelCell> generator, int sourceSamples, int outputSamples)
     {
         var outputSize = outputSamples + 2;
         var factor = sourceSamples / outputSamples;
-        var densities = new float[outputSize * outputSize * outputSize];
+        var densities = new double[outputSize * outputSize * outputSize];
         var materials = new ushort[densities.Length];
         void BuildColumn(int x)
         {
@@ -224,7 +224,7 @@ public sealed class ChunkRepresentation
         return (densities, materials);
     }
 
-    private static double? ValidateCandidateGenerated(float[] candidateDensities, ushort[] candidateMaterials,
+    private static double? ValidateCandidateGenerated(double[] candidateDensities, ushort[] candidateMaterials,
         Func<int, int, int, VoxelCell> generator, int sourceSamples, int outputSamples, double tolerance,
         CancellationToken cancellationToken)
     {
@@ -291,7 +291,7 @@ public sealed class ChunkRepresentation
         CancellationToken cancellationToken)
     {
         var size = samples + 2;
-        var densities = new float[size * size * size];
+        var densities = new double[size * size * size];
         var materials = new ushort[densities.Length];
         if (samples < 32)
         {
@@ -325,11 +325,11 @@ public sealed class ChunkRepresentation
         return new ChunkRepresentation(samples, samples, ChunkRepresentationKind.Full, densities, materials, 0, 0);
     }
 
-    internal (float[] Densities, ushort[] MaterialIds) GetFullStorage()
+    internal (double[] Densities, ushort[] MaterialIds) GetFullStorage()
     {
         if (Kind == ChunkRepresentationKind.Full) return (_densities, _materialIds);
         var size = SourceSampleCountPerAxis + 2;
-        var densities = new float[size * size * size];
+        var densities = new double[size * size * size];
         var materials = new ushort[densities.Length];
         for (var z = -1; z <= SourceSampleCountPerAxis; z++)
         for (var y = -1; y <= SourceSampleCountPerAxis; y++)
@@ -355,13 +355,13 @@ public sealed class ChunkRepresentation
         return SampleFromArrays(_densities, _materialIds, SourceSampleCountPerAxis, SampleCountPerAxis, x, y, z);
     }
 
-    private static (float[] Densities, ushort[] MaterialIds) BuildCandidate(float[] sourceDensities,
+    private static (double[] Densities, ushort[] MaterialIds) BuildCandidate(double[] sourceDensities,
         ushort[] sourceMaterials, int sourceSamples, int outputSamples)
     {
         var sourceSize = sourceSamples + 2;
         var outputSize = outputSamples + 2;
         var factor = sourceSamples / outputSamples;
-        var densities = new float[outputSize * outputSize * outputSize];
+        var densities = new double[outputSize * outputSize * outputSize];
         var materials = new ushort[densities.Length];
         for (var z = -1; z <= outputSamples; z++)
         for (var y = -1; y <= outputSamples; y++)
@@ -378,8 +378,8 @@ public sealed class ChunkRepresentation
         return (densities, materials);
     }
 
-    private static (double MaxError, int MaterialMismatches)? ValidateCandidate(float[] candidateDensities,
-        ushort[] candidateMaterials, float[] sourceDensities, ushort[] sourceMaterials,
+    private static (double MaxError, int MaterialMismatches)? ValidateCandidate(double[] candidateDensities,
+        ushort[] candidateMaterials, double[] sourceDensities, ushort[] sourceMaterials,
         int sourceSamples, int outputSamples, double tolerance, CancellationToken cancellationToken)
     {
         var sourceSize = sourceSamples + 2;
@@ -400,7 +400,7 @@ public sealed class ChunkRepresentation
         return (maximumError, 0);
     }
 
-    private static VoxelCell SampleFromArrays(float[] densities, ushort[] materials, int sourceSamples,
+    private static VoxelCell SampleFromArrays(double[] densities, ushort[] materials, int sourceSamples,
         int outputSamples, int x, int y, int z)
     {
         MapAxis(x, sourceSamples, outputSamples, out var x0, out var x1, out var tx);
@@ -415,7 +415,7 @@ public sealed class ChunkRepresentation
         var d101 = densities[x1 + size * (y0 + size * z1)];
         var d011 = densities[x0 + size * (y1 + size * z1)];
         var d111 = densities[x1 + size * (y1 + size * z1)];
-        var density = (float)Lerp(Lerp(Lerp(d000, d100, tx), Lerp(d010, d110, tx), ty),
+        var density = (double)Lerp(Lerp(Lerp(d000, d100, tx), Lerp(d010, d110, tx), ty),
             Lerp(Lerp(d001, d101, tx), Lerp(d011, d111, tx), ty), tz);
         var material = materials[(tx < 0.5 ? x0 : x1) + size * ((ty < 0.5 ? y0 : y1) + size * (tz < 0.5 ? z0 : z1))];
         return new VoxelCell(density, material);
@@ -460,7 +460,7 @@ public sealed class ChunkRepresentation
 public static class ChunkCompression
 {
     /// <summary>压缩包含一格 halo 的 (N + 2)³ 存储，输入保持不变。</summary>
-    public static ChunkRepresentation Compress(ReadOnlySpan<float> densities, ReadOnlySpan<ushort> materialIds,
+    public static ChunkRepresentation Compress(ReadOnlySpan<double> densities, ReadOnlySpan<ushort> materialIds,
         int sampleCountPerAxis, double densityToleranceMeters = 0.25, CancellationToken cancellationToken = default)
     {
         if (sampleCountPerAxis < 1) throw new ArgumentOutOfRangeException(nameof(sampleCountPerAxis));

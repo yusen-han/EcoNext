@@ -15,30 +15,30 @@ internal static class PhysicalGlacier
         var settings = context.World.Definition.Settings;
         var size = grid.Size;
         var length = checked(size * size);
-        var seaLevel = (float)settings.SeaLevelMeters;
-        var spacing = (float)context.World.Definition.SimulationVoxelSizeMeters;
+        var seaLevel = (double)settings.SeaLevelMeters;
+        var spacing = (double)context.World.Definition.SimulationVoxelSizeMeters;
         var cellArea = spacing * spacing;
         var halo = grid.HaloSize;
 
-        var elevation = new float[length];
+        var elevation = new double[length];
         Array.Copy(grid.Elevation, elevation, length);
-        var balance = new float[length];
-        var ablationRate = new float[length];
-        var rainRate = new float[length];
+        var balance = new double[length];
+        var ablationRate = new double[length];
+        var rainRate = new double[length];
         for (var i = 0; i < length; i++)
         {
             var temperature = grid.Temperature[i];
-            var snowFraction = (float)Noise.SmoothStep(10, 2, temperature);
-            var precipitation = grid.Precipitation[i] * 0.001f;
-            var accumulation = precipitation * snowFraction * 0.9f;
-            var ablation = Math.Max(0f, temperature - 5.5f) * 0.2f;
-            balance[i] = elevation[i] < seaLevel ? 0f : accumulation - ablation;
+            var snowFraction = (double)Noise.SmoothStep(10, 2, temperature);
+            var precipitation = grid.Precipitation[i] * 0.001;
+            var accumulation = precipitation * snowFraction * 0.9;
+            var ablation = Math.Max(0.0, temperature - 5.5) * 0.2;
+            balance[i] = elevation[i] < seaLevel ? 0.0 : accumulation - ablation;
             ablationRate[i] = ablation;
-            rainRate[i] = precipitation * (1f - snowFraction);
+            rainRate[i] = precipitation * (1.0 - snowFraction);
         }
 
-        var thickness = new float[length];
-        var flowSpeed = new float[length];
+        var thickness = new double[length];
+        var flowSpeed = new double[length];
         var iterations = GeologicalTime.Iterations(settings, 80, 220);
         var stepYears = 10.0;
         double accumulated = 0, ablated = 0, calved = 0;
@@ -55,8 +55,8 @@ internal static class PhysicalGlacier
                     continue;
                 }
 
-                var gain = Math.Max(0f, balance[i]) * (float)stepYears;
-                var lossPotential = Math.Max(0f, -balance[i]) * (float)stepYears;
+                var gain = Math.Max(0.0, balance[i]) * (double)stepYears;
+                var lossPotential = Math.Max(0.0, -balance[i]) * (double)stepYears;
                 thickness[i] += gain;
                 accumulated += gain * cellArea;
                 var loss = Math.Min(thickness[i], lossPotential);
@@ -70,18 +70,18 @@ internal static class PhysicalGlacier
             {
                 var cell = x + y * size;
                 var height = thickness[cell];
-                if (height <= 0.01f) continue;
+                if (height <= 0.01) continue;
                 var surface = elevation[cell] + height;
                 var receiver = -1;
-                var steepest = 0f;
+                var steepest = 0.0;
                 for (var direction = 0; direction < 8; direction++)
                 {
                     var nx = x + DirectionX[direction];
                     var ny = y + DirectionY[direction];
                     var next = nx + ny * size;
-                    var distance = spacing * ((direction & 1) == 0 ? 1 : 1.41421356f);
+                    var distance = spacing * ((direction & 1) == 0 ? 1 : 1.41421356);
                     var drop = surface - (elevation[next] + thickness[next]);
-                    if (drop <= 0f) continue;
+                    if (drop <= 0.0) continue;
                     var slope = drop / distance;
                     if (slope > steepest)
                     {
@@ -92,8 +92,8 @@ internal static class PhysicalGlacier
 
                 if (receiver < 0) continue;
                 var speed = GlacialPhysics.IceVelocityMetersPerYear(height, steepest);
-                flowSpeed[cell] = (float)speed;
-                var moved = height * Math.Min(0.45f, (float)(speed * stepYears / spacing));
+                flowSpeed[cell] = (double)speed;
+                var moved = height * Math.Min(0.45, (double)(speed * stepYears / spacing));
                 thickness[cell] -= moved;
                 if (elevation[receiver] >= seaLevel) thickness[receiver] += moved;
                 else calved += moved * cellArea;
@@ -112,10 +112,10 @@ internal static class PhysicalGlacier
                 var index = grid.Index(x, y);
                 var local = x + y * size;
                 var height = thickness[local];
-                if (height <= 3f)
+                if (height <= 3.0)
                 {
-                    grid.GlacierThickness[index] = 0f;
-                    grid.GlacierMelt[index] = 0f;
+                    grid.GlacierThickness[index] = 0.0;
+                    grid.GlacierMelt[index] = 0.0;
                     continue;
                 }
 
@@ -123,19 +123,19 @@ internal static class PhysicalGlacier
                 var right = elevation[Math.Min(size - 1, x + 1) + y * size];
                 var down = elevation[x + Math.Max(0, y - 1) * size];
                 var up = elevation[x + Math.Min(size - 1, y + 1) * size];
-                var surfaceSlope = (float)(Math.Sqrt(Math.Pow(right - left, 2) + Math.Pow(up - down, 2)) * 0.5 / spacing);
-                var thicknessFactor = Math.Clamp((height - 3f) / 60f, 0f, 1f);
-                var slopeFactor = Math.Clamp(surfaceSlope * 4f, 0.2f, 1.5f);
+                var surfaceSlope = (double)(Math.Sqrt(Math.Pow(right - left, 2) + Math.Pow(up - down, 2)) * 0.5 / spacing);
+                var thicknessFactor = Math.Clamp((height - 3.0) / 60.0, 0.0, 1.0);
+                var slopeFactor = Math.Clamp(surfaceSlope * 4.0, 0.2, 1.5);
                 var speed = flowSpeed[local] > 0
                     ? flowSpeed[local]
-                    : (float)GlacialPhysics.IceVelocityMetersPerYear(height, Math.Max(1e-4f, surfaceSlope));
-                var erosion = Math.Min(2.2f * 16f, 1.2e-5f * speed * (float)durationYears * thicknessFactor * slopeFactor);
+                    : (double)GlacialPhysics.IceVelocityMetersPerYear(height, Math.Max(1e-4, surfaceSlope));
+                var erosion = Math.Min(2.2 * 16.0, 1.2e-5 * speed * (double)durationYears * thicknessFactor * slopeFactor);
 
-                var deposit = 0f;
-                if (height < 30f && balance[local] < 0f)
+                var deposit = 0.0;
+                if (height < 30.0 && balance[local] < 0.0)
                 {
-                    deposit = Math.Min(0.5f * 16f, erosion * 0.35f + 0.25f * 16f * thicknessFactor);
-                    grid.SedimentGrainSize[index] = 0.03f;
+                    deposit = Math.Min(0.5 * 16.0, erosion * 0.35 + 0.25 * 16.0 * thicknessFactor);
+                    grid.SedimentGrainSize[index] = 0.03;
                 }
 
                 grid.Elevation[index] = elevation[local] - erosion + deposit;

@@ -19,7 +19,7 @@ public sealed class SpeleothemProcess : IVoxelScaleProcess, IVoxelSampleProcess
     /// <inheritdoc/>
     public string Id => "terrain.voxel.speleothem";
     /// <inheritdoc/>
-    public int Version => 1;
+    public int Version => 2;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.karst"];
     /// <inheritdoc/>
@@ -143,16 +143,16 @@ public sealed class SpeleothemProcess : IVoxelScaleProcess, IVoxelSampleProcess
         {
             var radius = SpeleothemPhysics.ColumnRadiusMeters(drip, supersaturation, effectiveYears, caveHeight);
             if (radius > 0.1 * voxel && cellZ >= floorSurface && cellZ <= ceilingSurface)
-                return new VoxelCell(1f, VoxelMaterials.Calcite);
+                return new VoxelCell(1.0, VoxelMaterials.Calcite);
             return previous;
         }
 
         var depthFromCeiling = ceilingSurface - cellZ;
         if (depthFromCeiling >= 0 && depthFromCeiling <= stalactiteLength)
-            return new VoxelCell(1f, VoxelMaterials.Calcite);
+            return new VoxelCell(1.0, VoxelMaterials.Calcite);
         var heightAboveFloor = cellZ - floorSurface;
         if (heightAboveFloor >= 0 && heightAboveFloor <= stalagmiteHeight)
-            return new VoxelCell(1f, VoxelMaterials.Calcite);
+            return new VoxelCell(1.0, VoxelMaterials.Calcite);
         return previous;
     }
 

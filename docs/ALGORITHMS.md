@@ -120,7 +120,7 @@
 
 - **批量噪声**：`Noise` 以 `Vector<double>`/`Vector256<double>` 同时处理 4 个采样点；2D Simplex 使用 AVX2 32×32→64 位乘法组合的 64 位哈希乘法与 `Avx2.GatherVector256` 梯度查表，坐标超出 int32 范围或非 AVX2 平台回退跨平台 `Vector<T>`/标量路径；所有路径逐通道保持与标量相同的运算顺序，结果逐位一致。
 - **批量正常水深**：`NormalDepthMetersBatch` 将 4 个（流量, 坡度）组合放入 AVX2 通道，同步执行相同的初始水深估计、倍增上界与 60 次二分；`radius^(2/3)` 由位运算初值 + 2 次 Halley 迭代 `y ← y(y³+2x)/(2y³+x)` 给出，相对误差 < 1e-12。`PhysicalFluvialErosion` 每步迭代先批量求全部单元正常水深，再按拓扑顺序处理通量。
-- **网格内核**：`IsostasyPhysics` 预展开 FFT 各级旋转因子并按 k 维四路蝶形向量化，频域乘法、残差、逆变换缩放与 Airy 局部均衡使用 `SimdMath`；`PhysicalSurfaceHydrology` 产流计算使用 8 路 `Vector256<float>`；`PhysicalMassWasting` 高程累加与 `PhysicalFluvialErosion` 回写使用向量/块拷贝。
+- **网格内核**：`IsostasyPhysics` 预展开 FFT 各级旋转因子并按 k 维四路蝶形向量化，频域乘法、残差、逆变换缩放与 Airy 局部均衡使用 `SimdMath`；`PhysicalSurfaceHydrology` 产流计算使用 `Vector256<double>`；`PhysicalMassWasting` 高程累加与 `PhysicalFluvialErosion` 回写使用向量/块拷贝。
 
 ## 2. 世界层解析模型
 
@@ -581,7 +581,7 @@
 **位置**：`EcoNext/Processes/Geology/IsostasyProcess.cs`、`IsostasyPhysics.cs`  
 **接口**：`IIsostasyProcess`；`Id = terrain.geology.isostasy`，`Version = 3`，依赖 `terrain.hydrology.surface`
 
-**物理模型**：岩石圈弹性薄板方程 `D∇⁴w + (ρm − ρinfill)·g·w = q`，`D = E·Te³/(12(1 − ν²))`（`E = 70 GPa`、`ν = 0.25`，`Te = IsostasyElasticThicknessMeters` 默认 20 km），`q = ρc·g·(Elevation − BaseElevation)` 为地表载荷变化（剥蚀为负、沉积/火山堆积为正），`ρinfill` 在陆上取 0、海面以下取 1000 kg/m³；向下挠曲为正，调整后 `Elevation −= w`、水面与地下水位同步调整，水深按写入后的 float 水面与高程差重算（无水体格严格为 0）。
+**物理模型**：岩石圈弹性薄板方程 `D∇⁴w + (ρm − ρinfill)·g·w = q`，`D = E·Te³/(12(1 − ν²))`（`E = 70 GPa`、`ν = 0.25`，`Te = IsostasyElasticThicknessMeters` 默认 20 km），`q = ρc·g·(Elevation − BaseElevation)` 为地表载荷变化（剥蚀为负、沉积/火山堆积为正），`ρinfill` 在陆上取 0、海面以下取 1000 kg/m³；向下挠曲为正，调整后 `Elevation −= w`、水面与地下水位同步调整，水深按写入后的水面与高程差重算（无水体格严格为 0）。
 
 **求解**：
 
@@ -738,14 +738,14 @@
 
 ### 4.5 洞穴次生沉积与风蚀磨蚀（v0.6）
 
-#### 4.5.1 `SpeleothemProcess`（`terrain.voxel.speleothem` v1）
+#### 4.5.1 `SpeleothemProcess`（`terrain.voxel.speleothem` v2）
 
 - 仅对岩溶空腔体素（空气或淡水，密度 ≤ 0，地表以下）生效；通过列剖面缓存（`ConditionalWeakTable` 按列缓存，按需计算邻列）向上/下搜索洞顶/洞底固体边界。
 - 滴率 `Q = P·recharge·aperture·head·1000` L/yr，`aperture = 0.0003 + 0.002·fracture`（与岩溶相同裂隙场），`head = 地表 − 洞顶`；邻列洞顶更低（凹处）时按 `0.5 + (avg−ceiling)/Δz·0.25` 汇聚/竞争。
 - 水化学：`Ca_in = Ceq(T, Pco2_soil)·1.15`，`ΔC = Ca_in − Ceq(T, 2·Pco2_atm)`；沉积速率 `R = Q·ΔC·0.1/2700·10`（m/yr）。
 - 有效时间 `T_eff = GeologicalTimeYears·CaveStrength·0.02`；石钟乳长度 `L_s = R·T_eff`、石笋高度 `0.8·L_s`；`L_s + 0.8L_s ≥ H` 时形成石柱（`r = √(V/(πH))`），否则洞顶以下 `L_s` 与洞底以上 `0.8L_s` 内充填次生方解石（`VoxelMaterials.Calcite`）。
 
-#### 4.5.2 `AbrasionPhysics` / `AeolianAbrasionProcess`（`terrain.voxel.abrasion` v1）
+#### 4.5.2 `AbrasionPhysics` / `AeolianAbrasionProcess`（`terrain.voxel.abrasion` v2）
 
 - 跃移通量 `q(h) = q0·exp(−h/0.35 m)`；磨蚀速率 `= 2e-10·q(h)·(1−hardness)²·(0.5+defect)·秒/年`（m/yr），`defect` 为区域断层节理密度；有效时间 `GeologicalTimeYears·0.01`。
 - 体素过程仅作用于干旱区（湿度 < 0.45）近地面（区域地表以上 −1..3 m）实体：上风邻列为空时形成迎风面，沿风向统计暴露深度，磨蚀深度大于距迎风面距离时侵蚀为空气；`SimulateOutcrop` 二维模拟验证高度衰减通量 + 硬帽软基产生悬挑。

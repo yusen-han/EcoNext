@@ -6,7 +6,7 @@ public sealed class RegionInitializationProcess : IRegionScaleProcess
     /// <inheritdoc/>
     public string Id => "terrain.region.initialize";
     /// <inheritdoc/>
-    public int Version => 4;
+    public int Version => 5;
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["region.initialized"];
 
@@ -31,23 +31,23 @@ public sealed class RegionInitializationProcess : IRegionScaleProcess
                     Tectonics = world.SampleTectonics(worldX, worldY),
                     Climate = climate
                 });
-                grid.BaseElevation[index] = (float)macro.InitialElevationMeters;
-                grid.Elevation[index] = (float)macro.InitialElevationMeters;
-                grid.Hardness[index] = (float)geology.Hardness;
-                grid.Solubility[index] = (float)geology.Solubility;
-                grid.TalusAngleDegrees[index] = (float)geology.TalusAngleDegrees;
-                grid.StratigraphicCoordinate[index] = (float)geology.StratigraphicCoordinate;
+                grid.BaseElevation[index] = (double)macro.InitialElevationMeters;
+                grid.Elevation[index] = (double)macro.InitialElevationMeters;
+                grid.Hardness[index] = (double)geology.Hardness;
+                grid.Solubility[index] = (double)geology.Solubility;
+                grid.TalusAngleDegrees[index] = (double)geology.TalusAngleDegrees;
+                grid.StratigraphicCoordinate[index] = (double)geology.StratigraphicCoordinate;
                 grid.BedrockMaterialId[index] = geology.BedrockMaterialId;
-                grid.SedimentGrainSize[index] = (float)geology.SedimentGrainSizeMeters;
-                grid.Precipitation[index] = (float)climate.PrecipitationMillimetersPerYear;
-                grid.Temperature[index] = (float)climate.TemperatureCelsius;
-                grid.Evaporation[index] = (float)climate.EvaporationMillimetersPerYear;
-                grid.Permeability[index] = (float)geology.Permeability;
-                grid.FractureDensity[index] = (float)geology.FractureDensity;
-                grid.BurialTemperature[index] = (float)geology.BurialTemperatureCelsius;
-                grid.ThermalMaturity[index] = (float)geology.ThermalMaturity;
-                grid.WaterTable[index] = (float)macro.InitialElevationMeters;
-                grid.WaterSurface[index] = (float)macro.InitialElevationMeters;
+                grid.SedimentGrainSize[index] = (double)geology.SedimentGrainSizeMeters;
+                grid.Precipitation[index] = (double)climate.PrecipitationMillimetersPerYear;
+                grid.Temperature[index] = (double)climate.TemperatureCelsius;
+                grid.Evaporation[index] = (double)climate.EvaporationMillimetersPerYear;
+                grid.Permeability[index] = (double)geology.Permeability;
+                grid.FractureDensity[index] = (double)geology.FractureDensity;
+                grid.BurialTemperature[index] = (double)geology.BurialTemperatureCelsius;
+                grid.ThermalMaturity[index] = (double)geology.ThermalMaturity;
+                grid.WaterTable[index] = (double)macro.InitialElevationMeters;
+                grid.WaterSurface[index] = (double)macro.InitialElevationMeters;
             }
         });
     }

@@ -10,7 +10,7 @@ public sealed class IsostasyProcess : IIsostasyProcess
     /// <inheritdoc/>
     public string Id => "terrain.geology.isostasy";
     /// <inheritdoc/>
-    public int Version => 3;
+    public int Version => 4;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.hydrology.surface"];
     /// <inheritdoc/>
@@ -58,7 +58,7 @@ public sealed class IsostasyProcess : IIsostasyProcess
                 var worldX = grid.GlobalSampleX(x) * spacing;
                 var macro = context.World.SampleMacro(worldX, worldY);
                 var root = macro.CrustalThicknessMeters * crustDensity / (mantleDensity - crustDensity);
-                grid.CrustalRootMeters[index] = (float)Math.Max(0, root);
+                grid.CrustalRootMeters[index] = (double)Math.Max(0, root);
             }
         });
 
@@ -73,15 +73,15 @@ public sealed class IsostasyProcess : IIsostasyProcess
                 var w = deflection[index];
                 if (!double.IsFinite(w)) w = 0;
                 var delta = w - grid.IsostaticAdjustmentMeters[index];
-                grid.IsostaticAdjustmentMeters[index] = (float)w;
+                grid.IsostaticAdjustmentMeters[index] = (double)w;
                 if (!grid.IsCore(x, y)) continue;
-                // 向下挠曲为正：地表高程与水面同步调整，水深按写入的 float 场重算，避免 double/float 舍入残留微量水深。
+                // 向下挠曲为正：地表高程与水面同步调整，水深按写入的 double 场重算，避免 double/double 舍入残留微量水深。
                 var adjusted = Math.Clamp(grid.Elevation[index] - delta, minimum, maximum);
-                var elevation = (float)adjusted;
+                var elevation = (double)adjusted;
                 grid.Elevation[index] = elevation;
-                grid.WaterSurface[index] = (float)Math.Max(adjusted, grid.WaterSurface[index] - delta);
-                grid.WaterDepth[index] = Math.Max(0f, grid.WaterSurface[index] - elevation);
-                grid.WaterTable[index] = (float)(grid.WaterTable[index] - delta);
+                grid.WaterSurface[index] = (double)Math.Max(adjusted, grid.WaterSurface[index] - delta);
+                grid.WaterDepth[index] = Math.Max(0.0, grid.WaterSurface[index] - elevation);
+                grid.WaterTable[index] = (double)(grid.WaterTable[index] - delta);
             }
         });
     }

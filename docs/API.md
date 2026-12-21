@@ -141,7 +141,7 @@ public static TerrainWorld Create(
 ### VoxelVolume / VoxelCell
 
 - `VoxelVolume`：`SizeX/Y/Z`、`Origin`、体素尺寸、`Palette`、`Densities`、`MaterialIds`、`GetCell/GetDensity/GetMaterialId`（仅核心坐标 `0..Size−1`）。
-- `VoxelCell(float Density, ushort MaterialId)`。
+- `VoxelCell(double Density, ushort MaterialId)`。
 
 ### 材料表 `VoxelMaterials` / `MaterialPalette`
 
@@ -195,33 +195,33 @@ public static TerrainWorld Create(
 
 | 契约 | 层级 | 默认实现 | Id / Version |
 | --- | --- | --- | --- |
-| `IMacroTerrainModel` | 世界 | `ContinuousMacroTerrainModel` | `terrain.macro.continuous` v8 |
-| `ITectonicModel` + `ITectonicProcess` | 世界 | `PlateTectonicsModel` | `terrain.tectonic.plates` v3 |
-| `IGeologyModel` | 世界 | `LayeredGeologyModel` | `terrain.geology.layered` v5 |
-| `IAtmosphereModel` | 世界 | `AnalyticAtmosphereModel` | `terrain.atmosphere.analytic` v4 |
-| `IOceanCirculationModel` | 世界 | `AnalyticOceanCirculationModel` | `terrain.ocean.analytic` v3 |
-| `IClimateModel` | 世界 | `AnalyticClimateModel` | `terrain.climate.analytic` v6 |
-| `IGroundwaterModel` | 世界 | `AnalyticGroundwaterModel` | `terrain.groundwater.analytic` v1 |
-| `IVolcanicProcess` | 区域 | `MagmaEruptionProcess` | `terrain.volcanic.eruption` v2 |
-| `IRegionScaleProcess`（初始化） | 区域 | `RegionInitializationProcess` | `terrain.region.initialize` v4 |
-| `IFluvialErosionProcess` + `ISedimentTransportProcess` | 区域 | `FluvialErosionProcess` | `terrain.erosion.fluvial` v9 |
-| `IMassWastingProcess` | 区域 | `MassWastingProcess` | `terrain.erosion.mass_wasting` v6 |
-| `ICoastalProcess` | 区域 | `CoastalErosionProcess` | `terrain.coastal.marine` v6 |
-| `IGlacialProcess` | 区域 | `GlacialErosionProcess` | `terrain.glacial.ice` v5 |
-| `IAeolianProcess` | 区域 | `AeolianErosionProcess` | `terrain.erosion.aeolian` v5 |
-| `IGroundwaterModel` 区域过程 | 区域 | `GroundwaterProcess` | `terrain.groundwater.recharge` v5 |
-| `ISurfaceHydrologyModel` | 区域 | `SurfaceHydrologyProcess` | `terrain.hydrology.surface` v12 |
-| `IIsostasyProcess` | 区域 | `IsostasyProcess` | `terrain.geology.isostasy` v3 |
-| 土壤雏形 | 区域 | `SoilProcess` | `terrain.soil.genesis` v2 |
-| 河曲迁移 | 区域 | `MeanderMigrationProcess` | `terrain.hydrology.meander` v1 |
-| 地表环境场 | 区域 | `EnvironmentProcess` | `terrain.environment.fields` v1 |
-| `IVoxelScaleProcess` + `IVoxelSampleProcess`（密度） | 体素 | `VoxelDensityProcess` | `terrain.voxel.density` v5 |
-| `ISoilFormationProcess` + `IVoxelSampleProcess`（材料） | 体素 | `VoxelMaterialProcess` | `terrain.voxel.material` v11 |
-| `IChemicalWeatheringProcess` + `IVoxelSampleProcess` | 体素 | `KarstChemicalWeatheringProcess` | `terrain.voxel.karst` v6 |
-| `IVoxelScaleProcess` + `IVoxelSampleProcess`（洞穴次生沉积） | 体素 | `SpeleothemProcess` | `terrain.voxel.speleothem` v1 |
-| `IVoxelScaleProcess` + `IVoxelSampleProcess`（风蚀磨蚀） | 体素 | `AeolianAbrasionProcess` | `terrain.voxel.abrasion` v1 |
+| `IMacroTerrainModel` | 世界 | `ContinuousMacroTerrainModel` | `terrain.macro.continuous` v9 |
+| `ITectonicModel` + `ITectonicProcess` | 世界 | `PlateTectonicsModel` | `terrain.tectonic.plates` v4 |
+| `IGeologyModel` | 世界 | `LayeredGeologyModel` | `terrain.geology.layered` v6 |
+| `IAtmosphereModel` | 世界 | `AnalyticAtmosphereModel` | `terrain.atmosphere.analytic` v5 |
+| `IOceanCirculationModel` | 世界 | `AnalyticOceanCirculationModel` | `terrain.ocean.analytic` v4 |
+| `IClimateModel` | 世界 | `AnalyticClimateModel` | `terrain.climate.analytic` v7 |
+| `IGroundwaterModel` | 世界 | `AnalyticGroundwaterModel` | `terrain.groundwater.analytic` v2 |
+| `IVolcanicProcess` | 区域 | `MagmaEruptionProcess` | `terrain.volcanic.eruption` v3 |
+| `IRegionScaleProcess`（初始化） | 区域 | `RegionInitializationProcess` | `terrain.region.initialize` v5 |
+| `IFluvialErosionProcess` + `ISedimentTransportProcess` | 区域 | `FluvialErosionProcess` | `terrain.erosion.fluvial` v10 |
+| `IMassWastingProcess` | 区域 | `MassWastingProcess` | `terrain.erosion.mass_wasting` v7 |
+| `ICoastalProcess` | 区域 | `CoastalErosionProcess` | `terrain.coastal.marine` v7 |
+| `IGlacialProcess` | 区域 | `GlacialErosionProcess` | `terrain.glacial.ice` v6 |
+| `IAeolianProcess` | 区域 | `AeolianErosionProcess` | `terrain.erosion.aeolian` v6 |
+| `IGroundwaterModel` 区域过程 | 区域 | `GroundwaterProcess` | `terrain.groundwater.recharge` v6 |
+| `ISurfaceHydrologyModel` | 区域 | `SurfaceHydrologyProcess` | `terrain.hydrology.surface` v13 |
+| `IIsostasyProcess` | 区域 | `IsostasyProcess` | `terrain.geology.isostasy` v4 |
+| 土壤雏形 | 区域 | `SoilProcess` | `terrain.soil.genesis` v3 |
+| 河曲迁移 | 区域 | `MeanderMigrationProcess` | `terrain.hydrology.meander` v2 |
+| 地表环境场 | 区域 | `EnvironmentProcess` | `terrain.environment.fields` v2 |
+| `IVoxelScaleProcess` + `IVoxelSampleProcess`（密度） | 体素 | `VoxelDensityProcess` | `terrain.voxel.density` v6 |
+| `ISoilFormationProcess` + `IVoxelSampleProcess`（材料） | 体素 | `VoxelMaterialProcess` | `terrain.voxel.material` v12 |
+| `IChemicalWeatheringProcess` + `IVoxelSampleProcess` | 体素 | `KarstChemicalWeatheringProcess` | `terrain.voxel.karst` v7 |
+| `IVoxelScaleProcess` + `IVoxelSampleProcess`（洞穴次生沉积） | 体素 | `SpeleothemProcess` | `terrain.voxel.speleothem` v2 |
+| `IVoxelScaleProcess` + `IVoxelSampleProcess`（风蚀磨蚀） | 体素 | `AeolianAbrasionProcess` | `terrain.voxel.abrasion` v2 |
 
-旧版 `VolcanicProcess`（`terrain.volcanic.arcs` v3，形态模板）不注册于默认管线，仅用于 `TerrainPipeline.CreateLegacyV03()` 兼容管线，能力标记 `UsesMorphologyTemplate = true`。
+旧版 `VolcanicProcess`（`terrain.volcanic.arcs` v4，形态模板）不注册于默认管线，仅用于 `TerrainPipeline.CreateLegacyV03()` 兼容管线，能力标记 `UsesMorphologyTemplate = true`。
 
 所有过程实现 `ITerrainProcess`：
 

@@ -378,14 +378,14 @@ public sealed class PhysicalWorldTests
     [TestMethod]
     public void RiverLongitudinalProfileIsConcaveAndFollowsHacksLawTrend()
     {
-        float[]? capturedElevation = null;
-        float[]? capturedFlow = null;
+        double[]? capturedElevation = null;
+        double[]? capturedFlow = null;
         var capturedSize = 0;
         var capturedSpacing = 16.0;
         var observer = new GridObserver(context =>
         {
-            capturedElevation = (float[])context.Grid.Elevation.Clone();
-            capturedFlow = (float[])context.Grid.Flow.Clone();
+            capturedElevation = (double[])context.Grid.Elevation.Clone();
+            capturedFlow = (double[])context.Grid.Flow.Clone();
             capturedSize = context.Grid.Size;
             capturedSpacing = context.World.Definition.SimulationVoxelSizeMeters;
         }, ["terrain.hydrology.surface"]);

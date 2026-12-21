@@ -10,7 +10,7 @@ public sealed class VolcanicProcess : IVolcanicProcess
     /// <inheritdoc/>
     public string Id => "terrain.volcanic.arcs";
     /// <inheritdoc/>
-    public int Version => 3;
+    public int Version => 4;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.region.initialize"];
     /// <inheritdoc/>
@@ -145,14 +145,14 @@ public sealed class VolcanicProcess : IVolcanicProcess
                 var added = elevation - grid.Elevation[index];
                 if (added <= 0) continue;
 
-                grid.Elevation[index] = (float)elevation;
-                grid.VolcanicThickness[index] += (float)added;
+                grid.Elevation[index] = (double)elevation;
+                grid.VolcanicThickness[index] += (double)added;
                 grid.BedrockMaterialId[index] = rock;
                 var properties = Lithology.Of(rock);
-                grid.Hardness[index] = (float)properties.Hardness;
-                grid.Solubility[index] = (float)properties.Solubility;
-                grid.TalusAngleDegrees[index] = (float)properties.TalusAngleDegrees;
-                grid.SedimentGrainSize[index] = (float)Math.Max(grid.SedimentGrainSize[index], properties.GrainSizeMeters);
+                grid.Hardness[index] = (double)properties.Hardness;
+                grid.Solubility[index] = (double)properties.Solubility;
+                grid.TalusAngleDegrees[index] = (double)properties.TalusAngleDegrees;
+                grid.SedimentGrainSize[index] = (double)Math.Max(grid.SedimentGrainSize[index], properties.GrainSizeMeters);
             }
         }
     }

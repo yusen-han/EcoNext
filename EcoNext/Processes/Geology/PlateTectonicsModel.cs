@@ -13,7 +13,7 @@ public sealed class PlateTectonicsModel : ITectonicModel, ITectonicProcess
     /// <inheritdoc/>
     public string Id => "terrain.tectonic.plates";
     /// <inheritdoc/>
-    public int Version => 3;
+    public int Version => 4;
     /// <inheritdoc/>
     public IReadOnlyList<string> ProvidedFields { get; } = ["field.tectonics"];
 

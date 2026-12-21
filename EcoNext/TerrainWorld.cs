@@ -308,7 +308,7 @@ public sealed class TerrainWorld : IDisposable
                 cell = process.Sample(context, cancellationToken);
                 context.SetPreviousCell(cell);
             }
-            if (!float.IsFinite(cell.Density) || !Pipeline.MaterialPalette.Contains(cell.MaterialId))
+            if (!double.IsFinite(cell.Density) || !Pipeline.MaterialPalette.Contains(cell.MaterialId))
                 throw new InvalidOperationException($"Invalid voxel data was generated for chunk {coordinate}.");
             return cell;
         }
@@ -336,7 +336,7 @@ public sealed class TerrainWorld : IDisposable
         }
         else if (!settings.ChunkCompressionEnabled)
         {
-            var densities = new float[cacheLength];
+            var densities = new double[cacheLength];
             var materials = new ushort[cacheLength];
             RunPerColumn(parallel, samples, options, (x, y) =>
             {
@@ -434,7 +434,7 @@ public sealed class TerrainWorld : IDisposable
     {
         for (var i = 0; i < context.Densities.Length; i++)
         {
-            if (!float.IsFinite(context.Densities[i]))
+            if (!double.IsFinite(context.Densities[i]))
                 throw new InvalidOperationException($"A non-finite density was generated for chunk {context.Coordinate}.");
             if (!context.Palette.Contains(context.MaterialIds[i]))
                 throw new InvalidOperationException($"An unknown material ID was generated for chunk {context.Coordinate}.");
@@ -494,9 +494,9 @@ public sealed class TerrainWorld : IDisposable
         // 气候场在区域尺度上平滑，按 2 格步长采样后双线性插值，兼顾精度与开销。
         const int step = 2;
         var nodes = (grid.Size - 1) / step + 1;
-        var nodePrecip = new float[nodes * nodes];
-        var nodeTemperature = new float[nodes * nodes];
-        var nodeEvaporation = new float[nodes * nodes];
+        var nodePrecip = new double[nodes * nodes];
+        var nodeTemperature = new double[nodes * nodes];
+        var nodeEvaporation = new double[nodes * nodes];
         Parallel.For(0, nodes, new ParallelOptions { CancellationToken = _disposeCancellation.Token }, ny =>
         {
             var y = Math.Min(grid.Size - 1, ny * step);
@@ -509,9 +509,9 @@ public sealed class TerrainWorld : IDisposable
                 var macro = WorldContext.SampleMacro(worldX, worldY);
                 var climate = WorldContext.SampleClimate(worldX, worldY, grid.Elevation[index], macro);
                 var node = nx + ny * nodes;
-                nodePrecip[node] = (float)climate.PrecipitationMillimetersPerYear;
-                nodeTemperature[node] = (float)climate.TemperatureCelsius;
-                nodeEvaporation[node] = (float)climate.EvaporationMillimetersPerYear;
+                nodePrecip[node] = (double)climate.PrecipitationMillimetersPerYear;
+                nodeTemperature[node] = (double)climate.TemperatureCelsius;
+                nodeEvaporation[node] = (double)climate.EvaporationMillimetersPerYear;
             }
         });
 
@@ -520,13 +520,13 @@ public sealed class TerrainWorld : IDisposable
             var ny = Math.Min(nodes - 2, y / step);
             var y0 = Math.Min(grid.Size - 1, ny * step);
             var y1 = Math.Min(grid.Size - 1, (ny + 1) * step);
-            var ty = y1 > y0 ? (y - y0) / (float)(y1 - y0) : 0f;
+            var ty = y1 > y0 ? (y - y0) / (double)(y1 - y0) : 0.0;
             for (var x = 0; x < grid.Size; x++)
             {
                 var nx = Math.Min(nodes - 2, x / step);
                 var x0 = Math.Min(grid.Size - 1, nx * step);
                 var x1 = Math.Min(grid.Size - 1, (nx + 1) * step);
-                var tx = x1 > x0 ? (x - x0) / (float)(x1 - x0) : 0f;
+                var tx = x1 > x0 ? (x - x0) / (double)(x1 - x0) : 0.0;
                 var a = nx + ny * nodes;
                 var b = nx + 1 + ny * nodes;
                 var c = nx + (ny + 1) * nodes;
@@ -539,7 +539,7 @@ public sealed class TerrainWorld : IDisposable
         });
     }
 
-    private static float Bilerp(float a, float b, float c, float d, float tx, float ty)
+    private static double Bilerp(double a, double b, double c, double d, double tx, double ty)
     {
         var top = a + (b - a) * tx;
         var bottom = c + (d - c) * tx;

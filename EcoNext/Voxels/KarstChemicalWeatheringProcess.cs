@@ -18,7 +18,7 @@ public sealed class KarstChemicalWeatheringProcess : IChemicalWeatheringProcess,
     /// <inheritdoc/>
     public string Id => "terrain.voxel.karst";
     /// <inheritdoc/>
-    public int Version => 6;
+    public int Version => 7;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.material"];
     /// <inheritdoc/>
@@ -105,8 +105,8 @@ public sealed class KarstChemicalWeatheringProcess : IChemicalWeatheringProcess,
         var criticalThickness = RockDensity * Gravity * halfSpan * halfSpan / TensileStrength;
         var roof = region.ElevationMeters - position.Z - ReferenceScaleMeters;
         if (roof < criticalThickness)
-            return new VoxelCell((float)(ReferenceScaleMeters * 0.2), geology.BedrockMaterialId);
-        return new VoxelCell((float)(-ReferenceScaleMeters * 0.25),
+            return new VoxelCell((double)(ReferenceScaleMeters * 0.2), geology.BedrockMaterialId);
+        return new VoxelCell((double)(-ReferenceScaleMeters * 0.25),
             belowWater ? VoxelMaterials.FreshWater : VoxelMaterials.Air);
     }
 }

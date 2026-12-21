@@ -9,16 +9,16 @@ public sealed class GroundwaterProcess : IRegionScaleProcess
 {
     private static readonly int[] DirectionX = [1, 1, 0, -1, -1, -1, 0, 1];
     private static readonly int[] DirectionY = [0, 1, 1, 1, 0, -1, -1, -1];
-    private const float EvaporationInfiltrationFactor = 0.35f;
-    private const float SecondsPerYear = 31557600f;
-    private const float MinimumConductivity = 1e-8f;   // m/s（致密花岗岩量级）
-    private const float MaximumConductivity = 1e-2f;   // m/s（砾石/强岩溶量级）
-    private const float MinimumSaturatedThickness = 2f; // m
+    private const double EvaporationInfiltrationFactor = 0.35;
+    private const double SecondsPerYear = 31557600.0;
+    private const double MinimumConductivity = 1e-8;   // m/s（致密花岗岩量级）
+    private const double MaximumConductivity = 1e-2;   // m/s（砾石/强岩溶量级）
+    private const double MinimumSaturatedThickness = 2.0; // m
 
     /// <inheritdoc/>
     public string Id => "terrain.groundwater.recharge";
     /// <inheritdoc/>
-    public int Version => 5;
+    public int Version => 6;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.glacial.ice"];
     /// <inheritdoc/>
@@ -33,23 +33,23 @@ public sealed class GroundwaterProcess : IRegionScaleProcess
         var settings = context.World.Definition.Settings;
         var size = grid.Size;
         var length = checked(size * size);
-        var seaLevel = (float)settings.SeaLevelMeters;
-        var spacing = (float)context.World.Definition.SimulationVoxelSizeMeters;
+        var seaLevel = (double)settings.SeaLevelMeters;
+        var spacing = (double)context.World.Definition.SimulationVoxelSizeMeters;
         var cellArea = spacing * spacing;
         var iterations = GeologicalTime.Iterations(settings, 60, 200);
 
-        var waterTable = new float[length];
-        var next = new float[length];
-        var infiltration = new float[length];
-        var conductivity = new float[length];
-        var transmissivity = new float[length];
+        var waterTable = new double[length];
+        var next = new double[length];
+        var infiltration = new double[length];
+        var conductivity = new double[length];
+        var transmissivity = new double[length];
 
         for (var i = 0; i < length; i++)
         {
             var elevation = grid.Elevation[i];
-            var permeability = Math.Clamp(grid.Permeability[i], 0.01f, 1f);
+            var permeability = Math.Clamp(grid.Permeability[i], 0.01, 1.0);
             // 渗透性 0..1 对数映射到水力传导系数 1e-8..1e-2 m/s（覆盖致密岩到砾石/岩溶）。
-            conductivity[i] = MinimumConductivity * (float)Math.Pow(MaximumConductivity / MinimumConductivity, permeability) * SecondsPerYear;
+            conductivity[i] = MinimumConductivity * (double)Math.Pow(MaximumConductivity / MinimumConductivity, permeability) * SecondsPerYear;
             if (elevation <= seaLevel)
             {
                 waterTable[i] = seaLevel;
@@ -57,32 +57,32 @@ public sealed class GroundwaterProcess : IRegionScaleProcess
                 continue;
             }
 
-            var humidity = Math.Clamp(grid.Precipitation[i] / 1100f, 0f, 1f);
+            var humidity = Math.Clamp(grid.Precipitation[i] / 1100.0, 0.0, 1.0);
             // 初始水位埋深随干旱度增大、随渗透性减小；迭代求解后自然趋于达西平衡。
-            var depthToWater = 4f + 160f * (float)Math.Pow(1 - humidity, 1.6) * (1 - 0.55f * permeability);
+            var depthToWater = 4.0 + 160.0 * (double)Math.Pow(1 - humidity, 1.6) * (1 - 0.55 * permeability);
             waterTable[i] = Math.Max(seaLevel, elevation - depthToWater);
             transmissivity[i] = conductivity[i] * Math.Max(MinimumSaturatedThickness, elevation - waterTable[i]);
 
-            var potential = Math.Max(0f, grid.Precipitation[i] - EvaporationInfiltrationFactor * grid.Evaporation[i]) * 0.001f;
-            var thaw = 0.2f + 0.8f * (float)Noise.SmoothStep(-6, 4, grid.Temperature[i]);
-            float recharge;
+            var potential = Math.Max(0.0, grid.Precipitation[i] - EvaporationInfiltrationFactor * grid.Evaporation[i]) * 0.001;
+            var thaw = 0.2 + 0.8 * (double)Noise.SmoothStep(-6, 4, grid.Temperature[i]);
+            double recharge;
             if (settings.PhysicalHydrologyEnabled)
             {
                 // Green-Ampt 入渗：饱和导水率由渗透性给出，吸力水头随细粒含量增大，亏缺取 0.25。
                 var saturatedConductivity = conductivity[i] / SecondsPerYear;
-                var grain = Math.Clamp(grid.SedimentGrainSize[i], 0.0002f, 0.02f);
-                var clayFraction = Noise.Clamp01(1 - grain / 0.002f);
+                var grain = Math.Clamp(grid.SedimentGrainSize[i], 0.0002, 0.02);
+                var clayFraction = Noise.Clamp01(1 - grain / 0.002);
                 var suctionHead = 0.05 + 0.25 * clayFraction;
                 var capacity = HydrologyPhysics.GreenAmptCumulativeInfiltration(saturatedConductivity, suctionHead, 0.25,
                     SecondsPerYear);
-                recharge = Math.Min(potential, (float)capacity) * thaw;
+                recharge = Math.Min(potential, (double)capacity) * thaw;
             }
             else
             {
-                recharge = potential * (0.08f + 0.35f * permeability) * thaw;
+                recharge = potential * (0.08 + 0.35 * permeability) * thaw;
             }
 
-            if (grid.GlacierThickness[i] > 1f) recharge *= 0.15f;
+            if (grid.GlacierThickness[i] > 1.0) recharge *= 0.15;
             infiltration[i] = recharge;
         }
 
@@ -107,7 +107,7 @@ public sealed class GroundwaterProcess : IRegionScaleProcess
                 var value = (tWest * waterTable[index - 1] + tEast * waterTable[index + 1] +
                              tSouth * waterTable[index - size] + tNorth * waterTable[index + size] +
                              infiltration[index] * cellArea) / denominator;
-                value = Math.Min(value, elevation - 0.5f);
+                value = Math.Min(value, elevation - 0.5);
                 value = Math.Max(value, seaLevel);
                 next[index] = value;
             }
@@ -123,7 +123,7 @@ public sealed class GroundwaterProcess : IRegionScaleProcess
             var water = waterTable[index];
             var saturatedThickness = Math.Max(MinimumSaturatedThickness, elevation - water);
             transmissivity[index] = conductivity[index] * saturatedThickness;
-            float steepest = 0;
+            double steepest = 0;
             if (elevation > seaLevel)
             {
                 for (var direction = 0; direction < 8; direction++)
@@ -132,7 +132,7 @@ public sealed class GroundwaterProcess : IRegionScaleProcess
                     var ny = y + DirectionY[direction];
                     if ((uint)nx >= (uint)size || (uint)ny >= (uint)size) continue;
                     var neighbor = nx + ny * size;
-                    var distance = (direction & 1) == 0 ? spacing : spacing * 1.41421356f;
+                    var distance = (direction & 1) == 0 ? spacing : spacing * 1.41421356;
                     var drop = water - waterTable[neighbor];
                     if (drop <= 0) continue;
                     steepest = Math.Max(steepest, drop / distance);
@@ -146,5 +146,5 @@ public sealed class GroundwaterProcess : IRegionScaleProcess
         }
     }
 
-    private static float HarmonicMean(float a, float b) => a <= 0 || b <= 0 ? 0 : 2 * a * b / (a + b);
+    private static double HarmonicMean(double a, double b) => a <= 0 || b <= 0 ? 0 : 2 * a * b / (a + b);
 }

@@ -187,60 +187,60 @@ internal sealed class TerrainRegionData
     public int Size { get; }
     public RegionBoundaryState Boundaries { get; }
     public RegionMassBalance MassBalance { get; }
-    public float[] Elevation { get; }
-    public float[] WaterSurface { get; }
-    public float[] WaterDepth { get; }
-    public float[] Flow { get; }
-    public float[] GlacierThickness { get; }
-    public float[] VolcanicThickness { get; }
-    public float[] Evaporation { get; }
-    public float[] Permeability { get; }
-    public float[] WaterTable { get; }
-    public float[] Infiltration { get; }
-    public float[] WindDeposit { get; }
-    public float[] FractureDensity { get; }
-    public float[] IsostaticAdjustment { get; }
-    public float[] CrustalRoot { get; }
-    public float[] BurialTemperature { get; }
-    public float[] ThermalMaturity { get; }
-    public float[] SoilMoisture { get; }
-    public float[] SoilOrganicMatter { get; }
-    public float[] SoilSalinity { get; }
-    public float[] WeatheringIndex { get; }
-    public float[] SoilDepthMeters { get; }
-    public float[] SandFraction { get; }
-    public float[] SiltFraction { get; }
-    public float[] ClayFraction { get; }
-    public float[] BulkDensityKgPerCubicMeter { get; }
-    public float[] SoilPh { get; }
-    public float[] CationExchangeCapacityCmolPerKilogram { get; }
-    public float[] TotalNitrogenGramsPerKilogram { get; }
-    public float[] AvailablePhosphorusMilligramsPerKilogram { get; }
-    public float[] AvailablePotassiumMilligramsPerKilogram { get; }
-    public float[] WiltingPoint { get; }
-    public float[] FieldCapacity { get; }
-    public float[] SaturationMoisture { get; }
-    public float[] WaterTableDepthMeters { get; }
-    public float[] DrainageIndex { get; }
-    public float[] NearSurfaceTemperatureCelsius { get; }
-    public float[] GrowingDegreeDays { get; }
-    public float[] FrostFreeDays { get; }
-    public float[] MinimumTemperatureCelsius { get; }
-    public float[] SolarIllumination { get; }
-    public float[] WindSpeedMetersPerSecond { get; }
-    public float[] WindExposure { get; }
-    public float[] SurfaceStability { get; }
-    public float[] SaltInputRate { get; }
-    public float[] SaltLeachingRate { get; }
-    public float[] SaltStorageChangeRate { get; }
-    public float[] Hardness { get; }
-    public float[] Solubility { get; }
-    public float[] TalusAngle { get; }
-    public float[] StratigraphicCoordinate { get; }
+    public double[] Elevation { get; }
+    public double[] WaterSurface { get; }
+    public double[] WaterDepth { get; }
+    public double[] Flow { get; }
+    public double[] GlacierThickness { get; }
+    public double[] VolcanicThickness { get; }
+    public double[] Evaporation { get; }
+    public double[] Permeability { get; }
+    public double[] WaterTable { get; }
+    public double[] Infiltration { get; }
+    public double[] WindDeposit { get; }
+    public double[] FractureDensity { get; }
+    public double[] IsostaticAdjustment { get; }
+    public double[] CrustalRoot { get; }
+    public double[] BurialTemperature { get; }
+    public double[] ThermalMaturity { get; }
+    public double[] SoilMoisture { get; }
+    public double[] SoilOrganicMatter { get; }
+    public double[] SoilSalinity { get; }
+    public double[] WeatheringIndex { get; }
+    public double[] SoilDepthMeters { get; }
+    public double[] SandFraction { get; }
+    public double[] SiltFraction { get; }
+    public double[] ClayFraction { get; }
+    public double[] BulkDensityKgPerCubicMeter { get; }
+    public double[] SoilPh { get; }
+    public double[] CationExchangeCapacityCmolPerKilogram { get; }
+    public double[] TotalNitrogenGramsPerKilogram { get; }
+    public double[] AvailablePhosphorusMilligramsPerKilogram { get; }
+    public double[] AvailablePotassiumMilligramsPerKilogram { get; }
+    public double[] WiltingPoint { get; }
+    public double[] FieldCapacity { get; }
+    public double[] SaturationMoisture { get; }
+    public double[] WaterTableDepthMeters { get; }
+    public double[] DrainageIndex { get; }
+    public double[] NearSurfaceTemperatureCelsius { get; }
+    public double[] GrowingDegreeDays { get; }
+    public double[] FrostFreeDays { get; }
+    public double[] MinimumTemperatureCelsius { get; }
+    public double[] SolarIllumination { get; }
+    public double[] WindSpeedMetersPerSecond { get; }
+    public double[] WindExposure { get; }
+    public double[] SurfaceStability { get; }
+    public double[] SaltInputRate { get; }
+    public double[] SaltLeachingRate { get; }
+    public double[] SaltStorageChangeRate { get; }
+    public double[] Hardness { get; }
+    public double[] Solubility { get; }
+    public double[] TalusAngle { get; }
+    public double[] StratigraphicCoordinate { get; }
     public ushort[] BedrockMaterialId { get; }
-    public float[] GrainSize { get; }
-    public float[] Precipitation { get; }
-    public float[] Temperature { get; }
+    public double[] GrainSize { get; }
+    public double[] Precipitation { get; }
+    public double[] Temperature { get; }
 
     public static TerrainRegionData FromContext(RegionScaleContext context) => new(context);
 
@@ -301,9 +301,9 @@ internal sealed class TerrainRegionData
         };
     }
 
-    private static float[] Copy(float[] source, RegionGrid grid)
+    private static double[] Copy(double[] source, RegionGrid grid)
     {
-        var result = new float[grid.CoreSize * grid.CoreSize];
+        var result = new double[grid.CoreSize * grid.CoreSize];
         for (var y = 0; y < grid.CoreSize; y++)
         for (var x = 0; x < grid.CoreSize; x++)
             result[x + y * grid.CoreSize] = source[grid.CoreIndex(x, y)];

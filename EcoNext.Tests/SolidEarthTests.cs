@@ -107,8 +107,8 @@ public sealed class SolidEarthTests
             var pre = observed.PreIsostasyElevation[i];
             var load = pre - observed.BaseElevation[i];
             var w = observed.Adjustment[i];
-            Assert.IsTrue(float.IsFinite(load));
-            Assert.IsTrue(float.IsFinite(w));
+            Assert.IsTrue(double.IsFinite(load));
+            Assert.IsTrue(double.IsFinite(w));
             var infill = pre < settings.SeaLevelMeters ? IsostasyPhysics.WaterDensity : 0;
             var k = (settings.MantleDensityKgPerCubicMeter - infill) * IsostasyPhysics.Gravity;
             loadMoment += settings.CrustDensityKgPerCubicMeter * IsostasyPhysics.Gravity * load * area;
@@ -384,7 +384,7 @@ public sealed class SolidEarthTests
         for (var x = 0; x < core; x += 3)
         {
             var sample = world.Sampler.Sample(x, y);
-            var expected = Math.Max(0f, (float)(sample.WaterSurfaceElevationMeters - sample.ElevationMeters));
+            var expected = Math.Max(0.0, (double)(sample.WaterSurfaceElevationMeters - sample.ElevationMeters));
             Assert.AreEqual(expected, sample.WaterDepthMeters,
                 $"Inconsistent water depth at simulation cell ({x}, {y}).");
             if (sample.WaterDepthMeters == 0) dryCells++;
@@ -441,17 +441,17 @@ public sealed class SolidEarthTests
         return budget!;
     }
 
-    private sealed record IsostasySnapshot(float[] PreIsostasyElevation, float[] BaseElevation, float[] Adjustment,
-        float[] FinalElevation, float[] PreIsostasyElevationFull, float[] BaseElevationFull, float[] AdjustmentFull);
+    private sealed record IsostasySnapshot(double[] PreIsostasyElevation, double[] BaseElevation, double[] Adjustment,
+        double[] FinalElevation, double[] PreIsostasyElevationFull, double[] BaseElevationFull, double[] AdjustmentFull);
 
     private static IsostasySnapshot CaptureIsostasy(RegionScaleContext context)
     {
         var grid = context.Grid;
         var length = grid.CoreSize * grid.CoreSize;
-        var pre = new float[length];
-        var baseline = new float[length];
-        var adjustment = new float[length];
-        var final = new float[length];
+        var pre = new double[length];
+        var baseline = new double[length];
+        var adjustment = new double[length];
+        var final = new double[length];
         for (var y = 0; y < grid.CoreSize; y++)
         for (var x = 0; x < grid.CoreSize; x++)
         {
@@ -464,9 +464,9 @@ public sealed class SolidEarthTests
         }
 
         var fullLength = grid.Size * grid.Size;
-        var preFull = new float[fullLength];
-        var baseFull = new float[fullLength];
-        var adjustmentFull = new float[fullLength];
+        var preFull = new double[fullLength];
+        var baseFull = new double[fullLength];
+        var adjustmentFull = new double[fullLength];
         for (var i = 0; i < fullLength; i++)
         {
             preFull[i] = grid.Elevation[i] + grid.IsostaticAdjustmentMeters[i];

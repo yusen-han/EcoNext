@@ -3,15 +3,15 @@ namespace EcoNext;
 /// <summary>一个体素的密度与材料。</summary>
 /// <param name="Density">有符号密度；正值为实体，负值为非实体。</param>
 /// <param name="MaterialId">材料调色板中的材料 ID。</param>
-public readonly record struct VoxelCell(float Density, ushort MaterialId);
+public readonly record struct VoxelCell(double Density, ushort MaterialId);
 
 /// <summary>按 X 最快、Y 其次、Z 最后布局的只读三维体素数据视图。</summary>
 public sealed class VoxelVolume
 {
-    private readonly float[] _densities;
+    private readonly double[] _densities;
     private readonly ushort[] _materialIds;
 
-    internal VoxelVolume(float[] densities, ushort[] materialIds, int sizeX, int sizeY, int sizeZ,
+    internal VoxelVolume(double[] densities, ushort[] materialIds, int sizeX, int sizeY, int sizeZ,
         WorldPosition origin, double horizontalVoxelSize, double verticalVoxelSize, MaterialPalette palette)
     {
         _densities = densities;
@@ -40,7 +40,7 @@ public sealed class VoxelVolume
     /// <summary>获取体素使用的材料调色板。</summary>
     public MaterialPalette Palette { get; }
     /// <summary>获取连续密度数据。</summary>
-    public ReadOnlyMemory<float> Densities => _densities;
+    public ReadOnlyMemory<double> Densities => _densities;
     /// <summary>获取与密度一一对应的连续材料 ID 数据。</summary>
     public ReadOnlyMemory<ushort> MaterialIds => _materialIds;
 
@@ -52,7 +52,7 @@ public sealed class VoxelVolume
     }
 
     /// <summary>读取指定核心体素的密度。</summary>
-    public float GetDensity(int x, int y, int z) => _densities[GetIndex(x, y, z)];
+    public double GetDensity(int x, int y, int z) => _densities[GetIndex(x, y, z)];
     /// <summary>读取指定核心体素的材料 ID。</summary>
     public ushort GetMaterialId(int x, int y, int z) => _materialIds[GetIndex(x, y, z)];
 

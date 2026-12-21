@@ -11,7 +11,7 @@ public sealed class VoxelDensityProcess : IVoxelScaleProcess, IVoxelSampleProces
     /// <inheritdoc/>
     public string Id => "terrain.voxel.density";
     /// <inheritdoc/>
-    public int Version => 5;
+    public int Version => 6;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.hydrology.surface"];
     /// <inheritdoc/>
@@ -50,6 +50,6 @@ public sealed class VoxelDensityProcess : IVoxelScaleProcess, IVoxelSampleProces
         var density = baseDensity + detail * column.DensityAmplitude * attenuation;
         if (position.Z > settings.MaximumElevationMeters) density = Math.Min(density, -1);
         if (position.Z < settings.MinimumElevationMeters) density = Math.Max(density, 1);
-        return new VoxelCell((float)density, VoxelMaterials.Air);
+        return new VoxelCell((double)density, VoxelMaterials.Air);
     }
 }

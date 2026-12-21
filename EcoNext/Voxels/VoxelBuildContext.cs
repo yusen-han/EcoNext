@@ -3,7 +3,7 @@ namespace EcoNext;
 /// <summary>体素级过程读写单个区块及世界采样服务的构建上下文。</summary>
 public sealed class VoxelBuildContext
 {
-    private readonly float[] _densities;
+    private readonly double[] _densities;
     private readonly ushort[] _materialIds;
 
     internal VoxelBuildContext(TerrainWorld world, ChunkCoordinate coordinate)
@@ -16,7 +16,7 @@ public sealed class VoxelBuildContext
         HaloSize = 1;
         StorageSize = checked(CoreSize + 2 * HaloSize);
         var length = checked(StorageSize * StorageSize * StorageSize);
-        _densities = new float[length];
+        _densities = new double[length];
         _materialIds = new ushort[length];
         Palette = world.Pipeline.MaterialPalette;
     }
@@ -36,7 +36,7 @@ public sealed class VoxelBuildContext
     /// <summary>获取包含 halo 的存储区每轴体素数。</summary>
     public int StorageSize { get; }
     /// <summary>获取可写密度存储，布局为 X 最快、Y 其次、Z 最后。</summary>
-    public Span<float> Densities => _densities;
+    public Span<double> Densities => _densities;
     /// <summary>获取可写材料 ID 存储。</summary>
     public Span<ushort> MaterialIds => _materialIds;
 
@@ -63,11 +63,11 @@ public sealed class VoxelBuildContext
         WorldZ(storageZ));
 
     /// <summary>读取含 halo 存储坐标处的密度。</summary>
-    public float GetDensity(int x, int y, int z) => _densities[StorageIndex(x, y, z)];
+    public double GetDensity(int x, int y, int z) => _densities[StorageIndex(x, y, z)];
     /// <summary>读取含 halo 存储坐标处的材料 ID。</summary>
     public ushort GetMaterialId(int x, int y, int z) => _materialIds[StorageIndex(x, y, z)];
     /// <summary>写入含 halo 存储坐标处的密度。</summary>
-    public void SetDensity(int x, int y, int z, float value) => _densities[StorageIndex(x, y, z)] = value;
+    public void SetDensity(int x, int y, int z, double value) => _densities[StorageIndex(x, y, z)] = value;
     /// <summary>验证并写入含 halo 存储坐标处的材料 ID。</summary>
     public void SetMaterialId(int x, int y, int z, ushort value)
     {

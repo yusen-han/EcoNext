@@ -11,7 +11,7 @@ public sealed class MassWastingProcess : IMassWastingProcess
     /// <inheritdoc/>
     public string Id => "terrain.erosion.mass_wasting";
     /// <inheritdoc/>
-    public int Version => 6;
+    public int Version => 7;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.erosion.fluvial"];
     /// <inheritdoc/>
@@ -33,7 +33,7 @@ public sealed class MassWastingProcess : IMassWastingProcess
         var spacing = context.World.Definition.SimulationVoxelSizeMeters;
         var iterations = GeologicalTime.Iterations(settings, 40, 160);
         var stepYears = GeologicalTime.StepYears(settings, iterations);
-        var delta = new float[grid.Elevation.Length];
+        var delta = new double[grid.Elevation.Length];
         var size = grid.Size;
 
         for (var iteration = 0; iteration < iterations; iteration++)
@@ -47,7 +47,7 @@ public sealed class MassWastingProcess : IMassWastingProcess
                 var index = grid.Index(x, y);
                 var diffusivity = BaseDiffusivity * (1 - 0.5 * grid.Hardness[index]) *
                                   (0.5 + grid.Permeability[index]);
-                var rate = (float)Math.Min(0.2, diffusivity * stepYears / (spacing * spacing));
+                var rate = (double)Math.Min(0.2, diffusivity * stepYears / (spacing * spacing));
                 var laplacian = grid.Elevation[index - 1] + grid.Elevation[index + 1] +
                                 grid.Elevation[index - size] + grid.Elevation[index + size] -
                                 4 * grid.Elevation[index];
@@ -70,7 +70,7 @@ public sealed class MassWastingProcess : IMassWastingProcess
         ApplyBoundaryBlend(context);
     }
 
-    private static void Transfer(RegionGrid grid, float[] delta, int a, int b, double spacing)
+    private static void Transfer(RegionGrid grid, double[] delta, int a, int b, double spacing)
     {
         var difference = grid.Elevation[a] - grid.Elevation[b];
         var high = a;
@@ -85,7 +85,7 @@ public sealed class MassWastingProcess : IMassWastingProcess
         var stableDifference = Math.Tan(angle) * spacing;
         var excess = difference - stableDifference;
         if (excess <= 0) return;
-        var amount = (float)(excess * 0.16 * (1 - grid.Hardness[high] * 0.35));
+        var amount = (double)(excess * 0.16 * (1 - grid.Hardness[high] * 0.35));
         delta[high] -= amount;
         delta[low] += amount;
     }
@@ -102,7 +102,7 @@ public sealed class MassWastingProcess : IMassWastingProcess
             var weight = Noise.SmoothStep(0, transition, distance);
             var index = grid.CoreIndex(x, y);
             var before = grid.Elevation[index];
-            var after = (float)Noise.Lerp(grid.BaseElevation[index], before, weight);
+            var after = (double)Noise.Lerp(grid.BaseElevation[index], before, weight);
             grid.Elevation[index] = after;
             adjustment += after - before;
         }

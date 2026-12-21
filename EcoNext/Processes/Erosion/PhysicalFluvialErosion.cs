@@ -38,24 +38,24 @@ internal static class PhysicalFluvialErosion
         var grid = context.Grid;
         var size = grid.Size;
         var length = checked(size * size);
-        var spacing = (float)context.World.Definition.SimulationVoxelSizeMeters;
-        var seaLevel = (float)settings.SeaLevelMeters;
+        var spacing = (double)context.World.Definition.SimulationVoxelSizeMeters;
+        var seaLevel = (double)settings.SeaLevelMeters;
         var cellArea = spacing * spacing;
         var totalIterations = GeologicalTime.Iterations(settings, 40, 160);
         var rounds = Math.Max(1, context.CouplingRounds);
         var iterations = Math.Max(1, (int)Math.Round(totalIterations / (double)rounds));
-        var stepYears = (float)(settings.GeologicalTimeYears / Math.Max(1, iterations * rounds));
+        var stepYears = (double)(settings.GeologicalTimeYears / Math.Max(1, iterations * rounds));
 
-        var elevation = new float[length];
+        var elevation = new double[length];
         Array.Copy(grid.Elevation, elevation, length);
-        var filled = new float[length];
+        var filled = new double[length];
         var receiver = new int[length];
         var order = new int[length];
         var accumulation = new double[length];
         var fluxFine = new double[length];
         var fluxCoarse = new double[length];
-        var runoffRate = new float[length];
-        var bedFineShare = new float[length];
+        var runoffRate = new double[length];
+        var bedFineShare = new double[length];
         var normalDischarge = new double[length];
         var normalSlope = new double[length];
         var normalDepth = new double[length];
@@ -63,15 +63,15 @@ internal static class PhysicalFluvialErosion
 
         for (var i = 0; i < length; i++)
         {
-            var surfaceRunoff = Math.Max(0f, grid.Precipitation[i] - 0.55f * grid.Evaporation[i]) * 0.001f;
+            var surfaceRunoff = Math.Max(0.0, grid.Precipitation[i] - 0.55 * grid.Evaporation[i]) * 0.001;
             runoffRate[i] = surfaceRunoff;
-            var grain = Math.Clamp(grid.SedimentGrainSize[i], 0.0001f, 0.05f);
-            bedFineShare[i] = (float)Noise.SmoothStep(0.004, 0.0004, grain);
+            var grain = Math.Clamp(grid.SedimentGrainSize[i], 0.0001, 0.05);
+            bedFineShare[i] = (double)Noise.SmoothStep(0.004, 0.0004, grain);
         }
 
         double eroded = 0, deposited = 0, exported = 0, suspended = 0;
         var seen = new bool[length];
-        var queue = new PriorityQueue<int, float>(length);
+        var queue = new PriorityQueue<int, double>(length);
         var sortScratch = new int[length];
         var workers = Math.Max(1, System.Environment.ProcessorCount);
         var chunkLanes = Math.Max(2048, ((length / (workers * 4) + 3) / 4) * 4);
@@ -94,7 +94,7 @@ internal static class PhysicalFluvialErosion
                 var drop = target >= 0 ? filled[cell] - filled[target] : 0;
                 var slope = target >= 0 ? Math.Max(0, drop) / spacing : 0;
                 var discharge = accumulation[cell] * runoffRate[cell] / SecondsPerYear;
-                normalDischarge[cell] = discharge > 0 && slope > 1e-5f ? discharge : 0;
+                normalDischarge[cell] = discharge > 0 && slope > 1e-5 ? discharge : 0;
                 normalSlope[cell] = slope;
             }
 
@@ -125,7 +125,7 @@ internal static class PhysicalFluvialErosion
                 var actualDrop = target >= 0 ? elevation[cell] - elevation[target] : 0;
 
                 // 当地流量（m³/s）与 Manning 正常水深 → 边界剪应力，用于 Shields 起动判别。
-                if (target >= 0 && slope > 1e-5f && elevation[cell] > seaLevel)
+                if (target >= 0 && slope > 1e-5 && elevation[cell] > seaLevel)
                 {
                     var hardness = grid.Hardness[cell];
                     var fractureFactor = settings.FractureAnisotropyEnabled ? 1.0 + 0.6 * grid.FractureDensity[cell] : 1.0;
@@ -150,7 +150,7 @@ internal static class PhysicalFluvialErosion
                         var deposit = Math.Min(excess * stepYears / cellArea, Math.Max(0, actualDrop) * 0.5);
                         if (deposit > 0)
                         {
-                            elevation[cell] += (float)deposit;
+                            elevation[cell] += (double)deposit;
                             deposited += deposit * cellArea;
                             fluxFine[cell] -= deposit * cellArea / Math.Max(1e-6, stepYears);
                         }
@@ -163,14 +163,14 @@ internal static class PhysicalFluvialErosion
                         var deposit = Math.Min(excess * stepYears / cellArea, Math.Max(0, actualDrop) * 0.5);
                         if (deposit > 0)
                         {
-                            elevation[cell] += (float)deposit;
+                            elevation[cell] += (double)deposit;
                             deposited += deposit * cellArea;
                             fluxCoarse[cell] -= deposit * cellArea / Math.Max(1e-6, stepYears);
                         }
                     }
 
                     // 侵蚀（河流功率）：仅当来沙低于能力且存在实际高差。
-                    if (actualDrop > 0.01f)
+                    if (actualDrop > 0.01)
                     {
                         var power = erodibility * sqrtAccumulation * Math.Pow(slope, ExponentN);
                         var depthTotal = Math.Min(power * stepYears, CourantLimit * actualDrop);
@@ -180,7 +180,7 @@ internal static class PhysicalFluvialErosion
                         depthTotal = Math.Min(depthTotal, deficit);
                         if (depthTotal > 0)
                         {
-                            elevation[cell] -= (float)depthTotal;
+                            elevation[cell] -= (double)depthTotal;
                             eroded += depthTotal * cellArea;
                             var finePortion = deficit > 0 ? depthTotal * (deficitFine / deficit) : depthTotal * fineShare;
                             var coarsePortion = depthTotal - finePortion;
@@ -209,8 +209,8 @@ internal static class PhysicalFluvialErosion
         context.MassBalance = new RegionMassBalance(eroded, deposited, exported, suspended, 0, residual);
     }
 
-    private static void FillDepressions(float[] elevation, float[] filled, int size, bool[] seen,
-        PriorityQueue<int, float> queue, CancellationToken cancellationToken)
+    private static void FillDepressions(double[] elevation, double[] filled, int size, bool[] seen,
+        PriorityQueue<int, double> queue, CancellationToken cancellationToken)
     {
         Array.Clear(seen);
         queue.Clear();
@@ -237,20 +237,20 @@ internal static class PhysicalFluvialErosion
                 var next = nx + ny * size;
                 if (seen[next]) continue;
                 seen[next] = true;
-                filled[next] = Math.Max(elevation[next], filled[current] + 1e-4f);
+                filled[next] = Math.Max(elevation[next], filled[current] + 1e-4);
                 queue.Enqueue(next, filled[next]);
             }
         }
     }
 
-    private static void ComputeReceivers(float[] filled, int[] receiver, int size)
+    private static void ComputeReceivers(double[] filled, int[] receiver, int size)
     {
         for (var y = 0; y < size; y++)
         for (var x = 0; x < size; x++)
         {
             var cell = x + y * size;
             var best = -1;
-            var lowest = filled[cell] - 1e-6f;
+            var lowest = filled[cell] - 1e-6;
             for (var direction = 0; direction < 8; direction++)
             {
                 var nx = x + DirectionX[direction];
@@ -268,7 +268,7 @@ internal static class PhysicalFluvialErosion
         }
     }
 
-    private static void BuildOrder(float[] filled, int[] order, int[] scratch, int size)
+    private static void BuildOrder(double[] filled, int[] order, int[] scratch, int size)
     {
         var length = order.Length;
         for (var i = 0; i < length; i++) order[i] = i;
@@ -276,7 +276,7 @@ internal static class PhysicalFluvialErosion
         var source = order;
         var destination = scratch;
         Span<int> counts = stackalloc int[256];
-        for (var pass = 0; pass < 4; pass++)
+        for (var pass = 0; pass < 8; pass++)
         {
             var shift = pass * 8;
             counts.Clear();
@@ -302,15 +302,15 @@ internal static class PhysicalFluvialErosion
         if (!ReferenceEquals(source, order)) Array.Copy(source, order, length);
     }
 
-    private static uint DescendingSortKey(float value)
+    private static ulong DescendingSortKey(double value)
     {
-        var bits = BitConverter.SingleToUInt32Bits(value);
-        if (bits == 0x80000000u) bits = 0;
-        var ascending = (bits & 0x80000000u) != 0 ? ~bits : bits | 0x80000000u;
+        var bits = (ulong)BitConverter.DoubleToInt64Bits(value);
+        if (bits == 0x8000000000000000UL) bits = 0;
+        var ascending = (bits & 0x8000000000000000UL) != 0 ? ~bits : bits | 0x8000000000000000UL;
         return ~ascending;
     }
 
-    private static void ComputeAccumulation(double[] accumulation, float[] filled, int[] order, int size, double spacing)
+    private static void ComputeAccumulation(double[] accumulation, double[] filled, int[] order, int size, double spacing)
     {
         var length = accumulation.Length;
         for (var i = 0; i < length; i++) accumulation[i] = spacing * spacing;
@@ -334,7 +334,7 @@ internal static class PhysicalFluvialErosion
 
                 var next = nx + ny * size;
                 var drop = elevation - filled[next];
-                if (drop <= 1e-6f)
+                if (drop <= 1e-6)
                 {
                     weights[direction] = 0;
                     continue;

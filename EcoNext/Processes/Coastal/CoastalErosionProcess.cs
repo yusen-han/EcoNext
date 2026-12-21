@@ -9,7 +9,7 @@ namespace EcoNext.Processes;
 public sealed class CoastalErosionProcess : ICoastalProcess
 {
     private const int OpennessRadius = 2;
-    private const float OpennessThreshold = 0.08f;
+    private const double OpennessThreshold = 0.08;
     private const double WaterDensity = 1025;
     private const double Gravity = 9.81;
     private const double SecondsPerYear = 31557600;
@@ -20,7 +20,7 @@ public sealed class CoastalErosionProcess : ICoastalProcess
     /// <inheritdoc/>
     public string Id => "terrain.coastal.marine";
     /// <inheritdoc/>
-    public int Version => 6;
+    public int Version => 7;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.erosion.mass_wasting"];
     /// <inheritdoc/>
@@ -47,16 +47,16 @@ public sealed class CoastalErosionProcess : ICoastalProcess
         var definition = world.Definition;
         var settings = definition.Settings;
         var seaLevel = settings.SeaLevelMeters;
-        var vertical = 16.0f;
-        var spacing = (float)definition.SimulationVoxelSizeMeters;
+        var vertical = 16.0;
+        var spacing = (double)definition.SimulationVoxelSizeMeters;
         var size = grid.Size;
         var halo = grid.HaloSize;
         var ocean = world.OceanCirculation;
         var durationYears = 30.0 * Math.Sqrt(GeologicalTime.Scale(settings));
 
-        var upper = (float)(seaLevel + 1.5 * vertical);
-        var lower = (float)(seaLevel - 2.0 * vertical);
-        var elevation = new float[size * size];
+        var upper = (double)(seaLevel + 1.5 * vertical);
+        var lower = (double)(seaLevel - 2.0 * vertical);
+        var elevation = new double[size * size];
         Array.Copy(grid.Elevation, elevation, elevation.Length);
 
         for (var y = halo; y < halo + grid.CoreSize; y++)
@@ -82,7 +82,7 @@ public sealed class CoastalErosionProcess : ICoastalProcess
                     if (elevation[nx + ny * size] < seaLevel) water++;
                 }
 
-                var openness = total > 0 ? water / (float)total : 0f;
+                var openness = total > 0 ? water / (double)total : 0.0;
                 if (openness < OpennessThreshold) continue;
 
                 var worldX = definition.GetWorldX(grid.GlobalSampleX(x));
@@ -98,11 +98,11 @@ public sealed class CoastalErosionProcess : ICoastalProcess
                     {
                         wind = atmosphere.WindMetersPerSecond;
                         windSpeed = Math.Max(2.0, wind.Length());
-                        if (windSpeed > 0.01f) wind /= (float)windSpeed;
+                        if (windSpeed > 0.01) wind /= (float)windSpeed;
                     }
                 }
 
-                var currentSpeed = 0f;
+                var currentSpeed = 0.0;
                 if (ocean is not null)
                 {
                     var current = ocean.Sample(new WorldPosition(worldX, worldY, seaLevel), 0, definition);
@@ -110,7 +110,7 @@ public sealed class CoastalErosionProcess : ICoastalProcess
                 }
 
                 // SMB 风浪公式：gH/U² = 0.283·tanh(0.4·(gF/U²)^0.75)，gT/(2πU) = 1.2·tanh(0.077·(gF/U²)^0.25)。
-                var fetch = FetchMeters * Math.Max(0.15f, openness);
+                var fetch = FetchMeters * Math.Max(0.15, openness);
                 var dimensionlessFetch = Gravity * fetch / (windSpeed * windSpeed);
                 var waveHeight = 0.283 * windSpeed * windSpeed / Gravity *
                                  Math.Tanh(0.4 * Math.Pow(dimensionlessFetch, 0.75));
@@ -125,17 +125,17 @@ public sealed class CoastalErosionProcess : ICoastalProcess
                 var up = elevation[x + Math.Min(size - 1, y + 1) * size];
                 var normalX = -(right - left);
                 var normalY = -(up - down);
-                var normalLength = MathF.Sqrt(normalX * normalX + normalY * normalY);
-                var exposure = 1f;
-                if (normalLength > 1e-5f)
+                var normalLength = Math.Sqrt(normalX * normalX + normalY * normalY);
+                var exposure = 1.0;
+                if (normalLength > 1e-5)
                 {
                     normalX /= normalLength;
                     normalY /= normalLength;
                     var alignment = normalX * wind.X + normalY * wind.Y;
-                    exposure = 0.45f + 0.55f * Math.Max(0f, alignment);
+                    exposure = 0.45 + 0.55 * Math.Max(0.0, alignment);
                 }
 
-                var effectivePower = wavePower * exposure * (0.85f + 0.15f * Math.Min(1.5f, currentSpeed));
+                var effectivePower = wavePower * exposure * (0.85 + 0.15 * Math.Min(1.5, currentSpeed));
                 var hardness = grid.Hardness[index];
                 var erodibility = 1 - 0.75 * hardness;
                 var waveBase = Gravity * wavePeriod * wavePeriod / (4 * Math.PI); // 波基面水深 L/2
@@ -146,37 +146,37 @@ public sealed class CoastalErosionProcess : ICoastalProcess
                     var cliffHeight = Math.Max(1.0, cellElevation - seaLevel);
                     var retreat = effectivePower * SecondsPerYear * WaveErosionEfficiency /
                                   (RockEnergyDensity * Math.Max(0.15, hardness) * cliffHeight) * durationYears;
-                    var cut = (float)Math.Min(0.75 * vertical, Math.Max(0, retreat));
-                    if (cut <= 0.02f * vertical) continue;
+                    var cut = (double)Math.Min(0.75 * vertical, Math.Max(0, retreat));
+                    if (cut <= 0.02 * vertical) continue;
                     grid.Elevation[index] = cellElevation - cut;
-                    grid.Hardness[index] = (float)Math.Max(0.15, hardness - cut / vertical * 0.06);
-                    grid.SedimentGrainSize[index] = wavePower > 1500 ? 0.03f : 0.006f;
+                    grid.Hardness[index] = (double)Math.Max(0.15, hardness - cut / vertical * 0.06);
+                    grid.SedimentGrainSize[index] = wavePower > 1500 ? 0.03 : 0.006;
                 }
                 else
                 {
-                    var depth = (float)seaLevel - cellElevation;
+                    var depth = (double)seaLevel - cellElevation;
                     if (depth > waveBase) continue; // 波基面以下不受波浪扰动
-                    var depthDecay = Math.Exp(-depth / Math.Max(0.5f, (float)waveBase));
+                    var depthDecay = Math.Exp(-depth / Math.Max(0.5, (double)waveBase));
                     var energy = effectivePower * depthDecay;
                     if (energy > 1200)
                     {
                         // 浅水高能区：波浪冲刷，床面变深并残留粗颗粒。
-                        var scour = Math.Min(depth, Math.Min(0.5f * vertical,
-                            (float)((energy - 1200) / 1200.0) * 0.4f * vertical * (float)erodibility));
-                        if (scour <= 0.02f * vertical) continue;
+                        var scour = Math.Min(depth, Math.Min(0.5 * vertical,
+                            (double)((energy - 1200) / 1200.0) * 0.4 * vertical * (double)erodibility));
+                        if (scour <= 0.02 * vertical) continue;
                         grid.Elevation[index] = cellElevation - scour;
-                        grid.SedimentGrainSize[index] = 0.024f;
+                        grid.SedimentGrainSize[index] = 0.024;
                     }
                     else
                     {
                         // 浅水低能区：泥沙沉积，粒径随波能降低而变细。
-                        var cap = (float)(seaLevel + 0.2 * vertical) - cellElevation;
-                        var deposit = Math.Min(0.6f * vertical,
-                            (float)((1200 - energy) / 1200.0) * 0.5f * vertical) * (1f - 0.4f * hardness);
-                        deposit = Math.Min(deposit, Math.Max(0f, cap));
-                        if (deposit <= 0.02f * vertical) continue;
+                        var cap = (double)(seaLevel + 0.2 * vertical) - cellElevation;
+                        var deposit = Math.Min(0.6 * vertical,
+                            (double)((1200 - energy) / 1200.0) * 0.5 * vertical) * (1.0 - 0.4 * hardness);
+                        deposit = Math.Min(deposit, Math.Max(0.0, cap));
+                        if (deposit <= 0.02 * vertical) continue;
                         grid.Elevation[index] = cellElevation + deposit;
-                        grid.SedimentGrainSize[index] = energy < 400 ? 0.0008f : 0.004f;
+                        grid.SedimentGrainSize[index] = energy < 400 ? 0.0008 : 0.004;
                     }
                 }
             }

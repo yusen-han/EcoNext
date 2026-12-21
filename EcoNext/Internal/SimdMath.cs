@@ -7,16 +7,16 @@ namespace EcoNext;
 /// </summary>
 internal static class SimdMath
 {
-    /// <summary>float 数组逐元素相加 target[i] += addend[i]（SIMD，余数标量处理）。</summary>
-    public static void Add(float[] target, ReadOnlySpan<float> addend)
+    /// <summary>double 数组逐元素相加 target[i] += addend[i]（SIMD，余数标量处理）。</summary>
+    public static void Add(double[] target, ReadOnlySpan<double> addend)
     {
         var i = 0;
-        var count = Vector<float>.Count;
+        var count = Vector<double>.Count;
         var limit = Math.Min(target.Length, addend.Length);
         for (; i + count <= limit; i += count)
         {
-            var a = new Vector<float>(target.AsSpan(i, count));
-            var b = new Vector<float>(addend.Slice(i, count));
+            var a = new Vector<double>(target.AsSpan(i, count));
+            var b = new Vector<double>(addend.Slice(i, count));
             (a + b).CopyTo(target.AsSpan(i, count));
         }
 

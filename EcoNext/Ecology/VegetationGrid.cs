@@ -31,17 +31,17 @@ public readonly record struct VegetationSample(
 /// </summary>
 public sealed class VegetationGrid
 {
-    private readonly float[] _biomass;
-    private readonly float[] _coverage;
-    private readonly float[] _stemDensity;
-    private readonly float[] _totalCoverage;
-    private readonly float[] _leafAreaIndex;
-    private readonly float[] _canopyHeight;
-    private readonly float[] _stemTotal;
-    private readonly float[] _disturbance;
+    private readonly double[] _biomass;
+    private readonly double[] _coverage;
+    private readonly double[] _stemDensity;
+    private readonly double[] _totalCoverage;
+    private readonly double[] _leafAreaIndex;
+    private readonly double[] _canopyHeight;
+    private readonly double[] _stemTotal;
+    private readonly double[] _disturbance;
     private readonly int[] _speciesRichness;
     private readonly int[] _dominantSpecies;
-    private readonly float[] _shares;
+    private readonly double[] _shares;
     private readonly double _production;
     private readonly double _loss;
     private readonly string[] _speciesIds;
@@ -49,9 +49,9 @@ public sealed class VegetationGrid
     private readonly double _carbonFraction;
 
     internal VegetationGrid(long originCellX, long originCellY, int width, int height, double cellSizeMeters,
-        string[] speciesIds, string[] speciesNames, float[] biomass, float[] coverage, float[] stemDensity,
-        float[] totalCoverage, float[] leafAreaIndex, float[] canopyHeight, float[] stemTotal, float[] disturbance,
-        int[] speciesRichness, int[] dominantSpecies, float[] shares, double production, double loss,
+        string[] speciesIds, string[] speciesNames, double[] biomass, double[] coverage, double[] stemDensity,
+        double[] totalCoverage, double[] leafAreaIndex, double[] canopyHeight, double[] stemTotal, double[] disturbance,
+        int[] speciesRichness, int[] dominantSpecies, double[] shares, double production, double loss,
         int modelVersion, string speciesFingerprint, double carbonFraction)
     {
         _carbonFraction = carbonFraction;

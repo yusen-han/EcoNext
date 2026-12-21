@@ -19,7 +19,7 @@ namespace EcoNext.Processes
         /// <inheritdoc/>
         public string Id => "terrain.geology.layered";
         /// <inheritdoc/>
-        public int Version => 5;
+        public int Version => 6;
         /// <inheritdoc/>
         public IReadOnlyList<string> ProvidedFields { get; } = ["field.lithology", "field.resistance"];
 
