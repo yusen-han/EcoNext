@@ -16,9 +16,8 @@ public sealed class RegionInitializationProcess : IRegionScaleProcess
         var grid = context.Grid;
         var world = context.World;
         var definition = world.Definition;
-        for (var y = 0; y < grid.Size; y++)
+        Parallel.For(0, grid.Size, new ParallelOptions { CancellationToken = cancellationToken }, y =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
             var worldY = grid.GlobalSampleY(y) * definition.SimulationVoxelSizeMeters;
             for (var x = 0; x < grid.Size; x++)
             {
@@ -50,6 +49,6 @@ public sealed class RegionInitializationProcess : IRegionScaleProcess
                 grid.WaterTable[index] = (float)macro.InitialElevationMeters;
                 grid.WaterSurface[index] = (float)macro.InitialElevationMeters;
             }
-        }
+        });
     }
 }

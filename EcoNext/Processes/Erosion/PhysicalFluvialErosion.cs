@@ -21,6 +21,10 @@ internal static class PhysicalFluvialErosion
     private const double FineGrainMeters = 0.0005;
     private const double CoarseGrainMeters = 0.02;
     private const double SecondsPerYear = 31557600;
+    private static readonly double FineCriticalShearStress = ShieldsParameter * (SedimentDensity - WaterDensity) *
+                                                            HydrologyPhysics.Gravity * FineGrainMeters;
+    private static readonly double CoarseCriticalShearStress = ShieldsParameter * (SedimentDensity - WaterDensity) *
+                                                              HydrologyPhysics.Gravity * CoarseGrainMeters;
 
     private static readonly int[] DirectionX = [1, 1, 0, -1, -1, -1, 0, 1];
     private static readonly int[] DirectionY = [0, 1, 1, 1, 0, -1, -1, -1];
@@ -66,12 +70,18 @@ internal static class PhysicalFluvialErosion
         }
 
         double eroded = 0, deposited = 0, exported = 0, suspended = 0;
+        var seen = new bool[length];
+        var queue = new PriorityQueue<int, float>(length);
+        var sortScratch = new int[length];
+        var workers = Math.Max(1, System.Environment.ProcessorCount);
+        var chunkLanes = Math.Max(2048, ((length / (workers * 4) + 3) / 4) * 4);
+        var chunkCount = (length + chunkLanes - 1) / chunkLanes;
         for (var iteration = 0; iteration < iterations; iteration++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            FillDepressions(elevation, filled, size, cancellationToken);
+            FillDepressions(elevation, filled, size, seen, queue, cancellationToken);
             ComputeReceivers(filled, receiver, size);
-            BuildOrder(filled, order, size);
+            BuildOrder(filled, order, sortScratch, size);
             ComputeAccumulation(accumulation, filled, order, size, spacing);
             Array.Clear(fluxFine);
             Array.Clear(fluxCoarse);
@@ -84,37 +94,51 @@ internal static class PhysicalFluvialErosion
                 var drop = target >= 0 ? filled[cell] - filled[target] : 0;
                 var slope = target >= 0 ? Math.Max(0, drop) / spacing : 0;
                 var discharge = accumulation[cell] * runoffRate[cell] / SecondsPerYear;
-                normalDischarge[cell] = discharge > 0 && slope > 1e-6f ? discharge : 0;
+                normalDischarge[cell] = discharge > 0 && slope > 1e-5f ? discharge : 0;
                 normalSlope[cell] = slope;
             }
 
-            HydrologyPhysics.NormalDepthMetersBatch(normalDischarge, spacing, roughness, normalSlope, 20, normalDepth);
+            if (chunkCount == 1)
+            {
+                HydrologyPhysics.NormalDepthMetersBatch(normalDischarge, spacing, roughness, normalSlope, 20,
+                    normalDepth);
+            }
+            else
+            {
+                Parallel.For(0, chunkCount, chunk =>
+                {
+                    var start = chunk * chunkLanes;
+                    var count = Math.Min(chunkLanes, length - start);
+                    HydrologyPhysics.NormalDepthMetersBatch(
+                        normalDischarge.AsSpan(start, count), spacing, roughness,
+                        normalSlope.AsSpan(start, count), 20,
+                        normalDepth.AsSpan(start, count));
+                });
+            }
 
             for (var i = 0; i < length; i++)
             {
                 var cell = order[i];
                 var target = receiver[cell];
-                var hardness = grid.Hardness[cell];
-                var fractureFactor = settings.FractureAnisotropyEnabled ? 1.0 + 0.6 * grid.FractureDensity[cell] : 1.0;
-                var erodibility = BaseErodibility * (1 - 0.78 * hardness) * fractureFactor;
-                var sedimentCapacity = TransportCoefficient * (1 - 0.7 * hardness) * Math.Pow(accumulation[cell], ExponentM);
                 var drop = target >= 0 ? filled[cell] - filled[target] : 0;
                 var slope = target >= 0 ? Math.Max(0, drop) / spacing : 0;
                 var actualDrop = target >= 0 ? elevation[cell] - elevation[target] : 0;
 
                 // 当地流量（m³/s）与 Manning 正常水深 → 边界剪应力，用于 Shields 起动判别。
-                var discharge = accumulation[cell] * runoffRate[cell] / SecondsPerYear;
-                var depth = normalDepth[cell];
-                var shearStress = WaterDensity * HydrologyPhysics.Gravity * depth * slope;
-                var fineCritical = ShieldsParameter * (SedimentDensity - WaterDensity) * HydrologyPhysics.Gravity * FineGrainMeters;
-                var coarseCritical = ShieldsParameter * (SedimentDensity - WaterDensity) * HydrologyPhysics.Gravity * CoarseGrainMeters;
-                var fineMobility = shearStress <= 0 ? 0 : Math.Clamp(shearStress / fineCritical, 0, 1);
-                var coarseMobility = shearStress <= 0 ? 0 : Math.Clamp(shearStress / coarseCritical, 0, 1);
-                var fineShare = bedFineShare[cell];
-                var coarseShare = 1 - fineShare;
-
                 if (target >= 0 && slope > 1e-5f && elevation[cell] > seaLevel)
                 {
+                    var hardness = grid.Hardness[cell];
+                    var fractureFactor = settings.FractureAnisotropyEnabled ? 1.0 + 0.6 * grid.FractureDensity[cell] : 1.0;
+                    var erodibility = BaseErodibility * (1 - 0.78 * hardness) * fractureFactor;
+                    var sqrtAccumulation = Math.Pow(accumulation[cell], ExponentM);
+                    var sedimentCapacity = TransportCoefficient * (1 - 0.7 * hardness) * sqrtAccumulation;
+                    var depth = normalDepth[cell];
+                    var shearStress = WaterDensity * HydrologyPhysics.Gravity * depth * slope;
+                    var fineMobility = shearStress <= 0 ? 0 : Math.Clamp(shearStress / FineCriticalShearStress, 0, 1);
+                    var coarseMobility = shearStress <= 0 ? 0 : Math.Clamp(shearStress / CoarseCriticalShearStress, 0, 1);
+                    var fineShare = bedFineShare[cell];
+                    var coarseShare = 1 - fineShare;
+
                     var capacityFine = sedimentCapacity * Math.Pow(slope, ExponentN) * fineShare * fineMobility;
                     var capacityCoarse = sedimentCapacity * Math.Pow(slope, ExponentN) * coarseShare * coarseMobility;
 
@@ -148,7 +172,7 @@ internal static class PhysicalFluvialErosion
                     // 侵蚀（河流功率）：仅当来沙低于能力且存在实际高差。
                     if (actualDrop > 0.01f)
                     {
-                        var power = erodibility * Math.Pow(accumulation[cell], ExponentM) * Math.Pow(slope, ExponentN);
+                        var power = erodibility * sqrtAccumulation * Math.Pow(slope, ExponentN);
                         var depthTotal = Math.Min(power * stepYears, CourantLimit * actualDrop);
                         var deficitFine = Math.Max(0, (capacityFine - fluxFine[cell]) * stepYears / cellArea);
                         var deficitCoarse = Math.Max(0, (capacityCoarse - fluxCoarse[cell]) * stepYears / cellArea);
@@ -185,11 +209,11 @@ internal static class PhysicalFluvialErosion
         context.MassBalance = new RegionMassBalance(eroded, deposited, exported, suspended, 0, residual);
     }
 
-    private static void FillDepressions(float[] elevation, float[] filled, int size, CancellationToken cancellationToken)
+    private static void FillDepressions(float[] elevation, float[] filled, int size, bool[] seen,
+        PriorityQueue<int, float> queue, CancellationToken cancellationToken)
     {
-        var length = filled.Length;
-        var seen = new bool[length];
-        var queue = new PriorityQueue<int, float>();
+        Array.Clear(seen);
+        queue.Clear();
         for (var y = 0; y < size; y++)
         for (var x = 0; x < size; x++)
         {
@@ -244,15 +268,46 @@ internal static class PhysicalFluvialErosion
         }
     }
 
-    private static void BuildOrder(float[] filled, int[] order, int size)
+    private static void BuildOrder(float[] filled, int[] order, int[] scratch, int size)
     {
         var length = order.Length;
         for (var i = 0; i < length; i++) order[i] = i;
-        Array.Sort(order, (a, b) =>
+        // 等价于按 filled 降序、索引升序的稳定比较排序；LSD 基数排序在初始索引升序时稳定保持并列顺序。
+        var source = order;
+        var destination = scratch;
+        Span<int> counts = stackalloc int[256];
+        for (var pass = 0; pass < 4; pass++)
         {
-            var comparison = filled[b].CompareTo(filled[a]);
-            return comparison != 0 ? comparison : a.CompareTo(b);
-        });
+            var shift = pass * 8;
+            counts.Clear();
+            for (var i = 0; i < length; i++)
+                counts[(int)((DescendingSortKey(filled[source[i]]) >> shift) & 255)]++;
+            var position = 0;
+            for (var bucket = 0; bucket < 256; bucket++)
+            {
+                var count = counts[bucket];
+                counts[bucket] = position;
+                position += count;
+            }
+
+            for (var i = 0; i < length; i++)
+            {
+                var cell = source[i];
+                destination[counts[(int)((DescendingSortKey(filled[cell]) >> shift) & 255)]++] = cell;
+            }
+
+            (source, destination) = (destination, source);
+        }
+
+        if (!ReferenceEquals(source, order)) Array.Copy(source, order, length);
+    }
+
+    private static uint DescendingSortKey(float value)
+    {
+        var bits = BitConverter.SingleToUInt32Bits(value);
+        if (bits == 0x80000000u) bits = 0;
+        var ascending = (bits & 0x80000000u) != 0 ? ~bits : bits | 0x80000000u;
+        return ~ascending;
     }
 
     private static void ComputeAccumulation(double[] accumulation, float[] filled, int[] order, int size, double spacing)

@@ -38,9 +38,8 @@ public sealed class IsostasyProcess : IIsostasyProcess
         var load = new double[length];
         var restoring = new double[length];
         var localAiry = new double[length];
-        for (var y = 0; y < size; y++)
+        Parallel.For(0, size, new ParallelOptions { CancellationToken = cancellationToken }, y =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
             var worldY = grid.GlobalSampleY(y) * spacing;
             for (var x = 0; x < size; x++)
             {
@@ -61,14 +60,13 @@ public sealed class IsostasyProcess : IIsostasyProcess
                 var root = macro.CrustalThicknessMeters * crustDensity / (mantleDensity - crustDensity);
                 grid.CrustalRootMeters[index] = (float)Math.Max(0, root);
             }
-        }
+        });
 
         var deflection = IsostasyPhysics.SolveFlexural(load, size, spacing, rigidity, restoring);
         var minimum = settings.MinimumElevationMeters + spacing;
         var maximum = settings.MaximumElevationMeters - spacing;
-        for (var y = 0; y < size; y++)
+        Parallel.For(0, size, new ParallelOptions { CancellationToken = cancellationToken }, y =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
             for (var x = 0; x < size; x++)
             {
                 var index = grid.Index(x, y);
@@ -84,6 +82,6 @@ public sealed class IsostasyProcess : IIsostasyProcess
                 grid.WaterDepth[index] = (float)Math.Max(0, grid.WaterSurface[index] - adjusted);
                 grid.WaterTable[index] = (float)(grid.WaterTable[index] - delta);
             }
-        }
+        });
     }
 }

@@ -57,11 +57,14 @@ public sealed class KarstChemicalWeatheringProcess : IChemicalWeatheringProcess,
         var depth = region.ElevationMeters - position.Z;
         var minimumDepth = Math.Max(30, ReferenceScaleMeters * 4);
         if (depth < minimumDepth || depth > 1400) return previous;
-        var geology = context.World.Geology.Sample(new GeologySampleContext(definition, position, context.Column.Macro)
+        var geologyContext = new GeologySampleContext(definition, position, context.Column.Macro)
         {
             Tectonics = context.Column.Tectonics,
             Climate = context.Column.Climate
-        });
+        };
+        var geology = context.World.Geology is LayeredGeologyModel layered
+            ? layered.Sample(geologyContext, context.Column.GeologyColumn)
+            : context.World.Geology.Sample(geologyContext);
         if (geology.Solubility < 0.15) return previous;
 
         var belowWater = position.Z <= region.WaterTableElevationMeters;

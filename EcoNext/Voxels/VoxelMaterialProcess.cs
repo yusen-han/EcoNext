@@ -62,11 +62,14 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess, IVoxelSamplePr
             return new VoxelCell(-1, nonSolid);
         }
 
-        var geology = context.World.Geology.Sample(new GeologySampleContext(definition, position, context.Column.Macro)
+        var geologyContext = new GeologySampleContext(definition, position, context.Column.Macro)
         {
             Tectonics = context.Column.Tectonics,
             Climate = context.Column.Climate
-        });
+        };
+        var geology = context.World.Geology is LayeredGeologyModel layered
+            ? layered.Sample(geologyContext, context.Column.GeologyColumn)
+            : context.World.Geology.Sample(geologyContext);
         var depth = region.ElevationMeters - position.Z;
         var sampled = SelectFromMix(geology.LithologyMix, position.X, position.Y, position.Z, settings.Seed);
         var bedrock = sampled != 0 ? sampled : geology.BedrockMaterialId;

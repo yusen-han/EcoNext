@@ -41,9 +41,8 @@ public sealed class EnvironmentProcess : IRegionScaleProcess
         const int windStep = 4;
         var windNodes = (size - 1) / windStep + 1;
         var nodeWind = new float[windNodes * windNodes];
-        for (var ny = 0; ny < windNodes; ny++)
+        Parallel.For(0, windNodes, new ParallelOptions { CancellationToken = cancellationToken }, ny =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
             var y = Math.Min(size - 1, ny * windStep);
             var worldY = grid.GlobalSampleY(y) * spacing;
             for (var nx = 0; nx < windNodes; nx++)
@@ -53,7 +52,7 @@ public sealed class EnvironmentProcess : IRegionScaleProcess
                 var air = world.SampleAtmosphere(worldX, worldY, grid.Elevation[grid.Index(x, y)]);
                 nodeWind[nx + ny * windNodes] = air is { } a ? a.WindMetersPerSecond.Length() : 0f;
             }
-        }
+        });
 
         float WindAt(int x, int y)
         {
@@ -98,9 +97,8 @@ public sealed class EnvironmentProcess : IRegionScaleProcess
             return 1 - maxBlock;
         }
 
-        for (var y = 0; y < size; y++)
+        Parallel.For(0, size, new ParallelOptions { CancellationToken = cancellationToken }, y =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
             var worldY = grid.GlobalSampleY(y) * spacing;
             for (var x = 0; x < size; x++)
             {
@@ -209,6 +207,6 @@ public sealed class EnvironmentProcess : IRegionScaleProcess
                 grid.SaltStorageChangeRate[index] = (float)saltBudget.StorageChange;
                 grid.SoilSalinity[index] = (float)salinity;
             }
-        }
+        });
     }
 }

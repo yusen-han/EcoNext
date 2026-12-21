@@ -11,6 +11,8 @@ public interface IVoxelSampleProcess : ITerrainProcess
 public sealed class VoxelSampleContext
 {
     private readonly VoxelColumnData _column;
+    private WorldPosition _cachedPosition;
+    private bool _hasCachedPosition;
 
     internal VoxelSampleContext(WorldScaleContext world, RegionSampler sampler, MaterialPalette palette,
         ChunkCoordinate coordinate, int x, int y, int z, VoxelCell previousCell, VoxelColumnData column)
@@ -41,15 +43,28 @@ public sealed class VoxelSampleContext
     /// <summary>获取相对区块核心的 Z 采样坐标，halo 为 -1 或 N。</summary>
     public int Z { get; }
     /// <summary>获取当前体素中心的世界坐标。</summary>
-    public WorldPosition Position => new(
-        World.Definition.GetWorldX(World.Definition.GetGlobalSampleX(Coordinate, X)),
-        World.Definition.GetWorldY(World.Definition.GetGlobalSampleY(Coordinate, Y)),
-        World.Definition.GetWorldZ(Coordinate, Z));
+    public WorldPosition Position
+    {
+        get
+        {
+            if (!_hasCachedPosition)
+            {
+                _cachedPosition = new WorldPosition(
+                    _column.WorldX,
+                    _column.WorldY,
+                    World.Definition.GetWorldZ(Coordinate, Z));
+                _hasCachedPosition = true;
+            }
+
+            return _cachedPosition;
+        }
+    }
     /// <summary>获取当前位置的区域场采样。</summary>
     public RegionSample Region => _column.Region;
     /// <summary>获取前序体素过程的输出。</summary>
-    public VoxelCell PreviousCell { get; }
+    public VoxelCell PreviousCell { get; private set; }
     internal VoxelColumnData Column => _column;
+    internal void SetPreviousCell(VoxelCell cell) => PreviousCell = cell;
 }
 
 internal sealed class VoxelColumnData
@@ -61,9 +76,23 @@ internal sealed class VoxelColumnData
         var globalY = definition.GetGlobalSampleY(coordinate, y);
         var worldX = definition.GetWorldX(globalX);
         var worldY = definition.GetWorldY(globalY);
+        WorldX = worldX;
+        WorldY = worldY;
         Region = sampler.Sample(globalX, globalY);
         Macro = world.SampleMacro(worldX, worldY);
         Tectonics = world.SampleTectonics(worldX, worldY);
+        GeologyColumn = world.Geology is Processes.LayeredGeologyModel
+            ? Processes.LayeredGeologyModel.CreateColumnCache(world.Definition, worldX, worldY)
+            : default;
+        var surfaceTalusSlope = Math.Tan(Region.TalusAngleDegrees * Math.PI / 180);
+        var exposed = Noise.SmoothStep(surfaceTalusSlope * 0.12, surfaceTalusSlope * 0.85, Region.Slope);
+        var densityAmplitude = Processes.VoxelDensityProcess.DetailAmplitudeMeters *
+                               world.Definition.Settings.SurfaceDetailStrength *
+                               exposed * (0.5 + Region.RockHardness * 0.5);
+        var iceThickness = Region.GlacierIceThicknessMeters;
+        if (iceThickness > 0) densityAmplitude *= 0.3;
+        DensityAmplitude = densityAmplitude;
+        DensitySurfaceElevation = Region.ElevationMeters + iceThickness;
         Climate = new ClimateSample(Region.TemperatureCelsius, 101325, 0.5, default,
             Region.PrecipitationMillimetersPerYear, Region.EvaporationMillimetersPerYear, 0, 0);
         VolcanicBase = Region.ElevationMeters - Region.VolcanicThicknessMeters;
@@ -82,6 +111,8 @@ internal sealed class VoxelColumnData
             (0.5 + 0.5 * Region.Permeability);
     }
 
+    public double WorldX { get; }
+    public double WorldY { get; }
     public RegionSample Region { get; }
     public MacroTerrainSample Macro { get; }
     public TectonicSample Tectonics { get; }
@@ -91,4 +122,7 @@ internal sealed class VoxelColumnData
     public double Deposition { get; }
     public double SoilDepth { get; }
     public double RechargeFactor { get; }
+    public double DensityAmplitude { get; }
+    public double DensitySurfaceElevation { get; }
+    public Processes.LayeredGeologyModel.ColumnCache GeologyColumn { get; }
 }

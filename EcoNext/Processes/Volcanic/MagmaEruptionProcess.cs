@@ -61,9 +61,8 @@ public sealed class MagmaEruptionProcess : IVolcanicProcess
         var activity = new double[length];
         var silica = new double[length];
         var volatileFraction = new double[length];
-        for (var y = 0; y < size; y++)
+        Parallel.For(0, size, new ParallelOptions { CancellationToken = cancellationToken }, y =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
             var worldY = grid.GlobalSampleY(y) * spacing;
             for (var x = 0; x < size; x++)
             {
@@ -77,7 +76,7 @@ public sealed class MagmaEruptionProcess : IVolcanicProcess
                 silica[index] = MagmaEruptionPhysics.SilicaFraction(arc, continental);
                 volatileFraction[index] = MagmaEruptionPhysics.VolatileMassFraction(silica[index], arc);
             }
-        }
+        });
 
         // 2. 岩浆房：熔融供给平滑场在岩浆房尺度上的局部极大处聚集。
         var smoothed = BoxBlur(activity, size, Math.Max(1, (int)Math.Round(ChamberRadiusMeters * 0.5 / spacing)));

@@ -140,6 +140,15 @@ public sealed class ChunkRepresentation
             densities, materialIds, 0, 0);
     }
 
+    internal static ChunkRepresentation CreateFull(int samples, float[] densities, ushort[] materialIds)
+    {
+        var length = checked((samples + 2) * (samples + 2) * (samples + 2));
+        if (densities.Length != length || materialIds.Length != length)
+            throw new ArgumentException("Voxel storage must be a complete (N + 2)^3 array including one halo sample.");
+        return new ChunkRepresentation(samples, samples, ChunkRepresentationKind.Full,
+            densities, materialIds, 0, 0);
+    }
+
     internal static ChunkRepresentation CompressGenerated(Func<int, int, int, VoxelCell> generator, int samples,
         bool enabled, double tolerance, CancellationToken cancellationToken)
     {
@@ -187,17 +196,30 @@ public sealed class ChunkRepresentation
         var factor = sourceSamples / outputSamples;
         var densities = new float[outputSize * outputSize * outputSize];
         var materials = new ushort[densities.Length];
-        for (var x = -1; x <= outputSamples; x++)
-        for (var y = -1; y <= outputSamples; y++)
-        for (var z = -1; z <= outputSamples; z++)
+        void BuildColumn(int x)
         {
             var sourceX = x < 0 ? -1 : x == outputSamples ? sourceSamples : x * factor;
-            var sourceY = y < 0 ? -1 : y == outputSamples ? sourceSamples : y * factor;
-            var sourceZ = z < 0 ? -1 : z == outputSamples ? sourceSamples : z * factor;
-            var cell = generator(sourceX, sourceY, sourceZ);
-            var outputIndex = x + 1 + outputSize * (y + 1 + outputSize * (z + 1));
-            densities[outputIndex] = cell.Density;
-            materials[outputIndex] = cell.MaterialId;
+            for (var y = -1; y <= outputSamples; y++)
+            {
+                var sourceY = y < 0 ? -1 : y == outputSamples ? sourceSamples : y * factor;
+                for (var z = -1; z <= outputSamples; z++)
+                {
+                    var sourceZ = z < 0 ? -1 : z == outputSamples ? sourceSamples : z * factor;
+                    var cell = generator(sourceX, sourceY, sourceZ);
+                    var outputIndex = x + 1 + outputSize * (y + 1 + outputSize * (z + 1));
+                    densities[outputIndex] = cell.Density;
+                    materials[outputIndex] = cell.MaterialId;
+                }
+            }
+        }
+
+        if (outputSamples < 32)
+        {
+            for (var x = -1; x <= outputSamples; x++) BuildColumn(x);
+        }
+        else
+        {
+            Parallel.For(-1, outputSamples + 1, x => BuildColumn(x));
         }
         return (densities, materials);
     }
@@ -206,21 +228,63 @@ public sealed class ChunkRepresentation
         Func<int, int, int, VoxelCell> generator, int sourceSamples, int outputSamples, double tolerance,
         CancellationToken cancellationToken)
     {
-        var maximumError = 0.0;
-        for (var x = -1; x <= sourceSamples; x++)
+        if (sourceSamples < 32)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            for (var y = -1; y <= sourceSamples; y++)
-            for (var z = -1; z <= sourceSamples; z++)
+            var maximumError = 0.0;
+            for (var x = -1; x <= sourceSamples; x++)
             {
-                var source = generator(x, y, z);
-                var cell = SampleFromArrays(candidateDensities, candidateMaterials, sourceSamples, outputSamples, x, y, z);
-                var error = Math.Abs(cell.Density - source.Density);
-                if (error > tolerance || cell.MaterialId != source.MaterialId) return null;
-                maximumError = Math.Max(maximumError, error);
+                cancellationToken.ThrowIfCancellationRequested();
+                for (var y = -1; y <= sourceSamples; y++)
+                for (var z = -1; z <= sourceSamples; z++)
+                {
+                    var source = generator(x, y, z);
+                    var cell = SampleFromArrays(candidateDensities, candidateMaterials, sourceSamples, outputSamples, x, y, z);
+                    var error = Math.Abs(cell.Density - source.Density);
+                    if (error > tolerance || cell.MaterialId != source.MaterialId) return null;
+                    maximumError = Math.Max(maximumError, error);
+                }
             }
+            return maximumError;
         }
-        return maximumError;
+
+        var maxErrors = new double[sourceSamples + 2];
+        var failed = 0;
+        try
+        {
+            Parallel.For(-1, sourceSamples + 1, new ParallelOptions { CancellationToken = cancellationToken },
+                (x, state) =>
+                {
+                    var localMax = 0.0;
+                    for (var y = -1; y <= sourceSamples; y++)
+                    for (var z = -1; z <= sourceSamples; z++)
+                    {
+                        if (Volatile.Read(ref failed) != 0)
+                        {
+                            state.Stop();
+                            return;
+                        }
+                        var source = generator(x, y, z);
+                        var cell = SampleFromArrays(candidateDensities, candidateMaterials, sourceSamples, outputSamples, x, y, z);
+                        var error = Math.Abs(cell.Density - source.Density);
+                        if (error > tolerance || cell.MaterialId != source.MaterialId)
+                        {
+                            Interlocked.Exchange(ref failed, 1);
+                            state.Stop();
+                            return;
+                        }
+                        localMax = Math.Max(localMax, error);
+                    }
+                    maxErrors[x + 1] = localMax;
+                });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        if (Volatile.Read(ref failed) != 0) return null;
+        var maximum = 0.0;
+        foreach (var value in maxErrors) maximum = Math.Max(maximum, value);
+        return maximum;
     }
 
     private static ChunkRepresentation GenerateFull(Func<int, int, int, VoxelCell> generator, int samples,
@@ -229,17 +293,34 @@ public sealed class ChunkRepresentation
         var size = samples + 2;
         var densities = new float[size * size * size];
         var materials = new ushort[densities.Length];
-        for (var x = -1; x <= samples; x++)
+        if (samples < 32)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            for (var y = -1; y <= samples; y++)
-            for (var z = -1; z <= samples; z++)
+            for (var x = -1; x <= samples; x++)
             {
-                var cell = generator(x, y, z);
-                var index = x + 1 + size * (y + 1 + size * (z + 1));
-                densities[index] = cell.Density;
-                materials[index] = cell.MaterialId;
+                cancellationToken.ThrowIfCancellationRequested();
+                for (var y = -1; y <= samples; y++)
+                for (var z = -1; z <= samples; z++)
+                {
+                    var cell = generator(x, y, z);
+                    var index = x + 1 + size * (y + 1 + size * (z + 1));
+                    densities[index] = cell.Density;
+                    materials[index] = cell.MaterialId;
+                }
             }
+        }
+        else
+        {
+            Parallel.For(-1, samples + 1, new ParallelOptions { CancellationToken = cancellationToken }, x =>
+            {
+                for (var y = -1; y <= samples; y++)
+                for (var z = -1; z <= samples; z++)
+                {
+                    var cell = generator(x, y, z);
+                    var index = x + 1 + size * (y + 1 + size * (z + 1));
+                    densities[index] = cell.Density;
+                    materials[index] = cell.MaterialId;
+                }
+            });
         }
         return new ChunkRepresentation(samples, samples, ChunkRepresentationKind.Full, densities, materials, 0, 0);
     }

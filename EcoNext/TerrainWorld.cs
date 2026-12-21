@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Threading.Channels;
 using EcoNext.Internal;
 
@@ -285,50 +286,148 @@ public sealed class TerrainWorld : IDisposable
     private VoxelChunk BuildSampledChunk(ChunkCoordinate coordinate)
     {
         var processes = Pipeline.VoxelScaleProcesses.Cast<IVoxelSampleProcess>().ToArray();
+        var settings = Definition.Settings;
         var samples = Definition.SamplesPerChunk;
         var storageSize = samples + 2;
-        // 压缩候选与校验会多次调用生成器：小/中精度区块缓存逐采样结果，避免重复计算同一体素（算法不变，仅缓存接口）。
         var cacheLength = storageSize * storageSize * storageSize;
+        // 压缩候选与校验会多次调用生成器：小/中精度区块缓存逐采样结果，避免重复计算同一体素（算法不变，仅缓存接口）。
         var useCache = samples <= SampleCacheMaxAxis && cacheLength <= 64 * 1024 * 1024;
-        var cache = useCache ? new VoxelCell[cacheLength] : null;
-        var computed = useCache ? new bool[cacheLength] : null;
+        var parallel = cacheLength >= 4096;
+        var cancellationToken = _disposeCancellation.Token;
+        var options = new ParallelOptions { CancellationToken = cancellationToken };
+        EnsureChunkRegions(coordinate, samples);
 
-        VoxelCell Compute(int x, int y, int z)
+        VoxelCell Compute(VoxelColumnData column, int x, int y, int z)
         {
-            _disposeCancellation.Token.ThrowIfCancellationRequested();
-            var column = GetColumn(coordinate, x, y);
+            cancellationToken.ThrowIfCancellationRequested();
             var cell = default(VoxelCell);
+            var context = new VoxelSampleContext(WorldContext, Sampler, Pipeline.MaterialPalette,
+                coordinate, x, y, z, cell, column);
             foreach (var process in processes)
             {
-                var context = new VoxelSampleContext(WorldContext, Sampler, Pipeline.MaterialPalette,
-                    coordinate, x, y, z, cell, column);
-                cell = process.Sample(context, _disposeCancellation.Token);
+                cell = process.Sample(context, cancellationToken);
+                context.SetPreviousCell(cell);
             }
             if (!float.IsFinite(cell.Density) || !Pipeline.MaterialPalette.Contains(cell.MaterialId))
                 throw new InvalidOperationException($"Invalid voxel data was generated for chunk {coordinate}.");
             return cell;
         }
 
-        VoxelCell Generate(int x, int y, int z)
+        ChunkRepresentation representation;
+        if (useCache)
         {
-            if (cache is null || computed is null) return Compute(x, y, z);
-            var index = x + 1 + storageSize * (y + 1 + storageSize * (z + 1));
-            if (computed[index]) return cache[index];
-            var cell = Compute(x, y, z);
-            cache[index] = cell;
-            computed[index] = true;
-            return cell;
+            var cache = new VoxelCell[cacheLength];
+            RunPerColumn(parallel, samples, options, (x, y) =>
+            {
+                var column = GetColumn(coordinate, x, y);
+                for (var z = -1; z <= samples; z++)
+                {
+                    var index = (x + 1) + storageSize * ((y + 1) + storageSize * (z + 1));
+                    cache[index] = Compute(column, x, y, z);
+                }
+            });
+            VoxelCell Generate(int x, int y, int z)
+            {
+                var index = (x + 1) + storageSize * ((y + 1) + storageSize * (z + 1));
+                return cache[index];
+            }
+            representation = ChunkRepresentation.CompressGenerated(Generate, samples,
+                settings.ChunkCompressionEnabled, settings.CompressionDensityToleranceMeters, cancellationToken);
+        }
+        else if (!settings.ChunkCompressionEnabled)
+        {
+            var densities = new float[cacheLength];
+            var materials = new ushort[cacheLength];
+            RunPerColumn(parallel, samples, options, (x, y) =>
+            {
+                var column = GetColumn(coordinate, x, y);
+                for (var z = -1; z <= samples; z++)
+                {
+                    var cell = Compute(column, x, y, z);
+                    var index = (x + 1) + storageSize * ((y + 1) + storageSize * (z + 1));
+                    densities[index] = cell.Density;
+                    materials[index] = cell.MaterialId;
+                }
+            });
+            representation = ChunkRepresentation.CreateFull(samples, densities, materials);
+        }
+        else
+        {
+            VoxelCell Generate(int x, int y, int z) => Compute(GetColumn(coordinate, x, y), x, y, z);
+            representation = ChunkRepresentation.CompressGenerated(Generate, samples, true,
+                settings.CompressionDensityToleranceMeters, cancellationToken);
         }
 
-        var settings = Definition.Settings;
-        var representation = ChunkRepresentation.CompressGenerated(Generate, samples,
-            settings.ChunkCompressionEnabled, settings.CompressionDensityToleranceMeters, _disposeCancellation.Token);
         var origin = new WorldPosition(
             Definition.GetWorldX(Definition.GetGlobalSampleX(coordinate, 0)),
             Definition.GetWorldY(Definition.GetGlobalSampleY(coordinate, 0)),
             Definition.GetWorldZ(coordinate, 0));
         return new VoxelChunk(coordinate, Definition.ConfigurationFingerprint, Definition.SamplesPerChunk,
             representation, origin, Pipeline.MaterialPalette);
+    }
+
+    private void EnsureChunkRegions(ChunkCoordinate coordinate, int samples)
+    {
+        var definition = Definition;
+        var scale = definition.VoxelSizeMeters / definition.SimulationVoxelSizeMeters;
+        var globalX0 = definition.GetGlobalSampleX(coordinate, -1);
+        var globalY0 = definition.GetGlobalSampleY(coordinate, -1);
+        var globalX1 = definition.GetGlobalSampleX(coordinate, samples);
+        var globalY1 = definition.GetGlobalSampleY(coordinate, samples);
+        var simulationX0 = (long)Math.Floor(globalX0 * scale);
+        var simulationY0 = (long)Math.Floor(globalY0 * scale);
+        var simulationX1 = (long)Math.Floor(globalX1 * scale) + 1;
+        var simulationY1 = (long)Math.Floor(globalY1 * scale) + 1;
+        var regionX0 = (int)GridMath.FloorDiv(simulationX0, definition.RegionSize);
+        var regionY0 = (int)GridMath.FloorDiv(simulationY0, definition.RegionSize);
+        var regionX1 = (int)GridMath.FloorDiv(simulationX1, definition.RegionSize);
+        var regionY1 = (int)GridMath.FloorDiv(simulationY1, definition.RegionSize);
+        var regionCount = (regionX1 - regionX0 + 1) * (regionY1 - regionY0 + 1);
+        if (regionCount <= 1)
+        {
+            GetRegion(new RegionCoordinate(regionX0, regionY0));
+            return;
+        }
+
+        try
+        {
+            Parallel.For(0, regionCount, new ParallelOptions { CancellationToken = _disposeCancellation.Token },
+                slot => GetRegion(new RegionCoordinate(regionX0 + slot % (regionX1 - regionX0 + 1),
+                    regionY0 + slot / (regionX1 - regionX0 + 1))));
+        }
+        catch (AggregateException aggregate)
+        {
+            var inner = aggregate.Flatten().InnerExceptions;
+            if (inner.Count == 1) ExceptionDispatchInfo.Capture(inner[0]).Throw();
+            throw;
+        }
+    }
+
+    private void RunPerColumn(bool parallel, int samples, ParallelOptions options, Action<int, int> columnAction)
+    {
+        if (!parallel)
+        {
+            for (var x = -1; x <= samples; x++)
+            {
+                options.CancellationToken.ThrowIfCancellationRequested();
+                for (var y = -1; y <= samples; y++) columnAction(x, y);
+            }
+            return;
+        }
+
+        try
+        {
+            Parallel.For(-1, samples + 1, options, x =>
+            {
+                for (var y = -1; y <= samples; y++) columnAction(x, y);
+            });
+        }
+        catch (AggregateException aggregate)
+        {
+            var inner = aggregate.Flatten().InnerExceptions;
+            if (inner.Count == 1) ExceptionDispatchInfo.Capture(inner[0]).Throw();
+            throw;
+        }
     }
 
     private static void ValidateChunkData(VoxelBuildContext context)
@@ -398,9 +497,8 @@ public sealed class TerrainWorld : IDisposable
         var nodePrecip = new float[nodes * nodes];
         var nodeTemperature = new float[nodes * nodes];
         var nodeEvaporation = new float[nodes * nodes];
-        for (var ny = 0; ny < nodes; ny++)
+        Parallel.For(0, nodes, new ParallelOptions { CancellationToken = _disposeCancellation.Token }, ny =>
         {
-            _disposeCancellation.Token.ThrowIfCancellationRequested();
             var y = Math.Min(grid.Size - 1, ny * step);
             var worldY = grid.GlobalSampleY(y) * spacing;
             for (var nx = 0; nx < nodes; nx++)
@@ -415,9 +513,9 @@ public sealed class TerrainWorld : IDisposable
                 nodeTemperature[node] = (float)climate.TemperatureCelsius;
                 nodeEvaporation[node] = (float)climate.EvaporationMillimetersPerYear;
             }
-        }
+        });
 
-        for (var y = 0; y < grid.Size; y++)
+        Parallel.For(0, grid.Size, new ParallelOptions { CancellationToken = _disposeCancellation.Token }, y =>
         {
             var ny = Math.Min(nodes - 2, y / step);
             var y0 = Math.Min(grid.Size - 1, ny * step);
@@ -438,7 +536,7 @@ public sealed class TerrainWorld : IDisposable
                 grid.Temperature[index] = Bilerp(nodeTemperature[a], nodeTemperature[b], nodeTemperature[c], nodeTemperature[d], tx, ty);
                 grid.Evaporation[index] = Bilerp(nodeEvaporation[a], nodeEvaporation[b], nodeEvaporation[c], nodeEvaporation[d], tx, ty);
             }
-        }
+        });
     }
 
     private static float Bilerp(float a, float b, float c, float d, float tx, float ty)

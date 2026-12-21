@@ -124,6 +124,8 @@ public static class HydrologyPhysics
         var width = Math.Max(0, widthMeters);
         var n = Math.Max(1e-4, roughness);
         var zero = Vector256<double>.Zero;
+        var zeroLong = Vector256<long>.Zero;
+        var allOnes = Vector256.Create(-1L);
         var half = Vector256.Create(0.5);
         var two = Vector256.Create(2.0);
         var widthVector = Vector256.Create(width);
@@ -140,6 +142,15 @@ public static class HydrologyPhysics
             var slope = Vector256.Create(slopes[i], slopes[i + 1], slopes[i + 2], slopes[i + 3]);
             var active = Vector256.AsInt64(Vector256.GreaterThan(discharge, zero));
             active &= Vector256.AsInt64(Vector256.GreaterThan(slope, zero));
+            if (Vector256.EqualsAll(active, zeroLong))
+            {
+                results[i] = 0;
+                results[i + 1] = 0;
+                results[i + 2] = 0;
+                results[i + 3] = 0;
+                continue;
+            }
+
             var sqrtSlope = Avx.Sqrt(slope);
             double h0 = 0.01, h1 = 0.01, h2 = 0.01, h3 = 0.01;
             if (discharges[i] > 0 && slopes[i] > 0)
@@ -164,16 +175,30 @@ public static class HydrologyPhysics
                 high = Vector256.ConditionalSelect(Vector256.AsDouble(grow), high * two, high);
             }
 
+            var result = zero;
+            var converged = false;
             for (var iteration = 0; iteration < 60; iteration++)
             {
                 var middle = (low + high) * half;
+                // 一旦中点与端点重合，结果由该中点唯一确定，后续二分不再改变结果。
+                var done = ~active |
+                           Vector256.AsInt64(Vector256.Equals(middle, low)) |
+                           Vector256.AsInt64(Vector256.Equals(middle, high));
+                if (Vector256.EqualsAll(done, allOnes))
+                {
+                    result = Vector256.ConditionalSelect(Vector256.AsDouble(active), middle, zero);
+                    converged = true;
+                    break;
+                }
+
                 var qMiddle = ManningDischargeVector256(widthVector, middle, inverseRoughness, sqrtSlope);
                 var below = Vector256.AsInt64(Vector256.LessThan(qMiddle, discharge));
                 low = Vector256.ConditionalSelect(Vector256.AsDouble(below), middle, low);
                 high = Vector256.ConditionalSelect(Vector256.AsDouble(below), high, middle);
             }
 
-            var result = Vector256.ConditionalSelect(Vector256.AsDouble(active), (low + high) * half, zero);
+            if (!converged)
+                result = Vector256.ConditionalSelect(Vector256.AsDouble(active), (low + high) * half, zero);
             results[i] = result.GetElement(0);
             results[i + 1] = result.GetElement(1);
             results[i + 2] = result.GetElement(2);

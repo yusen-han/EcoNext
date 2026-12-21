@@ -24,7 +24,21 @@ namespace EcoNext.Processes
         public IReadOnlyList<string> ProvidedFields { get; } = ["field.lithology", "field.resistance"];
 
         /// <inheritdoc/>
-        public GeologySample Sample(GeologySampleContext context)
+        public GeologySample Sample(GeologySampleContext context) =>
+            Sample(context, CreateColumnCache(context.Definition, context.Position.X, context.Position.Y));
+
+        internal readonly record struct ColumnCache(double Fold, double Shear, double Heterogeneity);
+
+        internal static ColumnCache CreateColumnCache(WorldDefinition definition, double x, double y)
+        {
+            var seed = definition.Settings.Seed;
+            return new ColumnCache(
+                Noise.Fbm2(x / 24000, y / 24000, seed + 71, 4) * 240,
+                Noise.Fbm2(x / 9000 + 17, y / 16000, seed + 73, 3) * 65,
+                0.5 + 0.5 * Noise.Fbm2(x / 19000, y / 19000, seed + 79, 4));
+        }
+
+        internal GeologySample Sample(GeologySampleContext context, in ColumnCache columnCache)
         {
             var definition = context.Definition;
             var settings = definition.Settings;
@@ -53,12 +67,12 @@ namespace EcoNext.Processes
             var volcanic = Noise.Clamp01(tectonic.VolcanicActivity);
             var arc = Noise.Clamp01(tectonic.ConvergenceRate / 0.05);
 
-            var fold = Noise.Fbm2(p.X / 24000, p.Y / 24000, seed + 71, 4) * 240;
-            var shear = Noise.Fbm2(p.X / 9000 + 17, p.Y / 16000, seed + 73, 3) * 65;
+            var fold = columnCache.Fold;
+            var shear = columnCache.Shear;
             var stratigraphic = p.Z + fold + shear + Math.Sin((p.X + p.Y * 0.7) / 17000) * 85;
             var layer = 0.5 + 0.5 * Math.Sin(stratigraphic / 125 * Math.Tau);
             // 地层非均质只作为调制项，用于在连续驱动场中产生自然的局部变化。
-            var heterogeneity = 0.5 + 0.5 * Noise.Fbm2(p.X / 19000, p.Y / 19000, seed + 79, 4);
+            var heterogeneity = columnCache.Heterogeneity;
 
             // 碳酸盐潜势：温暖、浅海/近岸、干旱蒸发环境有利碳酸盐沉积。
             var arid = Noise.SmoothStep(0.75, 0.25, moisture);

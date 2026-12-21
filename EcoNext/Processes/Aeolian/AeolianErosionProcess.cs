@@ -50,7 +50,7 @@ public sealed class AeolianErosionProcess : IAeolianProcess
         var windX = new float[length];
         var windY = new float[length];
         var windSpeed = new float[length];
-        for (var y = 1; y < size - 1; y++)
+        Parallel.For(1, size - 1, new ParallelOptions { CancellationToken = cancellationToken }, y =>
         {
             var worldY = definition.GetWorldY(grid.GlobalSampleY(y));
             for (var x = 1; x < size - 1; x++)
@@ -64,7 +64,7 @@ public sealed class AeolianErosionProcess : IAeolianProcess
                 windY[index] = wind.Y;
                 windSpeed[index] = wind.Length();
             }
-        }
+        });
 
         for (var iteration = 0; iteration < iterations; iteration++)
         {
