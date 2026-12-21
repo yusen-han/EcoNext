@@ -546,7 +546,7 @@
 
 ### 3.10 地表水文 `SurfaceHydrologyProcess`
 
-**位置**：`EcoNext/Processes/Hydrology/SurfaceHydrologyProcess.cs`；`Id = terrain.hydrology.surface`，`Version = 9`，依赖滑塌、海岸、冰川、地下水
+**位置**：`EcoNext/Processes/Hydrology/SurfaceHydrologyProcess.cs`；`Id = terrain.hydrology.surface`，`Version = 14`，依赖滑塌、海岸、冰川、地下水
 
 **参数**：填洼增量 `5e-4 m`，蒸发损失系数 `0.55`，最小产流 `0.05 m`，河道阈值 `7e5 m³/yr`，湖泊阈值 `24 m`，最小水深与河道水深 `16 m`，基流回归比例 `0.6`，河岸过渡宽度 `48 m`。默认不启用曲流经验偏移（`LegacyMeanderOffsetEnabled = false`）；旧版兼容管线可开启 `9.6 m` 正弦式噪声偏移。宽度/深度经验幂律与 D8 河道提取为已声明的能力缺口，将在 v0.5/v0.6 替换为 Manning/浅水方程与弯道环流。
 
@@ -608,7 +608,7 @@
 - **Green-Ampt**：`F = Ks·t + ψ·Δθ·ln(1 + F/(ψ·Δθ))` 牛顿迭代求解（`F` 为累积入渗，m）；入渗率 `f = Ks·(1 + ψΔθ/F)`。`GroundwaterProcess` v4 以渗透性映射的饱和导水率、由粒径给出的吸力水头（细粒更大）与 `Δθ = 0.25` 计算年入渗容量，实际补给 `min(P − 0.35E, F)·解冻系数`。
 - **产流**：`available = P + 融雪`；蓄满（地下水位 ≥ 地表 − 0.5 m）时入渗为 0；`I = min(available, 入渗容量)`；`ET = min(E, available − I)`；快速径流 `= available − I − ET`；基流 `= 0.6I`；深层净补给 `= I − 基流`。
 - **汇流**：优先队列填洼（含海平面）→ 洼地/湖泊沿溢流父指针、其余按 D8 最陡下降累积；邻区边界入流注入边上最低洼出口。
-- **河槽水力几何**：`τc = 5 + 50·hardness`（Pa）；正常水深 `d = τc/(ρgS)`（上限 8 m）；河宽 `w = Q·n/(d^(5/3)·S^(1/2))`（`n = 0.035`，clamp 0.5–6 格）；对河道单元（`Q ≥ 7×10⁵ m³/yr`）按物理宽深并在网格分辨率下取 `d ≥ 1 格`、`w ≥ 1 格` 刻蚀代表河槽（保证粗精度世界河流以淡水体素呈现，v0.7 修复）；低流量可分辨河段按物理宽深刻蚀；核心区按 `w` 平滑刻蚀；水面取汇流面高程。
+- **河槽水力几何**：`τc = 5 + 50·hardness`（Pa）；正常水深 `d = τc/(ρgS)`（上限 8 m）；河宽 `w = Q·n/(d^(5/3)·S^(1/2))`（`n = 0.035`，clamp 0.5–6 格）；对河道单元（`Q ≥ 7×10⁵ m³/yr`）按物理宽深并在网格分辨率下取 `d ≥ 1 格`、`w ≥ 1 格` 刻蚀代表河槽（保证粗精度世界河流以淡水体素呈现，v0.7 修复）；低流量可分辨河段按物理宽深刻蚀；核心区按 `w` 平滑刻蚀；水面取汇流面高程，非静水区水深不足一个输出体素时只保留干谷（`WaterDepth = 0`），避免亚体素水膜在体素地表形成碎片化淡水。
 - **湖泊**：`Δh = (Q_in − E·A)/A`，蒸发不足时水位下降（不低于湖底）；湖泊蒸发计入实际蒸散发与蓄水变化。
 - **水量收支标量**（`RegionGrid`）：`HydrologyPrecipitation/Melt/BoundaryInflow/Evaporation/Infiltration/Outflow/StorageChange`，恒等 `降水+融雪+边界入流 = 蒸散发+净入渗+出流+蓄水变化`。
 

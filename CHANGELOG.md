@@ -21,6 +21,7 @@
 ### 修复
 
 - 修复均衡调整后干地残留约 `1e-6 m` 浮点舍入水深，导致中高精度地表材料出现网格状黏土/沙斑块与散落淡水体素：`IsostasyProcess` 改为按水面与高程差重算水深（无水体格严格为 0），黄金快照同步更新；`SolidEarthTests` 新增水深一致性回归测试。
+- 修复物理化水文在低流量/陡坡河段将亚体素浅水（毫米至厘米级）保留为水面，导致体素地表细节噪声坑被渲染成碎片化 `FreshWater` 像素：`PhysicalSurfaceHydrology` 非静水河槽水深不足一个输出体素时仅刻蚀干谷（`WaterDepth = 0`），`SurfaceHydrologyProcess` 版本递增至 `v14`，黄金快照同步更新；`PhysicalWorldTests` 新增亚体素水膜回归测试。
 - 核心模拟库全面双精度化：区域网格/结果场、体素密度与连通网格、生态位与植被状态、采样缓存等 `float`/`MathF` 均改为 `double`/`Math`；仅保留 `System.Numerics.Vector2` 公共接口边界与查看器图形/光栅化所需的 `float`。受影响管线过程版本递增，黄金快照同步更新。
 
 ### 性能优化（输出不变）

@@ -29,6 +29,7 @@ internal static class PhysicalSurfaceHydrology
         var length = checked(size * size);
         var seaLevel = (double)settings.SeaLevelMeters;
         var spacing = (double)definition.SimulationVoxelSizeMeters;
+        var minimumRiverDepth = settings.VoxelSizeMeters;
         var cellArea = spacing * spacing;
         var rounds = Math.Max(1, context.CouplingRounds);
         var carveScale = 1.0;
@@ -262,8 +263,20 @@ internal static class PhysicalSurfaceHydrology
             {
                 var carved = newElevation - carve[local];
                 newElevation = carved;
-                // 水面取本地汇流面（洼地蓄水/河面），不超过本地溢流位并保持不低于河床。
-                surface = standing ? Math.Max(surface, carved) : Math.Max(filled[local], carved);
+                // 水面取本地汇流面（洼地蓄水/河面），不超过本地溢流位并保持不低于河床；
+                // 非静水区不足一个输出体素深的河槽只保留干谷，避免毫米级水面在体素地表渲染成碎片化淡水。
+                if (standing)
+                {
+                    surface = Math.Max(surface, carved);
+                }
+                else if (filled[local] - carved >= minimumRiverDepth)
+                {
+                    surface = filled[local];
+                }
+                else
+                {
+                    surface = carved;
+                }
             }
 
             if (isLake)

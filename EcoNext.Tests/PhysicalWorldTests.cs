@@ -139,6 +139,48 @@ public sealed class PhysicalWorldTests
     }
 
     [TestMethod]
+    public void PhysicalHydrologyDoesNotLeaveSubVoxelSurfaceWaterFilmsOnLand()
+    {
+        RegionGrid? captured = null;
+        var observer = new GridObserver(context => captured = context.Grid, ["terrain.hydrology.surface"]);
+        var pipeline = TerrainPipelineBuilder.CreateDefault().AddRegionScaleProcess(observer).Build();
+        var settings = new WorldSettings
+        {
+            Seed = 5,
+            VoxelSizeMeters = 16,
+            SimulationVoxelSizeMeters = 16,
+            RegionSizeMeters = 4096,
+            RegionHaloMeters = 256,
+            MinimumElevationMeters = -512,
+            MaximumElevationMeters = 2048,
+            GeologicalTimeYears = 100_000,
+            CoupledIterations = 1,
+            MaxConcurrentChunks = 1,
+            MaxCacheSizeBytes = 0
+        };
+        using var world = TerrainWorld.Create(settings, pipeline);
+        var sample = world.Sampler.Sample(303, -302);
+        Assert.IsTrue(double.IsFinite(sample.WaterDepthMeters));
+        Assert.IsNotNull(captured);
+        var grid = captured!;
+        var halo = grid.HaloSize;
+        var shallow = 0;
+        var minimum = double.MaxValue;
+        for (var y = halo; y < halo + grid.CoreSize; y++)
+        for (var x = halo; x < halo + grid.CoreSize; x++)
+        {
+            var index = grid.Index(x, y);
+            var depth = grid.WaterDepth[index];
+            if (grid.Elevation[index] < settings.SeaLevelMeters || depth <= 0) continue;
+            if (depth < minimum) minimum = depth;
+            if (depth < 0.5) shallow++;
+        }
+
+        Assert.AreEqual(0, shallow,
+            $"Land cells contain sub-voxel surface water films (minimum positive depth {minimum:E3} m).");
+    }
+
+    [TestMethod]
     public void PhysicalFluvialErosionConservesMassWithGradedSediment()
     {
         RegionMassBalance? balance = null;

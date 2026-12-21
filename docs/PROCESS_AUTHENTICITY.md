@@ -13,7 +13,7 @@
 | `LayeredGeologyModel` | `Processes/Geology/LayeredGeologyModel.cs` | 岩类占比为连续经验权重（无离散硬边界）；缺少埋深—温度—时间成岩变质与蒸发岩/有机质/冲积洪积物 | 接入 `DiagenesisPhysics`（埋藏温度、Lopatin TTI 成熟度、连续变质程度）；新增岩盐、石膏、含有机质泥岩、冲积物、洪积物；新增断层节理密度 | 已替换，`v4`；权重系数为连续参数化（v0.5 土壤/风化物理化后重标定） |
 | `VolcanicProcess`（旧） | `Processes/Volcanic/VolcanicProcess.cs` | **形态模板**：按类型哈希套用盾状/层状/破火山口半径—高度形状公式、火山口与塌陷凹坑公式、熔岩台地噪声斑块 | 从默认管线移除并标记 `UsesMorphologyTemplate = true`，仅保留于 `CreateLegacyV03()` | 已替换 |
 | `MagmaEruptionProcess` | `Processes/Volcanic/MagmaEruptionProcess.cs` | — | 新增：岩浆房供给—压缩升压—破裂喷发旋回；熔岩流（宾汉屈服应力 + 体积守恒）、火山碎屑密度流（库仑摩擦停止）、火山灰（Stokes 沉降 + 风漂移）、破火山口顶板塌陷 | 新物理模型，`v1`；形态由堆积/塌陷/侵蚀涌现 |
-| `SurfaceHydrologyProcess` | `Processes/Hydrology/SurfaceHydrologyProcess.cs` | **经验形态偏移**：河道中心沿程正弦式噪声偏移（伪曲流）；河道宽度/深度经验幂律、河道流量与湖深阈值 | v0.4 默认关闭曲流偏移（仅兼容管线启用）；v0.5 默认切换物理路径（`PhysicalSurfaceHydrology`）：Green-Ampt 产流、临界剪应力 + Manning 河槽、湖泊蒸发与水量收支；旧经验路径仅在 `PhysicalHydrologyEnabled = false` 时保留 | 物理化，`v10`；浅水漫滩洪水路由简化为洼地蓄水 |
+| `SurfaceHydrologyProcess` | `Processes/Hydrology/SurfaceHydrologyProcess.cs` | **经验形态偏移**：河道中心沿程正弦式噪声偏移（伪曲流）；河道宽度/深度经验幂律、河道流量与湖深阈值 | v0.4 默认关闭曲流偏移（仅兼容管线启用）；v0.5 默认切换物理路径（`PhysicalSurfaceHydrology`）：Green-Ampt 产流、临界剪应力 + Manning 河槽、湖泊蒸发与水量收支；旧经验路径仅在 `PhysicalHydrologyEnabled = false` 时保留 | 物理化，`v14`；浅水漫滩洪水路由简化为洼地蓄水 |
 | `FluvialErosionProcess` | `Processes/Erosion/FluvialErosionProcess.cs` | 河流功率定律形式物理，但单粒径输沙 | v0.4 接入断层节理各向异性；v0.5 默认切换 `PhysicalFluvialErosion`：Shields 起动判别 + 悬移/推移质分级输运与 Exner 守恒；系数为物理标定量级 | 物理化，`v8`；多粒径床沙分选仍简化 |
 | `MassWastingProcess` | `Processes/Erosion/MassWastingProcess.cs` | 坡面扩散与安息角滑塌为物理临界条件；缺孔隙水压/抗剪强度触发 | v0.5 默认切换 `PhysicalMassWasting`：无限边坡安全系数（黏聚力/内摩擦角/孔隙水压）触发滑坡、沿程摩擦停止沉积与质量守恒；冻融/湿度相关蠕移 | 物理化，`v5` |
 | `CoastalErosionProcess` | `Processes/Coastal/CoastalErosionProcess.cs` | SMB 风浪经验公式 + 崖后退；无沿岸输沙收支 | v0.5 默认切换 `PhysicalCoastalErosion`：SMB 风浪、CERC 沿岸输沙率、通量梯度侵蚀/沉积与收支 | 物理化，`v5`；沙嘴/潟湖形态演化仍简化 |
@@ -28,7 +28,7 @@
 | `MeanderMigrationProcess` / `MeanderPhysics` | `Processes/Hydrology/` | — | v0.6 新增：弯道环流强化剪切、岸体抗冲性侧蚀、点坝沉积守恒；中心线模态增长给出波长与截弯牛轭湖 | 物理模型，`v1`；区域网格截弯检测简化 |
 | `EnvironmentProcess` / `EnvironmentPhysics` | `Processes/Environment/`、`Environment/` | — | v0.7 新增：土壤质地/持水/理化/盐分与氮素收支、微气候/GDD/光照/风暴露/稳定性 | 环境场，`v1`；连续公式，无分类标签 |
 | `NicheSimulator` / `VegetationWorld` | `Ecology/` | — | v0.8 新增：物种性状与适应度曲线、冠层遮阴、根系资源竞争、扩散、干扰更新与演替；群系由竞争涌现，无群系掩码 | 生态位模型，`ModelVersion=1`；非地形/体素过程，不改变地貌输出 |
-| `SurfaceHydrologyProcess`（河道表示） | `Processes/Hydrology/` | 物理宽深在粗网格下亚体素导致河流不可见 | v0.7 修复：河道单元按物理宽深并以不小于一个模拟格宽/深的代表河槽刻蚀 | 物理 + 网格表示，`v12` |
+| `SurfaceHydrologyProcess`（河道表示） | `Processes/Hydrology/` | 物理宽深在粗网格下亚体素导致河流不可见 | v0.7 修复：河道单元按物理宽深并以不小于一个模拟格宽/深的代表河槽刻蚀 | 物理 + 网格表示，`v14` |
 | `VoxelDensityProcess` | `Voxels/VoxelDensityProcess.cs` | 地表细节噪声用于体素几何细节，不是地貌类型模板 | 保留（几何细节表示） | 保留，`v4` |
 | `VoxelMaterialProcess` | `Voxels/VoxelMaterialProcess.cs` | 按坡度/温湿/沉积环境连续选择覆盖材料，无标签路由；部分覆盖规则经验 | 纳入新岩性（岩盐/石膏/有机质泥岩/冲积物/洪积物）；土壤物理化列为缺口（v0.5/v0.7） | 增强，`v9` |
 | `IsostasyProcess` / `IsostasyPhysics` | `Processes/Geology/IsostasyProcess.cs`、`IsostasyPhysics.cs` | — | 新增：Airy 均衡 + 弹性薄板挠曲（FFT 双调和求解 + 恢复系数残差修正），与侵蚀/沉积/火山载荷双向耦合 | 新物理模型，`v3` |
