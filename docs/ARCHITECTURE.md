@@ -207,6 +207,12 @@
 - `NicheSimulator` 在模拟区网格上以并行逐单元更新 + 双缓冲生物量数组实现确定性演替；结果仅依赖物种列表、配置与环境场，不含群系/气候带规则或掩码；物种列表或性状变化改变指纹并使缓存失效。
 - 体素材料过程不再放置 `GrassSod`（材料仍保留在调色板），Viewer/Headless 新增 5 个植被图层并默认加载 `ExampleSpeciesPool`。
 
+## 8.6 v0.9 网格提取与消费接口（进行中）
+
+- 新增 `EcoNext.Meshing` 命名空间：`SurfaceNetsMesher.Build(VoxelChunk)` 将区块密度场提取为 `TerrainMesh`（顶点、法线、逐顶点材料、三角形索引），按原始精度 `(N+2)³` halo 存储逐单元生成；相邻区块在共享边界单元上得到一致顶点，天然无缝。
+- `TerrainWorld.GenerateMeshAsync` 封装“生成区块 + 网格提取”；`Constant` 区块直接返回空网格；核心库不依赖任何图形/UI API。
+- 测试覆盖：网格拓扑与法线—绕序一致性、正/负坐标相邻区块边界面顶点一致、常量区块空网格。
+
 ## 9. 查看器与无窗口工具
 
 `EcoNext.Viewer` 与 `EcoNext.Headless` 仅引用核心库，不反向影响类库：

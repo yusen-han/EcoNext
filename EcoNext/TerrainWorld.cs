@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Threading.Channels;
 using EcoNext.Internal;
+using EcoNext.Meshing;
 
 namespace EcoNext;
 
@@ -156,6 +157,14 @@ public sealed class TerrainWorld : IDisposable
             _chunks.TryRemove(new KeyValuePair<ChunkCoordinate, Lazy<Task<VoxelChunk>>>(coordinate, lazy));
             throw;
         }
+    }
+
+    /// <summary>生成区块并提取 Surface Nets 等值面网格；相邻区块的边界格顶点一致。</summary>
+    public async Task<TerrainMesh> GenerateMeshAsync(ChunkCoordinate coordinate,
+        CancellationToken cancellationToken = default)
+    {
+        var chunk = await GenerateChunkAsync(coordinate, cancellationToken).ConfigureAwait(false);
+        return SurfaceNetsMesher.Build(chunk, cancellationToken);
     }
 
     /// <summary>并行生成去重后的坐标，并按完成顺序流式返回；提前停止会取消生产者。</summary>

@@ -143,6 +143,13 @@ public static TerrainWorld Create(
 - `VoxelVolume`：`SizeX/Y/Z`、`Origin`、体素尺寸、`Palette`、`Densities`、`MaterialIds`、`GetCell/GetDensity/GetMaterialId`（仅核心坐标 `0..Size−1`）。
 - `VoxelCell(double Density, ushort MaterialId)`。
 
+### 等值面网格 `EcoNext.Meshing`
+
+- `MeshVertex(WorldPosition Position, double NormalX, double NormalY, double NormalZ, ushort MaterialId)`：顶点世界坐标、指向实体外侧的单位法线、表面材料 ID。
+- `TerrainMesh`：`Vertices`（`ReadOnlyMemory<MeshVertex>`）、`Indices`（每三个一组逆时针三角形）、`VertexCount`、`TriangleCount`、`IsEmpty`。
+- `SurfaceNetsMesher.Build(VoxelChunk chunk, CancellationToken)`：对区块原始精度密度场做 Surface Nets，每跨越等值面的网格单元生成一个顶点（12 条边线性插值交点平均），法线取密度场梯度反方向，材料取单元内最大密度实体角点；相邻区块共享 halo 单元，因此边界顶点坐标、法线与材料一致；`Constant` 区块返回空网格。
+- `TerrainWorld.GenerateMeshAsync(ChunkCoordinate, CancellationToken)`：生成区块并返回其 `TerrainMesh`。
+
 ### 材料表 `VoxelMaterials` / `MaterialPalette`
 
 | ID | 常量 | 名称 | 硬度 | 溶解度 | 安息角(°) | 流体/空气 |
@@ -261,6 +268,7 @@ var pipeline = TerrainPipelineBuilder.CreateDefault()
 - `TerrainNoise`：公开确定性噪声入口（`Simplex2/3`、`Fbm2/3`、`Ridged2`）及 SIMD 批量入口（`Simplex2Batch`、`Simplex3Batch`、`Fbm2Batch`、`Fbm3Batch`、`Ridged2Batch`，结果与标量逐位一致）。
 - `HydrologyPhysics.NormalDepthMetersBatch(discharges, widthMeters, roughness, slopes, maximumDepthMeters, results)`：批量正常水深（AVX2 四路并行二分法，非 AVX2 回退标量）。
 - `EcoNext.Environment`：`EnvironmentSample`（统一环境因子向量）、`EnvironmentPhysics`（连续公式：`SoilTexture`、`BulkDensityKgPerCubicMeter`、`Porosity`、`WaterRetention`、`SoilPh`、`CationExchangeCapacity`、`TotalNitrogen`、`AvailablePhosphorus`、`AvailablePotassium`、`SoilDepthMeters`、`DrainageIndex`、`SaltBudget`、`SalinityFromBudget`、`NitrogenBudget`、`NearSurfaceTemperature`、`GrowingDegreeDays`、`SeasonalAmplitude`、`MinimumTemperature`、`FrostFreeDays`、`SolarIllumination`、`WindExposure`、`SurfaceStability`）、`EcoCellGrid`（`CellSizeMeters`、`WorldToCellX/Y`、`CellCenterWorldX/Y`、`SampleCell`）。
+- `EcoNext.Meshing`：`MeshVertex`、`TerrainMesh`、`SurfaceNetsMesher.Build(chunk, cancellationToken)`；`TerrainWorld.GenerateMeshAsync` 生成区块并提取无缝等值面网格。
 - `EcoNext.Ecology`：`PlantFunctionalType`（Tree/Shrub/Herb/Grass/Moss/Lichen）、`IFitnessFunction`、`FitnessCurve`（`Linear`、`Gaussian`、`Unconstrained`）、`SpeciesFitnessProfile`（17 项环境因子响应）、`PlantSpecies`、`PlantSpeciesBuilder`、`EcologySettings`（`EcologicalYears`、`TimeStepYears`、`LightExtinctionCoefficient`、`Aggregation`、`FactorWeights`、`CompetitionStrength`、`DisturbanceIntensity`、`BackgroundSeedRainPerYear`、`SeedEstablishmentRate`、`CarbonFraction`）、`NicheSimulator`（`ModelVersion`、`SpeciesFingerprint`、`Simulate`）、`VegetationGrid`（`OriginCellX/Y`、`Width/Height`、`CellSizeMeters`、`SpeciesIds`、`GetCell`、`GetSpeciesBiomass/Coverage/StemDensity`、`TotalBiomassKgPerSquareMeter`、`TotalCarbonKgPerSquareMeter`、`CumulativeProductionKgPerSquareMeter`、`CumulativeLossKgPerSquareMeter`）、`VegetationSample`、`VegetationWorld`（`Sample`、`SampleCell`、`GetRegionGrid`、`ClearCache`、`SpeciesFingerprint`）、`ExampleSpeciesPool.Create()`。
 - `TerrainWorld.SetVegetation(species, settings)`、`Vegetation`、`SampleVegetation(worldX, worldY)`、`SampleVegetationCell(cellX, cellY)`；`ClearVolatileCaches` 同时清除植被缓存。Viewer 新增 `VegetationCoverage`、`VegetationLeafAreaIndex`、`VegetationDominantSpecies`、`VegetationSpeciesRichness`、`VegetationTreeFraction` 图层。
 - `TerrainWorld.EcoCells`、`SampleEnvironment(worldX, worldY)`、`SampleEnvironmentCell(cellX, cellY)`。
