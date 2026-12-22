@@ -223,6 +223,6 @@
 - `TerrainMapControl`：WinForms 控件，维护视口中心（全局采样坐标）与缩放（px/体素）。视口内按区块列异步生成 `TerrainTile`，用信号量限制并发，按到视口中心的距离优先请求；缩放低于 1 px/体素时改用 `OverviewSampler` 直接采样解析模型生成宏观概览。绘制使用 Direct2D HWND RenderTarget（`D2DSurface` 封装 COM 资源、DirectWrite 文本、位图上传缓存与 `Bitmap` 导出）；PNG 导出使用内存 DC RenderTarget。
 - `TerrainTileBuilder`：对区块列的所有 Z 区块做俯视扫描，生成材料/标量/地下密度位图；光照使用含外圈 1 像素的连续高程场以避免瓦片接缝。
 - `MapLayers`：图层名称、图例、数值格式化、色带插值与板块着色。
-- `Terrain3DControl`：按相机目标所在区块列采样四角地表高程确定垂直区块范围，调用 `TerrainWorld.GenerateMeshAsync` 并行提取 Marching Cubes 网格并合并为 GPU 顶点/索引缓冲；Direct3D 11 设备与交换链渲染（HLSL 编译着色器、常量缓冲、深度缓冲、无背面剔除双面绘制、距离雾、线框模式），支持离屏纹理读回导出 PNG。
-- `SectionProfileControl`：联动地图视口沿中心 X 轴采样 `RegionSampler` 与 `VegetationWorld`（水平窗宽限制为一个模拟区），使用 Direct2D + DirectWrite 绘制分层剖面、地下水位、水体、冠层与根系；`MainForm` 组织参数面板（种子/体素/地质时间/物种列表）、3D 切换、线框开关、区块边界与剖面开关及 PNG 导出。
+- `Terrain3DControl`：按相机目标所在区块列采样四角地表高程确定垂直区块范围，调用 `TerrainWorld.GenerateMeshAsync` 并行提取 Marching Cubes 网格并合并为 GPU 顶点/索引缓冲；网格半径由 `MeshRadiusChunks` 控制（0 自动：按体素精度与网格预算选择，固定值 1..32 区块），`BindWorld` 按覆盖范围适配默认视距；Direct3D 11 设备与交换链渲染（HLSL 编译着色器、常量缓冲、深度缓冲、无背面剔除双面绘制、距离雾、线框模式），支持离屏纹理读回导出 PNG。
+- `SectionProfileControl`：联动地图视口沿中心 X 轴采样 `RegionSampler` 与 `VegetationWorld`（水平窗宽限制为一个模拟区），使用 Direct2D + DirectWrite 绘制分层剖面、地下水位、水体、冠层与根系；`MainForm` 组织参数面板（种子/体素/地质时间/物种列表）、3D 切换、线框开关、3D 范围滑块、区块边界与剖面开关及 PNG 导出。
 - `EcoNext.Headless`：统一 `HeadlessOptions` 解析参数（支持 `--key=value`），构造 `TerrainWorld`，按 scale 选择瓦片或概览路径输出 PNG；`--seeds` 批量输出多种子截图；`--export-obj` 调用 `TerrainWorld.GenerateMeshAsync`（Marching Cubes 网格）导出指定区块范围的 Wavefront OBJ（顶点/法线/三角面与逐面材料）。

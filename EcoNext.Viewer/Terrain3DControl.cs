@@ -22,6 +22,8 @@ public sealed unsafe class Terrain3DControl : Control
     private const float VerticalExaggeration = 1.35f;
     private const double MinDistance = 5;
     private const double MaxDistance = 400000;
+    /// <summary>3D 网格最大区块半径（1 区块 = 64 m，总覆盖 = (2×半径+1) 区块）。</summary>
+    public const int MaxMeshRadiusChunks = 32;
     private const string TerrainShaderSource = """
         cbuffer Constants : register(b0)
         {
@@ -74,6 +76,7 @@ public sealed unsafe class Terrain3DControl : Control
     private double _pitch = 0.62;
     private double _distance = 10000;
     private bool _wireframe;
+    private int _meshRadiusChunks;
 
     private Point _lastMouse;
     private bool _panning;
@@ -125,6 +128,24 @@ public sealed unsafe class Terrain3DControl : Control
         }
     }
 
+    /// <summary>3D 网格半径（区块数）：0 表示按体素精度与网格预算自动选择，1..32 为固定半径。</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public int MeshRadiusChunks
+    {
+        get => _meshRadiusChunks;
+        set
+        {
+            var clamped = Math.Clamp(value, 0, MaxMeshRadiusChunks);
+            if (_meshRadiusChunks == clamped) return;
+            _meshRadiusChunks = clamped;
+            _pendingKey = null;
+            _sceneCts?.Cancel();
+            EnsureScene();
+            Invalidate();
+            UpdateStatus();
+        }
+    }
+
     /// <summary>切换 2D/3D 或重新生成世界后调用，将 3D 视图绑定到指定世界并以给定采样坐标为中心。</summary>
     public void BindWorld(TerrainWorld? world, double centerSampleX, double centerSampleY)
     {
@@ -142,7 +163,8 @@ public sealed unsafe class Terrain3DControl : Control
         _targetX = centerSampleX * world.Definition.VoxelSizeMeters;
         _targetY = centerSampleY * world.Definition.VoxelSizeMeters;
         _targetZ = 0;
-        _distance = Math.Clamp(WorldDefinition.ChunkPhysicalSizeMeters * 2.6 * 3, 1200, 12000);
+        var coverage = (2 * ResolveMeshRadius(world) + 1) * WorldDefinition.ChunkPhysicalSizeMeters;
+        _distance = Math.Clamp(Math.Max(1200, coverage * 0.9), 1200, MaxDistance);
         _yaw = -0.55;
         _pitch = 0.62;
         EnsureScene();
@@ -229,8 +251,12 @@ public sealed unsafe class Terrain3DControl : Control
         var cells = (double)samples * samples * samples;
         var budgetChunks = 700_000.0 / Math.Max(1.0, cells * 2.5);
         var side = (int)Math.Sqrt(Math.Max(1.0, budgetChunks));
-        return Math.Clamp((side - 1) / 2, 0, 4);
+        // 自动模式限制在 8 区块半径（覆盖约 1.1 km），更大范围由用户通过 MeshRadiusChunks 显式指定。
+        return Math.Clamp((side - 1) / 2, 0, 8);
     }
+
+    private int ResolveMeshRadius(TerrainWorld world) =>
+        _meshRadiusChunks > 0 ? Math.Min(_meshRadiusChunks, MaxMeshRadiusChunks) : ChooseMeshRadius(world);
 
     private void EnsureScene()
     {
@@ -239,7 +265,7 @@ public sealed unsafe class Terrain3DControl : Control
         var chunkMeters = WorldDefinition.ChunkPhysicalSizeMeters;
         var centerChunkX = (int)Math.Floor(_targetX / chunkMeters);
         var centerChunkY = (int)Math.Floor(_targetY / chunkMeters);
-        var radius = ChooseMeshRadius(world);
+        var radius = ResolveMeshRadius(world);
         var coverage = (2 * radius + 1) * chunkMeters;
 
         if (_scene is { } existing)
@@ -1241,7 +1267,7 @@ public sealed unsafe class Terrain3DControl : Control
         };
         if (_scene is { } scene)
         {
-            parts.Add($"Marching Cubes · {scene.ChunkCount} 区块 · {scene.Positions.Length} 顶点 · {scene.Indices.Length / 3} 三角形");
+            parts.Add($"Marching Cubes · {scene.ChunkCount} 区块 · 覆盖 {scene.CoverageMeters / 1000.0:0.00} km · {scene.Positions.Length} 顶点 · {scene.Indices.Length / 3} 三角形");
             parts.Add($"高程 {scene.MinHeight:0}~{scene.MaxHeight:0} m");
         }
         else

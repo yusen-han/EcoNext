@@ -17,6 +17,7 @@ public sealed class MainForm : Form
     private readonly ToolStripButton _boundaryToggle;
     private readonly ToolStripButton _sectionToggle;
     private readonly ToolStrip _detailBar;
+    private readonly ToolStrip _threeDBar;
     private readonly IReadOnlyList<PlantSpecies> _speciesPool;
     private readonly double _initialVoxelSize;
     private IReadOnlyList<PlantSpecies> _selectedSpecies;
@@ -184,6 +185,44 @@ public sealed class MainForm : Form
         detailBar.Items.Add(densityMaxLabel);
         detailBar.Items.Add(new ToolStripControlHost(densityMaxSlider) { AutoSize = false, Width = 150 });
 
+        var threeDBar = _threeDBar = new ToolStrip
+        {
+            GripStyle = ToolStripGripStyle.Hidden,
+            Padding = new Padding(8, 2, 8, 2),
+            RenderMode = ToolStripRenderMode.System,
+            Visible = false
+        };
+        var rangeValueLabel = new ToolStripLabel("自动（按体素精度）");
+        var rangeSlider = new TrackBar
+        {
+            Minimum = 0,
+            Maximum = Terrain3DControl.MaxMeshRadiusChunks,
+            Value = 0,
+            TickFrequency = 4,
+            SmallChange = 1,
+            LargeChange = 4,
+            TickStyle = TickStyle.None,
+            AutoSize = false,
+            Height = 24
+        };
+        var rangeHost = new ToolStripControlHost(rangeSlider)
+        {
+            AutoSize = false,
+            Width = 220,
+            ToolTipText = "3D 网格半径（区块，1 区块 = 64 m）；0 为自动。固定大范围在细体素精度下重建较慢。"
+        };
+        rangeSlider.ValueChanged += (_, _) =>
+        {
+            var radius = rangeSlider.Value;
+            _view3d.MeshRadiusChunks = radius;
+            rangeValueLabel.Text = radius <= 0
+                ? "自动（按体素精度）"
+                : $"{radius} 区块半径 · 跨度 {(2 * radius + 1) * WorldDefinition.ChunkPhysicalSizeMeters / 1000.0:0.00} km";
+        };
+        threeDBar.Items.Add(new ToolStripLabel("3D 范围"));
+        threeDBar.Items.Add(rangeHost);
+        threeDBar.Items.Add(rangeValueLabel);
+
         _statusLabel = new ToolStripStatusLabel
         {
             Spring = true,
@@ -202,6 +241,7 @@ public sealed class MainForm : Form
         Controls.Add(_map);
         Controls.Add(_sectionPanel);
         Controls.Add(detailBar);
+        Controls.Add(_threeDBar);
         Controls.Add(toolbar);
         Controls.Add(statusBar);
 
@@ -281,12 +321,14 @@ public sealed class MainForm : Form
             _view3d.BringToFront();
             _map.Visible = false;
             _detailBar.Visible = false;
+            _threeDBar.Visible = true;
             _sectionPanel.Visible = false;
             _view3d.Focus();
         }
         else
         {
             _view3d.Visible = false;
+            _threeDBar.Visible = false;
             _map.Visible = true;
             _detailBar.Visible = true;
             UpdateSectionVisibility();
