@@ -116,6 +116,48 @@ public sealed class MeshingTests
     }
 
     [TestMethod]
+    public async Task MarchingCubesSurfaceFollowsSmoothElevationWithoutTerracing()
+    {
+        using var world = TerrainWorld.Create(new WorldSettings
+        {
+            Seed = 5,
+            VoxelSizeMeters = 16,
+            GeologicalTimeYears = 1_000_000
+        });
+        var coordinate = new ChunkCoordinate(60, 12, 32);
+        var chunk = await world.GenerateChunkAsync(coordinate);
+        var mesh = await world.GenerateMeshAsync(coordinate);
+        Assert.IsTrue(mesh.TriangleCount > 0);
+
+        // 非实体样本保留地表附近的真实负密度梯度，而不是全部钳制到 -1。
+        var hasGradient = false;
+        foreach (var cell in chunk.StorageDensities.Span)
+        {
+            if (cell < -1.01)
+            {
+                hasGradient = true;
+                break;
+            }
+        }
+
+        Assert.IsTrue(hasGradient, "Non-solid voxels near the surface must preserve negative density magnitude.");
+
+        var samples = chunk.CoreSize;
+        var minElevation = double.MaxValue;
+        for (var y = 0; y < samples; y++)
+        for (var x = 0; x < samples; x++)
+            minElevation = Math.Min(minElevation,
+                world.Sampler.Sample((long)coordinate.X * samples + x, (long)coordinate.Y * samples + y)
+                    .ElevationMeters);
+
+        var minMeshZ = double.MaxValue;
+        foreach (var vertex in mesh.Vertices.Span)
+            minMeshZ = Math.Min(minMeshZ, vertex.Position.Z);
+        Assert.IsTrue(minMeshZ < minElevation + 4.0,
+            $"Surface should track the smooth elevation field; min vertex Z {minMeshZ:0.00} m vs elevation {minElevation:0.00} m.");
+    }
+
+    [TestMethod]
     public async Task MarchingCubesExtractsCaveCavityWithInwardNormals()
     {
         var pipeline = TestWorld.CreateVoxelPipeline(new SphericalCavityProcess());

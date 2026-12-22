@@ -239,7 +239,7 @@ public static TerrainWorld Create(
 | 河曲迁移 | 区域 | `MeanderMigrationProcess` | `terrain.hydrology.meander` v2 |
 | 地表环境场 | 区域 | `EnvironmentProcess` | `terrain.environment.fields` v2 |
 | `IVoxelScaleProcess` + `IVoxelSampleProcess`（密度） | 体素 | `VoxelDensityProcess` | `terrain.voxel.density` v6 |
-| `ISoilFormationProcess` + `IVoxelSampleProcess`（材料） | 体素 | `VoxelMaterialProcess` | `terrain.voxel.material` v12 |
+| `ISoilFormationProcess` + `IVoxelSampleProcess`（材料） | 体素 | `VoxelMaterialProcess` | `terrain.voxel.material` v13 |
 | `IChemicalWeatheringProcess` + `IVoxelSampleProcess` | 体素 | `KarstChemicalWeatheringProcess` | `terrain.voxel.karst` v7 |
 | `IVoxelScaleProcess` + `IVoxelSampleProcess`（洞穴次生沉积） | 体素 | `SpeleothemProcess` | `terrain.voxel.speleothem` v2 |
 | `IVoxelScaleProcess` + `IVoxelSampleProcess`（风蚀磨蚀） | 体素 | `AeolianAbrasionProcess` | `terrain.voxel.abrasion` v2 |

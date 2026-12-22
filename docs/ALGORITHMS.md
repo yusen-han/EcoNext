@@ -668,7 +668,7 @@
 ### 4.2 体素材料与土壤 `VoxelMaterialProcess`
 
 **位置**：`EcoNext/Voxels/VoxelMaterialProcess.cs`  
-**接口**：`ISoilFormationProcess`；`Id = terrain.voxel.material`，`Version = 8`，依赖 `terrain.voxel.density`
+**接口**：`ISoilFormationProcess`；`Id = terrain.voxel.material`，`Version = 13`，依赖 `terrain.voxel.density`
 
 **算法**（逐列）：
 
@@ -679,7 +679,7 @@
    - **侵蚀速率** `erosionRate = 1e-5·slope·(1 + 0.5·√(max(0, Flow)/1e5))`；
    - **Heimsath 稳态土壤厚度**：`h = (1/k)·ln(1 + k·P0/(ρ_s·E))`，实现中 `k = 3.3 /m`（特征深度约 0.3 m），`h = min(8, ln(1 + 3.3·soilProduction/max(1e-6, erosionRate))/3.3) + 1.2·deposition + 0.5·WindDeposit`；再乘陡坡折减 `(1 − SmoothStep(0.45, 1.9, slope))`。
 2. **逐体素**：
-   - **密度 ≤ 0（非实体）**：`worldZ ≤ seaLevel` → `SaltWater`；否则若 `WaterDepth > 0` 且 `worldZ ≤ WaterSurface` → `FreshWater`；否则 `Air`。
+   - **密度 ≤ 0（非实体）**：`worldZ ≤ seaLevel` → `SaltWater`；否则若 `WaterDepth > 0` 且 `worldZ ≤ WaterSurface` → `FreshWater`；否则 `Air`。密度保留 `max(density, −32 m)`：地表附近保留真实负密度幅值供 Marching Cubes 线性插值得到连续高程，远离地表后钳制为常数以维持纯空气区块可压缩。
    - **密度 > 0**：按世界坐标采样 `Geology.Sample` 得 `LithologyMix`；
      - **岩性选择** `SelectFromMix`：取占比 > 0.04 的前 4 种岩性（插入排序维护降序）；对每个候选计算三维连贯噪声分数 `score = fraction·(1 + 0.7·Simplex2(x/160 + mat·19.7, (y + 0.7z)/160 − mat·11.3, seed+613))`，取分数最高者；无候选则用 `DominantMaterialId`。这样同一位置可混合多种岩性，又不会退化为逐体素随机噪点。
      - **覆盖优先规则**：

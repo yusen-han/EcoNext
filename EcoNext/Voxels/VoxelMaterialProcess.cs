@@ -5,6 +5,9 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess, IVoxelSamplePr
 {
     internal const double MinimumSurfaceCoverMeters = 18.4;
     private const double SnowCoverDepthMeters = 9.6;
+    // 保留等值面附近的真实负密度幅值，避免 Marching Cubes 线性插值把地表压缩到体素顶面形成台阶；
+    // 远离地表的空气仍钳制到固定常数以保持纯空气区块可压缩。
+    private const double NonSolidDensityFloorMeters = 32.0;
 
     private static readonly ushort[] MixMaterials =
     [
@@ -18,7 +21,7 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess, IVoxelSamplePr
     /// <inheritdoc/>
     public string Id => "terrain.voxel.material";
     /// <inheritdoc/>
-    public int Version => 12;
+    public int Version => 13;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.density"];
     /// <inheritdoc/>
@@ -59,7 +62,7 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess, IVoxelSamplePr
                 : region.WaterDepthMeters > 0 && position.Z <= region.WaterSurfaceElevationMeters
                     ? VoxelMaterials.FreshWater
                     : VoxelMaterials.Air;
-            return new VoxelCell(-1, nonSolid);
+            return new VoxelCell(Math.Max(density, -NonSolidDensityFloorMeters), nonSolid);
         }
 
         var geologyContext = new GeologySampleContext(definition, position, context.Column.Macro)
