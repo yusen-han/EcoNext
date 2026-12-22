@@ -356,6 +356,8 @@ public interface IWorldStateStore
 | 第 1 个位置参数 | — | 输出 PNG 路径 |
 | `--layer` | `SurfaceMaterial` | `MapLayer` 名称（不区分大小写） |
 | `--seed` | `5` | 种子 |
+| `--seeds` | — | 逗号分隔的多种子批量截图（输出路径含 `{seed}` 时替换，否则自动追加 `-seedN`） |
+| `--export-obj` | — | 导出 Surface Nets 网格到 OBJ（`--chunkX/--chunkY/--chunkZ/--objRadius` 指定区块与半径，`chunkZ` 省略时取地表附近） |
 | `--centerX` / `--centerY` | `64` | 视口中心全局采样坐标 |
 | `--scale` | `6` | px/体素，`< 1` 使用宏观概览 |
 | `--width` / `--height` | `1306` / `800` | 输出尺寸 |
@@ -364,6 +366,8 @@ public interface IWorldStateStore
 | `--time` | `1000000` | 地质时间（年） |
 | `--voxelSize` | `16` | 世界统一体素尺寸（米），支持预设与自定义值 |
 | `--bench` | — | 运行 16/4/1/0.5/0.25 m 真实地形性能基准，无需输出路径 |
+
+所有 Headless 参数由统一的 `HeadlessOptions` 解析并校验，支持 `--key value` 与 `--key=value` 两种写法。
 
 ## 9. 完整示例
 

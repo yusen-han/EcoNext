@@ -8,19 +8,10 @@ internal static class TerrainBenchmark
 {
     private static readonly double[] Resolutions = [16, 4, 1, 0.5, 0.25];
 
-    public static int Run(string[] args)
+    public static int Run(HeadlessOptions options)
     {
-        var seed = 5;
-        var time = 1_000_000.0;
-        for (var i = 0; i + 1 < args.Length; i++)
-        {
-            switch (args[i])
-            {
-                case "--seed": seed = int.Parse(args[++i], CultureInfo.InvariantCulture); break;
-                case "--time": time = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
-            }
-        }
-
+        var seed = options.Seed;
+        var time = options.TimeYears;
         Console.WriteLine($"EcoNext 精度基准：seed={seed}，地质时间={time:0} 年，区块=64 m");
         Console.WriteLine("精度(m)\tN\t生成(s)\t压缩(s)\t解压(s)\tM/类型\t压缩比\t最大误差(m)\t峰值内存(MB)\t流式区块/s");
         foreach (var resolution in Resolutions)

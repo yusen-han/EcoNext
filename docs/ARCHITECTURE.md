@@ -223,4 +223,4 @@
 - `TerrainMapControl`：WinForms 控件，维护视口中心（全局采样坐标）与缩放（px/体素）。视口内按区块列异步生成 `TerrainTile`，用信号量限制并发，按到视口中心的距离优先请求；缩放低于 1 px/体素时改用 `OverviewSampler` 直接采样解析模型生成宏观概览。
 - `TerrainTileBuilder`：对区块列的所有 Z 区块做俯视扫描，生成材料/标量/地下密度位图；光照使用含外圈 1 像素的连续高程场以避免瓦片接缝。
 - `MapLayers`：图层名称、图例、数值格式化、色带插值与板块着色。
-- `EcoNext.Headless`：命令行解析参数，构造 `TerrainWorld`，按 scale 选择瓦片或概览路径输出 PNG。
+- `EcoNext.Headless`：统一 `HeadlessOptions` 解析参数（支持 `--key=value`），构造 `TerrainWorld`，按 scale 选择瓦片或概览路径输出 PNG；`--seeds` 批量输出多种子截图；`--export-obj` 调用 `TerrainWorld.GenerateMeshAsync`（Surface Nets 网格）导出指定区块范围的 Wavefront OBJ（顶点/法线/三角面与逐面材料）。
