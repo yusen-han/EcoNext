@@ -13,6 +13,7 @@ public sealed class MainForm : Form
     private readonly ToolStripButton _speciesButton;
     private readonly ToolStripStatusLabel _statusLabel;
     private readonly ToolStripButton _viewToggle;
+    private readonly ToolStripButton _wireframeToggle;
     private readonly ToolStripButton _boundaryToggle;
     private readonly ToolStripButton _sectionToggle;
     private readonly ToolStrip _detailBar;
@@ -91,6 +92,8 @@ public sealed class MainForm : Form
         };
         _viewToggle = new ToolStripButton("3D 视图") { CheckOnClick = true };
         _viewToggle.Click += (_, _) => SetThreeDimensional(_viewToggle.Checked);
+        _wireframeToggle = new ToolStripButton("线框") { CheckOnClick = true, Enabled = false, ToolTipText = "3D 视图线框模式（洞穴调试）" };
+        _wireframeToggle.CheckedChanged += (_, _) => _view3d.Wireframe = _wireframeToggle.Checked;
         var exportButton = new ToolStripButton("导出 PNG");
         exportButton.Click += (_, _) => ExportPng();
 
@@ -131,6 +134,7 @@ public sealed class MainForm : Form
         toolbar.Items.Add(new ToolStripSeparator());
         toolbar.Items.Add(resetButton);
         toolbar.Items.Add(_viewToggle);
+        toolbar.Items.Add(_wireframeToggle);
         toolbar.Items.Add(exportButton);
         toolbar.Items.Add(new ToolStripSeparator());
         toolbar.Items.Add(new ToolStripLabel("图层"));
@@ -264,6 +268,7 @@ public sealed class MainForm : Form
     private void SetThreeDimensional(bool enabled)
     {
         _threeDimensional = enabled;
+        _wireframeToggle.Enabled = enabled;
         if (enabled)
         {
             if (!ReferenceEquals(_boundWorld, _map.World))

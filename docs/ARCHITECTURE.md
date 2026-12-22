@@ -207,7 +207,7 @@
 - `NicheSimulator` 在模拟区网格上以并行逐单元更新 + 双缓冲生物量数组实现确定性演替；结果仅依赖物种列表、配置与环境场，不含群系/气候带规则或掩码；物种列表或性状变化改变指纹并使缓存失效。
 - 体素材料过程不再放置 `GrassSod`（材料仍保留在调色板），Viewer/Headless 新增 5 个植被图层并默认加载 `ExampleSpeciesPool`。
 
-## 8.6 v0.9 网格提取与消费接口（进行中）
+## 8.6 v0.9/v0.10 网格提取与消费接口
 
 - 新增 `EcoNext.Meshing` 命名空间：`MarchingCubesMesher.Build(VoxelChunk)` 用 Marching Cubes 将区块密度场提取为 `TerrainMesh`（顶点、法线、逐顶点材料、三角形索引），在原始精度 `(N+2)³` halo 存储上遍历 `(N+1)³` 立方体；顶点以全局格边低坐标端点为键去重，规范立方体梯度给出跨区块一致的法线，可表达洞穴与内部空腔；`SurfaceNetsMesher` 保留为兼容提取器。
 - `TerrainWorld.GenerateMeshAsync` 封装“生成区块 + 网格提取”；`Constant` 区块直接返回空网格；核心库不依赖任何图形/UI API。
@@ -218,11 +218,11 @@
 
 ## 9. 查看器与无窗口工具
 
-`EcoNext.Viewer` 与 `EcoNext.Headless` 仅引用核心库，不反向影响类库：
+`EcoNext.Headless` 仅引用核心库；`EcoNext.Viewer` 引用核心库，并仅在自身项目引用 Silk.NET 2.23.0（`Direct3D11`、`Direct2D`、`Direct3D.Compilers`、`DXGI`，MIT）获取 GPU 渲染能力，不反向影响类库：
 
-- `TerrainMapControl`：WinForms 控件，维护视口中心（全局采样坐标）与缩放（px/体素）。视口内按区块列异步生成 `TerrainTile`，用信号量限制并发，按到视口中心的距离优先请求；缩放低于 1 px/体素时改用 `OverviewSampler` 直接采样解析模型生成宏观概览。
+- `TerrainMapControl`：WinForms 控件，维护视口中心（全局采样坐标）与缩放（px/体素）。视口内按区块列异步生成 `TerrainTile`，用信号量限制并发，按到视口中心的距离优先请求；缩放低于 1 px/体素时改用 `OverviewSampler` 直接采样解析模型生成宏观概览。绘制使用 Direct2D HWND RenderTarget（`D2DSurface` 封装 COM 资源、DirectWrite 文本、位图上传缓存与 `Bitmap` 导出）；PNG 导出使用内存 DC RenderTarget。
 - `TerrainTileBuilder`：对区块列的所有 Z 区块做俯视扫描，生成材料/标量/地下密度位图；光照使用含外圈 1 像素的连续高程场以避免瓦片接缝。
 - `MapLayers`：图层名称、图例、数值格式化、色带插值与板块着色。
-- `Terrain3DControl`：按相机目标所在区块列采样四角地表高程确定垂直区块范围，调用 `TerrainWorld.GenerateMeshAsync` 并行提取 Marching Cubes 网格并合并为单一顶点/索引缓冲，软件光栅器按深度带并行渲染（z-buffer、Gouraud 着色、近平面裁剪与距离雾）。
-- `SectionProfileControl`：联动地图视口沿中心 X 轴采样 `RegionSampler` 与 `VegetationWorld`（水平窗宽限制为一个模拟区），绘制分层剖面、地下水位、水体、冠层与根系；`MainForm` 组织参数面板（种子/体素/地质时间/物种列表）、3D 切换、区块边界与剖面开关及 PNG 导出。
+- `Terrain3DControl`：按相机目标所在区块列采样四角地表高程确定垂直区块范围，调用 `TerrainWorld.GenerateMeshAsync` 并行提取 Marching Cubes 网格并合并为 GPU 顶点/索引缓冲；Direct3D 11 设备与交换链渲染（HLSL 编译着色器、常量缓冲、深度缓冲、无背面剔除双面绘制、距离雾、线框模式），支持离屏纹理读回导出 PNG。
+- `SectionProfileControl`：联动地图视口沿中心 X 轴采样 `RegionSampler` 与 `VegetationWorld`（水平窗宽限制为一个模拟区），使用 Direct2D + DirectWrite 绘制分层剖面、地下水位、水体、冠层与根系；`MainForm` 组织参数面板（种子/体素/地质时间/物种列表）、3D 切换、线框开关、区块边界与剖面开关及 PNG 导出。
 - `EcoNext.Headless`：统一 `HeadlessOptions` 解析参数（支持 `--key=value`），构造 `TerrainWorld`，按 scale 选择瓦片或概览路径输出 PNG；`--seeds` 批量输出多种子截图；`--export-obj` 调用 `TerrainWorld.GenerateMeshAsync`（Marching Cubes 网格）导出指定区块范围的 Wavefront OBJ（顶点/法线/三角面与逐面材料）。

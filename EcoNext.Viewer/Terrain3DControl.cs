@@ -1,21 +1,62 @@
+using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Text;
 using EcoNext.Meshing;
+using Silk.NET.Core.Native;
+using Silk.NET.Direct3D.Compilers;
+using Silk.NET.Direct3D11;
+using Silk.NET.DXGI;
 
 namespace EcoNext.Viewer;
 
 /// <summary>
-/// 透视投影 3D 地形视图：用 Marching Cubes 等值面网格（区块原生精度 + halo 无缝拼接）做软件光栅化
-/// （z-buffer + Gouraud 着色 + 距离雾）。左键拖动平移相机目标点，右键拖动旋转视角（方位/俯仰），滚轮缩放距离。
+/// 透视投影 3D 地形视图：用 Marching Cubes 等值面网格（区块原生精度 + halo 无缝拼接）经 Direct3D 11
+/// 硬件管线（深度缓冲 + 顶点着色 + 距离雾）渲染。双面绘制与线框模式便于洞穴内部调试；
+/// 左键拖动平移相机目标点，右键拖动旋转视角（方位/俯仰），滚轮缩放距离。
 /// </summary>
-public sealed class Terrain3DControl : Control
+public sealed unsafe class Terrain3DControl : Control
 {
     private const float FovY = 50f * MathF.PI / 180f;
-    private const float NearPlane = 0.5f;
     private const float VerticalExaggeration = 1.35f;
-    private const double MinDistance = 150;
+    private const double MinDistance = 5;
     private const double MaxDistance = 400000;
+    private const string TerrainShaderSource = """
+        cbuffer Constants : register(b0)
+        {
+            row_major float4x4 WorldViewProj;
+            float4 CameraPos;
+            float4 Fog;
+            float4 FogColor;
+        };
+        struct VSInput
+        {
+            float3 Position : POSITION;
+            float4 Color : COLOR;
+        };
+        struct PSInput
+        {
+            float4 Position : SV_POSITION;
+            float4 Color : COLOR;
+            float3 WorldPos : TEXCOORD0;
+        };
+        PSInput VSMain(VSInput input)
+        {
+            PSInput output;
+            output.Position = mul(float4(input.Position, 1.0), WorldViewProj);
+            output.Color = input.Color;
+            output.WorldPos = input.Position;
+            return output;
+        }
+        float4 PSMain(PSInput input) : SV_Target
+        {
+            float distanceToCamera = length(input.WorldPos - CameraPos.xyz);
+            float fog = saturate((distanceToCamera - Fog.x) / max(Fog.y, 1.0)) * 0.82;
+            float3 color = lerp(input.Color.rgb, FogColor.rgb, fog);
+            return float4(color, 1.0);
+        }
+        """;
 
     private static readonly Vector3 LightDirection = Vector3.Normalize(new Vector3(-0.55f, -0.45f, 0.70f));
 
@@ -32,28 +73,57 @@ public sealed class Terrain3DControl : Control
     private double _yaw = -0.55;
     private double _pitch = 0.62;
     private double _distance = 10000;
+    private bool _wireframe;
 
     private Point _lastMouse;
     private bool _panning;
     private bool _orbiting;
     private System.Windows.Forms.Timer? _idleTimer;
-    private bool _interacting;
 
-    private Bitmap? _frame;
-    private int[]? _pixels;
-    private float[]? _vx, _vy, _vz;
-    private Tri[]? _tris;
-    private int _triCount;
+    // Direct3D 11 设备与管线资源。
+    private ID3D11Device* _device;
+    private ID3D11DeviceContext* _context;
+    private IDXGISwapChain* _swapChain;
+    private ID3D11RenderTargetView* _backBufferRtv;
+    private ID3D11Texture2D* _depthTexture;
+    private ID3D11DepthStencilView* _depthDsv;
+    private ID3D11VertexShader* _vertexShader;
+    private ID3D11PixelShader* _pixelShader;
+    private ID3D11InputLayout* _inputLayout;
+    private ID3D11Buffer* _constantBuffer;
+    private ID3D11Buffer* _vertexBuffer;
+    private ID3D11Buffer* _indexBuffer;
+    private ID3D11RasterizerState* _solidRasterizer;
+    private ID3D11RasterizerState* _wireframeRasterizer;
+    private ID3D11DepthStencilState* _depthState;
+    private TerrainScene? _gpuScene;
+    private int _indexCount;
+    private int _swapWidth;
+    private int _swapHeight;
 
     public Terrain3DControl()
     {
-        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
-                 ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                 ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.Opaque, true);
         TabStop = true;
         BackColor = Color.FromArgb(16, 18, 22);
     }
 
     public event Action<string>? StatusChanged;
+
+    /// <summary>切换线框绘制，便于调试洞穴内部与等值面拓扑。</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool Wireframe
+    {
+        get => _wireframe;
+        set
+        {
+            if (_wireframe == value) return;
+            _wireframe = value;
+            Invalidate();
+            UpdateStatus();
+        }
+    }
 
     /// <summary>切换 2D/3D 或重新生成世界后调用，将 3D 视图绑定到指定世界并以给定采样坐标为中心。</summary>
     public void BindWorld(TerrainWorld? world, double centerSampleX, double centerSampleY)
@@ -98,31 +168,29 @@ public sealed class Terrain3DControl : Control
         UpdateStatus();
     }
 
-    /// <summary>将当前 3D 视图以完整分辨率渲染到位图（用于导出 PNG）。</summary>
+    /// <summary>将当前 3D 视图以完整分辨率离屏渲染到位图（用于导出 PNG）。</summary>
     public Bitmap RenderToBitmap()
     {
         var width = Math.Max(1, ClientSize.Width);
         var height = Math.Max(1, ClientSize.Height);
         var bitmap = new Bitmap(width, height, PixelFormat.Format32bppRgb);
-        using var graphics = Graphics.FromImage(bitmap);
-        graphics.Clear(BackColor);
         if (_world is null || _scene is null)
         {
-            DrawMessage(graphics, _world is null ? "正在生成地形…" : "正在生成 3D 地形…", width, height);
+            using var graphics = Graphics.FromImage(bitmap);
+            graphics.Clear(BackColor);
+            DrawMessage(graphics, _world is null ? "正在生成地形…" : "正在生成 3D 网格…", width, height);
             return bitmap;
         }
 
-        var pixels = RenderScene(_scene, width, height);
-        var data = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
-        try
+        if (!EnsureDevice())
         {
-            Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
-        }
-        finally
-        {
-            bitmap.UnlockBits(data);
+            using var graphics = Graphics.FromImage(bitmap);
+            graphics.Clear(BackColor);
+            DrawMessage(graphics, "Direct3D 11 初始化失败", width, height);
+            return bitmap;
         }
 
+        RenderOffscreen(_scene, bitmap, width, height);
         return bitmap;
     }
 
@@ -132,8 +200,22 @@ public sealed class Terrain3DControl : Control
         {
             _sceneCts?.Cancel();
             _idleTimer?.Dispose();
-            _frame?.Dispose();
-            _frame = null;
+            ReleaseSwapChain();
+            ReleaseGpuScene();
+            ReleaseShadersAndStates();
+            if (_context != null)
+            {
+                _context->ClearState();
+                _context->Flush();
+                _context->Release();
+                _context = null;
+            }
+
+            if (_device != null)
+            {
+                _device->Release();
+                _device = null;
+            }
         }
 
         base.Dispose(disposing);
@@ -344,58 +426,55 @@ public sealed class Terrain3DControl : Control
 
     // ---------------------------------------------------------------- 渲染
 
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        ReleaseSwapChain();
+        base.OnHandleDestroyed(e);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics;
-        g.Clear(BackColor);
-        var scene = _scene;
-        if (_world is null)
+        var width = Math.Max(1, ClientSize.Width);
+        var height = Math.Max(1, ClientSize.Height);
+        if (_world is null || _scene is null)
         {
-            DrawMessage(g, "正在生成地形…", ClientSize.Width, ClientSize.Height);
+            // 场景构建期间仍保持交换链清屏，避免残留旧画面。
+            if (EnsureDevice() && EnsureSwapChain(width, height))
+            {
+                var clear = stackalloc float[4] { 16f / 255f, 18f / 255f, 22f / 255f, 1f };
+                _context->ClearRenderTargetView(_backBufferRtv, clear);
+                _swapChain->Present(0, 0);
+            }
+
             return;
         }
 
-        if (scene is null)
+        if (!EnsureDevice() || !EnsureSwapChain(width, height)) return;
+        RenderSceneToTarget(_backBufferRtv, _depthDsv, width, height);
+        var present = _swapChain->Present(0, 0);
+        if (present is unchecked((int)0x887A0005) or unchecked((int)0x887A0006))
         {
-            DrawMessage(g, "正在生成 3D 网格…", ClientSize.Width, ClientSize.Height);
-            return;
-        }
+            // DXGI_ERROR_DEVICE_REMOVED / RESET：丢弃设备并尝试重建。
+            ReleaseSwapChain();
+            ReleaseGpuScene();
+            ReleaseShadersAndStates();
+            if (_context != null)
+            {
+                _context->Release();
+                _context = null;
+            }
 
-        var width = ClientSize.Width;
-        var height = ClientSize.Height;
-        if (width <= 0 || height <= 0) return;
+            if (_device != null)
+            {
+                _device->Release();
+                _device = null;
+            }
 
-        var scale = _interacting ? 2 : 1;
-        if ((long)width * height > 1_600_000) scale = Math.Max(scale, 2);
-        var rw = Math.Max(1, width / scale);
-        var rh = Math.Max(1, height / scale);
-
-        var pixels = RenderScene(scene, rw, rh);
-
-        if (_frame is null || _frame.Width != rw || _frame.Height != rh)
-        {
-            _frame?.Dispose();
-            _frame = new Bitmap(rw, rh, PixelFormat.Format32bppRgb);
-        }
-
-        var data = _frame.LockBits(new Rectangle(0, 0, rw, rh), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
-        try
-        {
-            Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
-        }
-        finally
-        {
-            _frame.UnlockBits(data);
-        }
-
-        if (scale == 1)
-        {
-            g.DrawImageUnscaled(_frame, 0, 0);
-        }
-        else
-        {
-            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
-            g.DrawImage(_frame, new Rectangle(0, 0, width, height));
+            Invalidate();
         }
     }
 
@@ -406,312 +485,608 @@ public sealed class Terrain3DControl : Control
         g.DrawString(text, Font, brush, new RectangleF(0, 0, Math.Max(1, width), Math.Max(1, height)), format);
     }
 
-    private int[] RenderScene(TerrainScene scene, int width, int height)
+    private bool EnsureDevice()
     {
-        var vertexCount = scene.Positions.Length;
-        _vx ??= new float[vertexCount];
-        _vy ??= new float[vertexCount];
-        _vz ??= new float[vertexCount];
-        if (_vx.Length < vertexCount)
+        if (_device != null) return true;
+        try
         {
-            _vx = new float[vertexCount];
-            _vy = new float[vertexCount];
-            _vz = new float[vertexCount];
+#pragma warning disable CS0618
+            var api = Silk.NET.Direct3D11.D3D11.GetApi();
+#pragma warning restore CS0618
+            ID3D11Device* device = null;
+            ID3D11DeviceContext* context = null;
+            var levels = stackalloc D3DFeatureLevel[1];
+            levels[0] = D3DFeatureLevel.Level110;
+            var obtained = D3DFeatureLevel.Level110;
+            var hr = api.CreateDevice(null, D3DDriverType.Hardware, IntPtr.Zero, 0, levels, 1, 7,
+                &device, &obtained, &context);
+            if (hr < 0 || device == null || context == null)
+            {
+                if (device != null) device->Release();
+                if (context != null) context->Release();
+                device = null;
+                context = null;
+                hr = api.CreateDevice(null, D3DDriverType.Warp, IntPtr.Zero, 0, levels, 1, 7,
+                    &device, &obtained, &context);
+            }
+
+            if (hr < 0 || device == null || context == null)
+            {
+                if (device != null) device->Release();
+                if (context != null) context->Release();
+                return false;
+            }
+
+            _device = device;
+            _context = context;
+            if (!CreatePipelineResources())
+            {
+                ReleaseShadersAndStates();
+                _context->Release();
+                _context = null;
+                _device->Release();
+                _device = null;
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"D3D11 device initialization failed: {exception}");
+            return false;
+        }
+    }
+
+    private bool CreatePipelineResources()
+    {
+        var vsBlob = CompileShader("VSMain", "vs_5_0");
+        if (vsBlob == null) return false;
+        var psBlob = CompileShader("PSMain", "ps_5_0");
+        if (psBlob == null)
+        {
+            vsBlob->Release();
+            return false;
         }
 
-        var vx = _vx;
-        var vy = _vy;
-        var vz = _vz;
+        try
+        {
+            ID3D11VertexShader* vertexShader = null;
+            ID3D11PixelShader* pixelShader = null;
+            var hr = _device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(),
+                null, &vertexShader);
+            if (hr < 0 || vertexShader == null) return false;
+            _vertexShader = vertexShader;
+            hr = _device->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(),
+                null, &pixelShader);
+            if (hr < 0 || pixelShader == null) return false;
+            _pixelShader = pixelShader;
 
-        var triangleCapacity = scene.Indices.Length;
-        var tris = _tris;
-        if (tris is null || tris.Length < triangleCapacity)
-            tris = _tris = new Tri[triangleCapacity];
-        _triCount = 0;
+            var posBytes = Encoding.ASCII.GetBytes("POSITION\0");
+            var colorBytes = Encoding.ASCII.GetBytes("COLOR\0");
+            fixed (byte* pos = posBytes)
+            fixed (byte* color = colorBytes)
+            {
+                var elements = stackalloc InputElementDesc[2];
+                elements[0] = new InputElementDesc
+                {
+                    SemanticName = pos,
+                    SemanticIndex = 0,
+                    Format = Format.FormatR32G32B32Float,
+                    InputSlot = 0,
+                    AlignedByteOffset = 0
+                };
+                elements[1] = new InputElementDesc
+                {
+                    SemanticName = color,
+                    SemanticIndex = 0,
+                    Format = Format.FormatR8G8B8A8Unorm,
+                    InputSlot = 0,
+                    AlignedByteOffset = 12
+                };
+                ID3D11InputLayout* inputLayout = null;
+                hr = _device->CreateInputLayout(elements, 2, vsBlob->GetBufferPointer(),
+                    vsBlob->GetBufferSize(), &inputLayout);
+                if (hr < 0 || inputLayout == null) return false;
+                _inputLayout = inputLayout;
+            }
 
-        // 相机基向量。
+            var constantDesc = new BufferDesc
+            {
+                ByteWidth = (uint)((sizeof(Constants) + 15) / 16 * 16),
+                Usage = Usage.Dynamic,
+                BindFlags = (uint)BindFlag.ConstantBuffer,
+                CPUAccessFlags = (uint)CpuAccessFlag.Write,
+                MiscFlags = 0,
+                StructureByteStride = 0
+            };
+            ID3D11Buffer* constantBuffer = null;
+            if (_device->CreateBuffer(&constantDesc, null, &constantBuffer) < 0 || constantBuffer == null)
+                return false;
+            _constantBuffer = constantBuffer;
+
+            var solidDesc = new RasterizerDesc
+            {
+                FillMode = FillMode.Solid,
+                CullMode = CullMode.None,
+                FrontCounterClockwise = false,
+                DepthBias = 0,
+                DepthBiasClamp = 0f,
+                SlopeScaledDepthBias = 0f,
+                DepthClipEnable = true,
+                ScissorEnable = false,
+                MultisampleEnable = false,
+                AntialiasedLineEnable = false
+            };
+            ID3D11RasterizerState* solidState = null;
+            if (_device->CreateRasterizerState(&solidDesc, &solidState) < 0 || solidState == null)
+                return false;
+            _solidRasterizer = solidState;
+            var wireDesc = solidDesc;
+            wireDesc.FillMode = FillMode.Wireframe;
+            ID3D11RasterizerState* wireState = null;
+            if (_device->CreateRasterizerState(&wireDesc, &wireState) < 0 || wireState == null)
+                return false;
+            _wireframeRasterizer = wireState;
+
+            var depthDesc = new DepthStencilDesc
+            {
+                DepthEnable = true,
+                DepthWriteMask = DepthWriteMask.All,
+                DepthFunc = ComparisonFunc.Less,
+                StencilEnable = false
+            };
+            ID3D11DepthStencilState* depthState = null;
+            if (_device->CreateDepthStencilState(&depthDesc, &depthState) < 0 || depthState == null)
+                return false;
+            _depthState = depthState;
+            return true;
+        }
+        finally
+        {
+            vsBlob->Release();
+            psBlob->Release();
+        }
+    }
+
+    private static ID3D10Blob* CompileShader(string entryPoint, string profile)
+    {
+        try
+        {
+            var compiler = D3DCompiler.GetApi();
+            var source = Encoding.UTF8.GetBytes(TerrainShaderSource);
+            var entry = Encoding.ASCII.GetBytes(entryPoint + "\0");
+            var target = Encoding.ASCII.GetBytes(profile + "\0");
+            fixed (byte* pSource = source)
+            fixed (byte* pEntry = entry)
+            fixed (byte* pTarget = target)
+            {
+                ID3D10Blob* code = null;
+                ID3D10Blob* errors = null;
+                var hr = compiler.Compile(pSource, (nuint)source.Length, (byte*)null, (D3DShaderMacro*)null, null,
+                    pEntry, pTarget, 0, 0, &code, &errors);
+                if (errors != null)
+                {
+                    if (hr < 0)
+                    {
+                        var message = Marshal.PtrToStringAnsi(
+                            (IntPtr)errors->GetBufferPointer(), (int)errors->GetBufferSize());
+                        Debug.WriteLine($"Shader compile failed ({entryPoint}): {message}");
+                    }
+
+                    errors->Release();
+                }
+
+                if (hr < 0 || code == null)
+                {
+                    if (code != null) code->Release();
+                    return null;
+                }
+
+                return code;
+            }
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"Shader compiler unavailable: {exception}");
+            return null;
+        }
+    }
+
+    private bool EnsureSwapChain(int width, int height)
+    {
+        if (_device == null || _context == null) return false;
+        if (_swapChain == null)
+        {
+            if (!IsHandleCreated) return false;
+            IDXGIDevice* dxgiDevice = null;
+            var deviceGuid = IDXGIDevice.Guid;
+            var hr = _device->QueryInterface(&deviceGuid, (void**)&dxgiDevice);
+            if (hr < 0 || dxgiDevice == null) return false;
+            IDXGIAdapter* adapter = null;
+            hr = dxgiDevice->GetAdapter(&adapter);
+            dxgiDevice->Release();
+            if (hr < 0 || adapter == null) return false;
+            IDXGIFactory* factory = null;
+            var factoryGuid = IDXGIFactory.Guid;
+            hr = adapter->GetParent(&factoryGuid, (void**)&factory);
+            adapter->Release();
+            if (hr < 0 || factory == null) return false;
+
+            var desc = new SwapChainDesc
+            {
+                BufferDesc = new ModeDesc(
+                    (uint)width, (uint)height, new Rational(60, 1), Format.FormatB8G8R8A8Unorm, null, null),
+                SampleDesc = new SampleDesc(1, 0),
+                BufferUsage = 0x20,
+                BufferCount = 2,
+                OutputWindow = Handle,
+                Windowed = true,
+                SwapEffect = SwapEffect.Discard,
+                Flags = 0
+            };
+            IDXGISwapChain* swapChain = null;
+            hr = factory->CreateSwapChain((IUnknown*)_device, &desc, &swapChain);
+            factory->Release();
+            if (hr < 0 || swapChain == null) return false;
+            _swapChain = swapChain;
+            _swapWidth = 0;
+            _swapHeight = 0;
+        }
+
+        if (_backBufferRtv != null && _swapWidth == width && _swapHeight == height) return true;
+
+        ReleaseSizeResources();
+        if (_swapWidth != 0 && _swapHeight != 0)
+        {
+            var hr = _swapChain->ResizeBuffers(0, (uint)width, (uint)height, Format.FormatUnknown, 0);
+            if (hr < 0) return false;
+        }
+
+        ID3D11Texture2D* backBuffer = null;
+        var bufferGuid = ID3D11Texture2D.Guid;
+        if (_swapChain->GetBuffer(0, &bufferGuid, (void**)&backBuffer) < 0 || backBuffer == null)
+            return false;
+        ID3D11RenderTargetView* backBufferRtv = null;
+        var rtvHr = _device->CreateRenderTargetView((ID3D11Resource*)backBuffer, null, &backBufferRtv);
+        backBuffer->Release();
+        if (rtvHr < 0 || backBufferRtv == null) return false;
+        _backBufferRtv = backBufferRtv;
+        if (!CreateDepthResources(width, height, out var depthTexture, out var depthDsv))
+        {
+            ReleaseSizeResources();
+            return false;
+        }
+
+        _depthTexture = depthTexture;
+        _depthDsv = depthDsv;
+        _swapWidth = width;
+        _swapHeight = height;
+        return true;
+    }
+
+    private bool CreateDepthResources(int width, int height,
+        out ID3D11Texture2D* texture, out ID3D11DepthStencilView* view)
+    {
+        texture = null;
+        view = null;
+        var desc = new Texture2DDesc
+        {
+            Width = (uint)width,
+            Height = (uint)height,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = Format.FormatD24UnormS8Uint,
+            SampleDesc = new SampleDesc(1, 0),
+            Usage = Usage.Default,
+            BindFlags = (uint)BindFlag.DepthStencil,
+            CPUAccessFlags = 0,
+            MiscFlags = 0
+        };
+        var createdTexture = (ID3D11Texture2D*)null;
+        if (_device->CreateTexture2D(&desc, null, &createdTexture) < 0 || createdTexture == null) return false;
+        texture = createdTexture;
+        ID3D11DepthStencilView* createdView = null;
+        if (_device->CreateDepthStencilView((ID3D11Resource*)texture, null, &createdView) < 0 || createdView == null)
+        {
+            texture->Release();
+            texture = null;
+            return false;
+        }
+
+        view = createdView;
+        return true;
+    }
+
+    private void ReleaseSizeResources()
+    {
+        if (_context != null) _context->OMSetRenderTargets(0, null, null);
+        if (_backBufferRtv != null)
+        {
+            _backBufferRtv->Release();
+            _backBufferRtv = null;
+        }
+
+        if (_depthDsv != null)
+        {
+            _depthDsv->Release();
+            _depthDsv = null;
+        }
+
+        if (_depthTexture != null)
+        {
+            _depthTexture->Release();
+            _depthTexture = null;
+        }
+    }
+
+    private void ReleaseSwapChain()
+    {
+        ReleaseSizeResources();
+        if (_swapChain != null)
+        {
+            _swapChain->Release();
+            _swapChain = null;
+        }
+
+        _swapWidth = 0;
+        _swapHeight = 0;
+    }
+
+    private void ReleaseGpuScene()
+    {
+        if (_vertexBuffer != null)
+        {
+            _vertexBuffer->Release();
+            _vertexBuffer = null;
+        }
+
+        if (_indexBuffer != null)
+        {
+            _indexBuffer->Release();
+            _indexBuffer = null;
+        }
+
+        _gpuScene = null;
+        _indexCount = 0;
+    }
+
+    private void ReleaseShadersAndStates()
+    {
+        if (_inputLayout != null) { _inputLayout->Release(); _inputLayout = null; }
+        if (_vertexShader != null) { _vertexShader->Release(); _vertexShader = null; }
+        if (_pixelShader != null) { _pixelShader->Release(); _pixelShader = null; }
+        if (_constantBuffer != null) { _constantBuffer->Release(); _constantBuffer = null; }
+        if (_solidRasterizer != null) { _solidRasterizer->Release(); _solidRasterizer = null; }
+        if (_wireframeRasterizer != null) { _wireframeRasterizer->Release(); _wireframeRasterizer = null; }
+        if (_depthState != null) { _depthState->Release(); _depthState = null; }
+    }
+
+    private bool EnsureGpuScene(TerrainScene scene)
+    {
+        if (_gpuScene == scene && _vertexBuffer != null) return true;
+        ReleaseGpuScene();
+        var vertexCount = scene.Positions.Length;
+        var indices = scene.Indices;
+        if (vertexCount == 0 || indices.Length == 0)
+        {
+            _gpuScene = scene;
+            return true;
+        }
+
+        var vertices = new GpuVertex[vertexCount];
+        for (var i = 0; i < vertexCount; i++)
+        {
+            var color = scene.Colors[i];
+            vertices[i] = new GpuVertex
+            {
+                Position = scene.Positions[i],
+                Color = 0xFF000000u
+                        | ((uint)(color & 0xFF) << 16)
+                        | (uint)(color & 0xFF00)
+                        | (uint)((color >> 16) & 0xFF)
+            };
+        }
+
+        fixed (GpuVertex* vertexPtr = vertices)
+        {
+            var desc = new BufferDesc
+            {
+                ByteWidth = (uint)(vertices.Length * sizeof(GpuVertex)),
+                Usage = Usage.Immutable,
+                BindFlags = (uint)BindFlag.VertexBuffer,
+                CPUAccessFlags = 0,
+                MiscFlags = 0,
+                StructureByteStride = 0
+            };
+            var data = new SubresourceData { PSysMem = vertexPtr };
+            ID3D11Buffer* vertexBuffer = null;
+            if (_device->CreateBuffer(&desc, &data, &vertexBuffer) < 0 || vertexBuffer == null)
+                return false;
+            _vertexBuffer = vertexBuffer;
+        }
+
+        fixed (int* indexPtr = indices)
+        {
+            var desc = new BufferDesc
+            {
+                ByteWidth = (uint)(indices.Length * sizeof(int)),
+                Usage = Usage.Immutable,
+                BindFlags = (uint)BindFlag.IndexBuffer,
+                CPUAccessFlags = 0,
+                MiscFlags = 0,
+                StructureByteStride = 0
+            };
+            var data = new SubresourceData { PSysMem = indexPtr };
+            ID3D11Buffer* indexBuffer = null;
+            if (_device->CreateBuffer(&desc, &data, &indexBuffer) < 0 || indexBuffer == null)
+            {
+                ReleaseGpuScene();
+                return false;
+            }
+            _indexBuffer = indexBuffer;
+        }
+
+        _gpuScene = scene;
+        _indexCount = indices.Length;
+        return true;
+    }
+
+    private void RenderSceneToTarget(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv,
+        int width, int height)
+    {
+        var scene = _scene;
+        if (scene == null || _device == null || _context == null || rtv == null || dsv == null) return;
+        if (!EnsureGpuScene(scene)) return;
+
         var cp = (float)Math.Cos(_pitch);
         var sp = (float)Math.Sin(_pitch);
         var cy = (float)Math.Cos(_yaw);
         var sy = (float)Math.Sin(_yaw);
-        var eyeX = (float)(_targetX + _distance * cp * cy);
-        var eyeY = (float)(_targetY + _distance * cp * sy);
-        var eyeZ = (float)(_targetZ + _distance * sp);
-        var fx = -cp * cy;
-        var fy = -cp * sy;
-        var fz = -sp;
-        var horizontal = MathF.Sqrt(fx * fx + fy * fy);
-        float rx, ry, rz = 0;
-        if (horizontal > 1e-5f)
-        {
-            rx = fy / horizontal;
-            ry = -fx / horizontal;
-        }
-        else
-        {
-            rx = 1;
-            ry = 0;
-        }
-
-        var ux = ry * fz - rz * fy;
-        var uy = rz * fx - rx * fz;
-        var uz = rx * fy - ry * fx;
-
-        var positions = scene.Positions;
-        for (var i = 0; i < vertexCount; i++)
-        {
-            var position = positions[i];
-            var dx = position.X - eyeX;
-            var dy = position.Y - eyeY;
-            var dz = position.Z * VerticalExaggeration - eyeZ;
-            vx[i] = dx * rx + dy * ry + dz * rz;
-            vy[i] = dx * ux + dy * uy + dz * uz;
-            vz[i] = dx * fx + dy * fy + dz * fz;
-        }
-
-        var k = height * 0.5f / MathF.Tan(FovY * 0.5f);
-        var cx = width * 0.5f;
-        var cyPix = height * 0.5f;
+        var eye = new Vector3(
+            (float)(_targetX + _distance * cp * cy),
+            (float)(_targetY + _distance * cp * sy),
+            (float)(_targetZ + _distance * sp));
+        var target = new Vector3((float)_targetX, (float)_targetY, (float)_targetZ);
+        var view = Matrix4x4.CreateLookAt(eye, target, Vector3.UnitZ);
+        var aspect = width / (float)Math.Max(1, height);
+        var near = MathF.Max(0.5f, (float)_distance * 0.01f);
+        var far = MathF.Max(2000f, (float)_distance * 8f + (float)scene.CoverageMeters);
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(FovY, aspect, near, far);
+        var worldViewProjection = Matrix4x4.CreateScale(1f, 1f, VerticalExaggeration) * view * projection;
         var fogNear = (float)_distance * 0.55f;
         var fogFar = (float)_distance * 2.6f;
-        var invFog = 1f / MathF.Max(1f, fogFar - fogNear);
-
-        var rState = new RasterState
+        var constants = new Constants
         {
-            Width = width,
-            Height = height,
-            CenterX = cx,
-            CenterY = cyPix,
-            K = k,
-            FogNear = fogNear,
-            InvFogRange = invFog,
-            Scene = scene,
-            Vx = vx,
-            Vy = vy,
-            Vz = vz
+            WorldViewProj = worldViewProjection,
+            CameraPosition = new Vector4(eye, 1f),
+            Fog = new Vector4(fogNear, MathF.Max(1f, fogFar - fogNear), 0f, 0f),
+            FogColor = new Vector4(212f / 255f, 228f / 255f, 240f / 255f, 1f)
         };
-
-        var indices = scene.Indices;
-        for (var i = 0; i + 2 < indices.Length; i += 3)
-            EmitTriangle(ref rState, indices[i], indices[i + 1], indices[i + 2]);
-
-        var triCount = _triCount;
-        var pixels = _pixels is { } existing && existing.Length == width * height
-            ? existing
-            : _pixels = new int[width * height];
-
-        // 按水平条带并行光栅化，每条带独占自己的 z-buffer。
-        var bandCount = Math.Clamp(System.Environment.ProcessorCount * 2, 1, Math.Max(1, height / 4));
-        var bandRows = (height + bandCount - 1) / bandCount;
-        var triArray = tris;
-        Parallel.For(0, bandCount, band =>
+        var mapped = default(MappedSubresource);
+        if (_context->Map((ID3D11Resource*)_constantBuffer, 0,
+                Silk.NET.Direct3D11.Map.WriteDiscard, 0, &mapped) >= 0)
         {
-            var yStart = band * bandRows;
-            var yEnd = Math.Min(height, yStart + bandRows);
-            if (yStart >= yEnd) return;
-            var rows = yEnd - yStart;
-            var depth = System.Buffers.ArrayPool<float>.Shared.Rent(width * rows);
-            var bandPixels = System.Buffers.ArrayPool<int>.Shared.Rent(width * rows);
+            *(Constants*)mapped.PData = constants;
+            _context->Unmap((ID3D11Resource*)_constantBuffer, 0);
+        }
+
+        var viewport = new Viewport(0f, 0f, width, height, 0f, 1f);
+        _context->RSSetViewports(1, &viewport);
+        var renderTarget = rtv;
+        _context->OMSetRenderTargets(1, &renderTarget, dsv);
+        var clearColor = stackalloc float[4] { 0.64f, 0.75f, 0.89f, 1f };
+        _context->ClearRenderTargetView(rtv, clearColor);
+        _context->ClearDepthStencilView(dsv, (uint)ClearFlag.Depth, 1f, 0);
+
+        if (_indexCount == 0) return;
+        _context->IASetInputLayout(_inputLayout);
+        _context->IASetPrimitiveTopology(D3DPrimitiveTopology.D3D11PrimitiveTopologyTrianglelist);
+        var vertexBuffer = _vertexBuffer;
+        var stride = (uint)sizeof(GpuVertex);
+        var offset = 0u;
+        _context->IASetVertexBuffers(0, 1, &vertexBuffer, &stride, &offset);
+        _context->IASetIndexBuffer(_indexBuffer, Format.FormatR32Uint, 0);
+        _context->VSSetShader(_vertexShader, null, 0);
+        _context->PSSetShader(_pixelShader, null, 0);
+        var constantBuffer = _constantBuffer;
+        _context->VSSetConstantBuffers(0, 1, &constantBuffer);
+        _context->PSSetConstantBuffers(0, 1, &constantBuffer);
+        _context->RSSetState(_wireframe ? _wireframeRasterizer : _solidRasterizer);
+        _context->OMSetDepthStencilState(_depthState, 0);
+        _context->DrawIndexed((uint)_indexCount, 0, 0);
+    }
+
+    private void RenderOffscreen(TerrainScene scene, Bitmap bitmap, int width, int height)
+    {
+        ID3D11Texture2D* offscreen = null;
+        ID3D11RenderTargetView* rtv = null;
+        ID3D11Texture2D* depth = null;
+        ID3D11DepthStencilView* dsv = null;
+        ID3D11Texture2D* staging = null;
+        try
+        {
+            var colorDesc = new Texture2DDesc
+            {
+                Width = (uint)width,
+                Height = (uint)height,
+                MipLevels = 1,
+                ArraySize = 1,
+                Format = Format.FormatB8G8R8A8Unorm,
+                SampleDesc = new SampleDesc(1, 0),
+                Usage = Usage.Default,
+                BindFlags = (uint)BindFlag.RenderTarget,
+                CPUAccessFlags = 0,
+                MiscFlags = 0
+            };
+            if (_device->CreateTexture2D(&colorDesc, null, &offscreen) < 0 || offscreen == null) return;
+            if (_device->CreateRenderTargetView((ID3D11Resource*)offscreen, null, &rtv) < 0 || rtv == null)
+                return;
+            if (!CreateDepthResources(width, height, out depth, out dsv)) return;
+
+            RenderSceneToTarget(rtv, dsv, width, height);
+            _context->Flush();
+
+            var stagingDesc = colorDesc;
+            stagingDesc.Usage = Usage.Staging;
+            stagingDesc.BindFlags = 0;
+            stagingDesc.CPUAccessFlags = (uint)CpuAccessFlag.Read;
+            if (_device->CreateTexture2D(&stagingDesc, null, &staging) < 0 || staging == null) return;
+            _context->CopyResource((ID3D11Resource*)staging, (ID3D11Resource*)offscreen);
+
+            var mapped = default(MappedSubresource);
+            if (_context->Map((ID3D11Resource*)staging, 0,
+                    Silk.NET.Direct3D11.Map.Read, 0, &mapped) < 0)
+                return;
             try
             {
-                Array.Fill(depth, 0f, 0, width * rows);
-                // 天空渐变背景。
-                for (var y = yStart; y < yEnd; y++)
+                var data = bitmap.LockBits(new Rectangle(0, 0, width, height),
+                    ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+                try
                 {
-                    var t = y / (float)Math.Max(1, height - 1);
-                    var sr = (int)(104 + (208 - 104) * t);
-                    var sg = (int)(146 + (224 - 146) * t);
-                    var sb = (int)(204 + (242 - 204) * t);
-                    var sky = (sr << 16) | (sg << 8) | sb;
-                    var rowOffset = (y - yStart) * width;
-                    Array.Fill(bandPixels, sky, rowOffset, width);
+                    var rowBytes = width * 4;
+                    for (var y = 0; y < height; y++)
+                    {
+                        var source = (byte*)mapped.PData + (long)y * mapped.RowPitch;
+                        var destination = (byte*)data.Scan0 + (long)y * data.Stride;
+                        System.Buffer.MemoryCopy(source, destination, rowBytes, rowBytes);
+                    }
                 }
-
-                for (var t = 0; t < triCount; t++)
+                finally
                 {
-                    ref readonly var tri = ref triArray[t];
-                    if (tri.MaxY < yStart || tri.MinY >= yEnd) continue;
-                    RasterizeTriangle(in tri, bandPixels, depth, width, yStart, yEnd, fogNear, invFog);
+                    bitmap.UnlockBits(data);
                 }
-
-                Array.Copy(bandPixels, 0, pixels, yStart * width, width * rows);
             }
             finally
             {
-                System.Buffers.ArrayPool<float>.Shared.Return(depth);
-                System.Buffers.ArrayPool<int>.Shared.Return(bandPixels);
-            }
-        });
-
-        return pixels;
-    }
-
-    private struct RasterState
-    {
-        public int Width, Height;
-        public float CenterX, CenterY, K;
-        public float FogNear, InvFogRange;
-        public TerrainScene Scene;
-        public float[] Vx, Vy, Vz;
-    }
-
-    private struct ClipVertex
-    {
-        public float X, Y, Z, R, G, B;
-    }
-
-    private void EmitTriangle(ref RasterState state, int ia, int ib, int ic)
-    {
-        var vz = state.Vz;
-        var z0 = vz[ia];
-        var z1 = vz[ib];
-        var z2 = vz[ic];
-        if (z0 < NearPlane && z1 < NearPlane && z2 < NearPlane) return;
-
-        if (z0 >= NearPlane && z1 >= NearPlane && z2 >= NearPlane)
-        {
-            EmitProjected(ref state, MakeVertex(state, ia, z0), MakeVertex(state, ib, z1), MakeVertex(state, ic, z2));
-            return;
-        }
-
-        // 近平面裁剪（Sutherland–Hodgman），最多产生 4 个顶点。
-        Span<ClipVertex> poly = stackalloc ClipVertex[4];
-        Span<ClipVertex> output = stackalloc ClipVertex[4];
-        poly[0] = MakeVertex(state, ia, z0);
-        poly[1] = MakeVertex(state, ib, z1);
-        poly[2] = MakeVertex(state, ic, z2);
-        var polyCount = 3;
-        var outCount = 0;
-        for (var i = 0; i < polyCount; i++)
-        {
-            var current = poly[i];
-            var next = poly[(i + 1) % polyCount];
-            var currentInside = current.Z >= NearPlane;
-            var nextInside = next.Z >= NearPlane;
-            if (currentInside) output[outCount++] = current;
-            if (currentInside != nextInside)
-            {
-                var t = (NearPlane - current.Z) / (next.Z - current.Z);
-                output[outCount++] = new ClipVertex
-                {
-                    X = current.X + (next.X - current.X) * t,
-                    Y = current.Y + (next.Y - current.Y) * t,
-                    Z = NearPlane,
-                    R = current.R + (next.R - current.R) * t,
-                    G = current.G + (next.G - current.G) * t,
-                    B = current.B + (next.B - current.B) * t
-                };
+                _context->Unmap((ID3D11Resource*)staging, 0);
             }
         }
-
-        for (var i = 1; i + 1 < outCount; i++)
-            EmitProjected(ref state, output[0], output[i], output[i + 1]);
-    }
-
-    private static ClipVertex MakeVertex(in RasterState state, int index, float viewZ)
-    {
-        var color = state.Scene.Colors[index];
-        return new ClipVertex
+        finally
         {
-            X = state.Vx[index],
-            Y = state.Vy[index],
-            Z = viewZ,
-            R = (color >> 16) & 255,
-            G = (color >> 8) & 255,
-            B = color & 255
-        };
-    }
-
-    private void EmitProjected(ref RasterState state, ClipVertex a, ClipVertex b, ClipVertex c)
-    {
-        var invA = 1f / a.Z;
-        var invB = 1f / b.Z;
-        var invC = 1f / c.Z;
-        var ax = state.CenterX + state.K * a.X * invA;
-        var ay = state.CenterY - state.K * a.Y * invA;
-        var bx = state.CenterX + state.K * b.X * invB;
-        var by = state.CenterY - state.K * b.Y * invB;
-        var cx = state.CenterX + state.K * c.X * invC;
-        var cy = state.CenterY - state.K * c.Y * invC;
-
-        var area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
-        if (MathF.Abs(area) < 1e-6f) return;
-        if (area < 0f)
-        {
-            (bx, cx) = (cx, bx);
-            (by, cy) = (cy, by);
-            (invB, invC) = (invC, invB);
-            (b, c) = (c, b);
-            area = -area;
+            if (_context != null) _context->OMSetRenderTargets(0, null, null);
+            if (staging != null) staging->Release();
+            if (dsv != null) dsv->Release();
+            if (depth != null) depth->Release();
+            if (rtv != null) rtv->Release();
+            if (offscreen != null) offscreen->Release();
         }
-
-        var minX = (int)MathF.Floor(MathF.Min(ax, MathF.Min(bx, cx)));
-        var maxX = (int)MathF.Ceiling(MathF.Max(ax, MathF.Max(bx, cx)));
-        var minY = (int)MathF.Floor(MathF.Min(ay, MathF.Min(by, cy)));
-        var maxY = (int)MathF.Ceiling(MathF.Max(ay, MathF.Max(by, cy)));
-        if (maxX < 0 || minX >= state.Width || maxY < 0 || minY >= state.Height) return;
-        minX = Math.Max(minX, 0);
-        maxX = Math.Min(maxX, state.Width - 1);
-        minY = Math.Max(minY, 0);
-        maxY = Math.Min(maxY, state.Height - 1);
-
-        var tris = _tris!;
-        if (_triCount >= tris.Length) return;
-        ref var tri = ref tris[_triCount++];
-        tri.X0 = ax; tri.Y0 = ay; tri.W0 = invA; tri.R0 = a.R; tri.G0 = a.G; tri.B0 = a.B;
-        tri.X1 = bx; tri.Y1 = by; tri.W1 = invB; tri.R1 = b.R; tri.G1 = b.G; tri.B1 = b.B;
-        tri.X2 = cx; tri.Y2 = cy; tri.W2 = invC; tri.R2 = c.R; tri.G2 = c.G; tri.B2 = c.B;
-        tri.InvArea = 1f / area;
-        tri.MinX = minX; tri.MaxX = maxX; tri.MinY = minY; tri.MaxY = maxY;
     }
 
-    private static void RasterizeTriangle(in Tri tri, int[] pixels, float[] depth, int width, int bandY0, int bandY1,
-        float fogNear, float invFogRange)
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Constants
     {
-        var yStart = Math.Max(tri.MinY, bandY0);
-        var yEnd = Math.Min(tri.MaxY + 1, bandY1);
-        var xStart = tri.MinX;
-        var xEnd = tri.MaxX + 1;
-        var invArea = tri.InvArea;
-        for (var y = yStart; y < yEnd; y++)
-        {
-            var py = y + 0.5f;
-            var row = (y - bandY0) * width;
-            var dy0 = py - tri.Y0;
-            for (var x = xStart; x < xEnd; x++)
-            {
-                var px = x + 0.5f;
-                var b1 = ((px - tri.X0) * (tri.Y2 - tri.Y0) - dy0 * (tri.X2 - tri.X0)) * invArea;
-                if (b1 < -1e-4f) continue;
-                var b2 = ((tri.X1 - tri.X0) * dy0 - (tri.Y1 - tri.Y0) * (px - tri.X0)) * invArea;
-                if (b2 < -1e-4f) continue;
-                var b0 = 1f - b1 - b2;
-                if (b0 < -1e-4f) continue;
+        public Matrix4x4 WorldViewProj;
+        public Vector4 CameraPosition;
+        public Vector4 Fog;
+        public Vector4 FogColor;
+    }
 
-                var invW = b0 * tri.W0 + b1 * tri.W1 + b2 * tri.W2;
-                var index = row + x;
-                if (invW <= depth[index]) continue;
-                depth[index] = invW;
-
-                var r = b0 * tri.R0 + b1 * tri.R1 + b2 * tri.R2;
-                var g = b0 * tri.G0 + b1 * tri.G1 + b2 * tri.G2;
-                var bl = b0 * tri.B0 + b1 * tri.B1 + b2 * tri.B2;
-
-                // 距离雾：远处融入天际色。
-                var z = 1f / invW;
-                var fog = (z - fogNear) * invFogRange;
-                if (fog > 0f)
-                {
-                    if (fog > 1f) fog = 1f;
-                    fog *= 0.82f;
-                    r += (212 - r) * fog;
-                    g += (228 - g) * fog;
-                    bl += (240 - bl) * fog;
-                }
-
-                pixels[index] = ((int)r << 16) | ((int)g << 8) | (int)bl;
-            }
-        }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GpuVertex
+    {
+        public Vector3 Position;
+        public uint Color;
     }
 
     // ---------------------------------------------------------------- 交互
@@ -798,7 +1173,6 @@ public sealed class Terrain3DControl : Control
 
     private void BeginInteraction()
     {
-        _interacting = true;
         _idleTimer ??= new System.Windows.Forms.Timer { Interval = 220 };
         _idleTimer.Stop();
         _idleTimer.Tick -= OnIdleTick;
@@ -809,7 +1183,6 @@ public sealed class Terrain3DControl : Control
     private void OnIdleTick(object? sender, EventArgs e)
     {
         _idleTimer?.Stop();
-        _interacting = false;
         EnsureScene();
         Invalidate();
         UpdateStatus();
@@ -817,7 +1190,6 @@ public sealed class Terrain3DControl : Control
 
     private void EndInteraction()
     {
-        _interacting = false;
         EnsureScene();
         Invalidate();
         UpdateStatus();
@@ -863,7 +1235,7 @@ public sealed class Terrain3DControl : Control
         if (world is null) return;
         var parts = new List<string>
         {
-            "3D 透视",
+            "3D 透视 · Direct3D 11",
             $"中心 ({_targetX / 1000:0.00}, {_targetY / 1000:0.00}) km",
             $"方位 {(_yaw * 180 / Math.PI % 360 + 360) % 360:0}° · 俯仰 {_pitch * 180 / Math.PI:0}° · 距离 {_distance / 1000:0.00} km"
         };
@@ -877,17 +1249,8 @@ public sealed class Terrain3DControl : Control
             parts.Add("加载中…");
         }
 
-        parts.Add("左键拖动平移 · 右键拖动旋转视角 · 滚轮缩放 · Home 重置");
+        parts.Add("左键平移 · 右键旋转 · 滚轮缩放 · Home 重置" + (_wireframe ? " · 线框" : ""));
         StatusChanged?.Invoke(string.Join("  |  ", parts));
-    }
-
-    private struct Tri
-    {
-        public float X0, Y0, W0, R0, G0, B0;
-        public float X1, Y1, W1, R1, G1, B1;
-        public float X2, Y2, W2, R2, G2, B2;
-        public float InvArea;
-        public int MinX, MaxX, MinY, MaxY;
     }
 
     private sealed class TerrainScene

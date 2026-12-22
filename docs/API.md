@@ -347,11 +347,13 @@ public interface IWorldStateStore
 ### 查看器操作
 
 - 滚轮缩放（锚定鼠标）、左键拖动平移、`Home` 重置、`+`/`-` 缩放。
-- 工具栏参数面板：种子、体素尺寸（m）、地质时间（年）、物种列表（勾选参与生态位模拟的物种）、生成、重置视图、3D 视图切换、导出 PNG（当前 2D/3D 视图离屏渲染到 PNG）、图层与图例；细节栏：区块边界（网格 + 当前区块核心与 1 体素 halo 范围）、剖面视图、材料截面高度与地下密度统计区间。
-- 3D 视图 `Terrain3DControl`：使用 Marching Cubes 网格（`TerrainWorld.GenerateMeshAsync`，区块原生精度 + halo 无缝拼接）做软件光栅化，含法线光照、材料着色、距离雾与近平面裁剪；左键平移、右键旋转、滚轮缩放、`Home` 重置；公开 `BindWorld(world, centerSampleX, centerSampleY)`、`ResetView()`、`RenderToBitmap()`。
-- 剖面视图 `SectionProfileControl`：沿地图中心 X 轴截取（水平窗宽不超过一个模拟区）绘制基岩/地层、土壤层、地下水位、地表水体、冠层与根系，悬停显示列信息；公开 `Bind(map)` 与 `HoverInfoChanged` 事件。
+- 工具栏参数面板：种子、体素尺寸（m）、地质时间（年）、物种列表（勾选参与生态位模拟的物种）、生成、重置视图、3D 视图切换、线框（3D 洞穴调试）、导出 PNG（当前 2D/3D 视图离屏渲染到 PNG）、图层与图例；细节栏：区块边界（网格 + 当前区块核心与 1 体素 halo 范围）、剖面视图、材料截面高度与地下密度统计区间。
+- 3D 视图 `Terrain3DControl`：使用 Marching Cubes 网格（`TerrainWorld.GenerateMeshAsync`，区块原生精度 + halo 无缝拼接）经 Silk.NET Direct3D 11 硬件管线渲染（交换链、HLSL 顶点/像素着色、深度缓冲、双面绘制、顶点光照、距离雾），支持线框模式与近距相机便于洞穴内部调试；左键平移、右键旋转、滚轮缩放、`Home` 重置；公开属性 `Wireframe` 与 `BindWorld(world, centerSampleX, centerSampleY)`、`ResetView()`、`RenderToBitmap()`。
+- 剖面视图 `SectionProfileControl`：沿地图中心 X 轴截取（水平窗宽不超过一个模拟区），用 Direct2D + DirectWrite 绘制基岩/地层、土壤层、地下水位、地表水体、冠层与根系，悬停显示列信息；公开 `Bind(map)`、`RenderToBitmap()` 与 `HoverInfoChanged` 事件。
+- 地图控件 `TerrainMapControl` 使用 Direct2D HWND 渲染目标绘制瓦片、概览、矢量箭头、区块边界与标签，PNG 导出通过 Direct2D 内存 DC 目标离屏渲染。
 - 图层枚举 `MapLayer`：`SurfaceMaterial`、`Elevation`、`WaterDepth`、`Flow`、`Precipitation`、`Temperature`、`Evaporation`、`Pressure`、`Humidity`、`Wind`、`OceanCurrent`、`Tectonics`、`Volcanism`、`UndergroundDensity`、`OutputSamples`、`CompressionError` 以及近地表温度/GDD/光照/风暴露/土壤/植被图层（`NearSurfaceTemperature`…`VegetationTreeFraction`）。
 - 地图控件 `TerrainMapControl` 公开成员：属性 `Layer`、`SectionHeightMeters`、`DensityMinZ`、`DensityMaxZ`、`ShowChunkBoundaries`、`Seed`；方法 `LoadWorld(seed, voxelSizeMeters = 16, geologicalTimeYears = 1_000_000, species = null)`、`ResetView()`、`ZoomBy(factor)`、`PanBySamples(dx, dy)`、`RenderToBitmap()`；事件 `StatusChanged`、`ViewportChanged`。
+- Viewer 仅在自身项目引用 Silk.NET 2.23.0（`Direct3D11`、`Direct2D`、`Direct3D.Compilers`、`DXGI`，MIT；DirectWrite 类型随 `Silk.NET.Direct2D` 提供）；核心库保持零第三方依赖。
 
 ### Headless 参数
 

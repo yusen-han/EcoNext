@@ -46,11 +46,14 @@ public sealed class TerrainMapControl : Control
     private Point _dragOrigin;
     private bool _dragging;
     private Point? _mousePosition;
+    private D2DSurface? _surface;
+    private int _surfaceWidth;
+    private int _surfaceHeight;
 
     public TerrainMapControl()
     {
-        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
-                 ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                 ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.Opaque, true);
         TabStop = true;
         BackColor = Color.FromArgb(16, 18, 22);
     }
@@ -159,6 +162,7 @@ public sealed class TerrainMapControl : Control
         CancelAllPending();
         _pending = new ConcurrentDictionary<(int X, int Y), CancellationTokenSource>();
         _failed = new ConcurrentDictionary<(int X, int Y), byte>();
+        _surface?.ClearBitmapCache();
         foreach (var tile in oldTiles) tile.Dispose();
         _overview?.Dispose();
         _overview = null;
@@ -202,10 +206,13 @@ public sealed class TerrainMapControl : Control
             _overviewCts?.Cancel();
             CancelAllPending();
             _world?.Dispose();
+            _surface?.ClearBitmapCache();
             foreach (var tile in _tiles.Values) tile.Dispose();
             _tiles.Clear();
             _overview?.Dispose();
             _overview = null;
+            _surface?.Dispose();
+            _surface = null;
         }
 
         base.Dispose(disposing);
@@ -243,24 +250,93 @@ public sealed class TerrainMapControl : Control
         CancelAllPending();
         _pending = new ConcurrentDictionary<(int X, int Y), CancellationTokenSource>();
         _failed = new ConcurrentDictionary<(int X, int Y), byte>();
+        _surface?.ClearBitmapCache();
         foreach (var tile in oldTiles) tile.Dispose();
     }
 
-    protected override void OnPaint(PaintEventArgs e) => PaintSurface(e.Graphics);
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        _surface?.Dispose();
+        _surface = null;
+        base.OnHandleDestroyed(e);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (!EnsureSurface(out var width, out var height)) return;
+        var surface = _surface!;
+        surface.BeginDraw();
+        PaintSurface(surface, width, height);
+        if (!surface.EndDraw())
+        {
+            surface.Dispose();
+            _surface = null;
+            Invalidate();
+        }
+    }
+
+    private bool EnsureSurface(out int width, out int height)
+    {
+        width = Math.Max(1, ClientSize.Width);
+        height = Math.Max(1, ClientSize.Height);
+        if (!IsHandleCreated) return false;
+        if (_surface is null)
+        {
+            _surface = D2DSurface.TryCreateHwnd(Handle, width, height);
+            if (_surface is null) return false;
+            _surfaceWidth = width;
+            _surfaceHeight = height;
+            return true;
+        }
+
+        if (_surfaceWidth != width || _surfaceHeight != height)
+        {
+            _surface.Resize(width, height);
+            _surfaceWidth = width;
+            _surfaceHeight = height;
+        }
+
+        return true;
+    }
 
     /// <summary>将当前视图渲染到与控件等大的位图（用于导出 PNG）。</summary>
     public Bitmap RenderToBitmap()
     {
-        var bitmap = new Bitmap(Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height),
-            PixelFormat.Format32bppRgb);
+        var width = Math.Max(1, ClientSize.Width);
+        var height = Math.Max(1, ClientSize.Height);
+        var bitmap = new Bitmap(width, height, PixelFormat.Format32bppRgb);
         using var graphics = Graphics.FromImage(bitmap);
-        PaintSurface(graphics);
+        var hdc = graphics.GetHdc();
+        try
+        {
+            using var surface = D2DSurface.TryCreateDc(hdc, width, height);
+            if (surface is null)
+            {
+                graphics.ReleaseHdc(hdc);
+                hdc = IntPtr.Zero;
+                graphics.Clear(BackColor);
+                return bitmap;
+            }
+
+            surface.BeginDraw();
+            PaintSurface(surface, width, height);
+            surface.EndDraw();
+        }
+        finally
+        {
+            if (hdc != IntPtr.Zero) graphics.ReleaseHdc(hdc);
+        }
+
         return bitmap;
     }
 
-    private void PaintSurface(Graphics g)
+    private void PaintSurface(D2DSurface surface, int width, int height)
     {
-        g.Clear(BackColor);
+        surface.Clear(BackColor);
         var world = _world;
         var layerSession = _layerSession;
         if (world is null || layerSession is null) return;
@@ -268,49 +344,46 @@ public sealed class TerrainMapControl : Control
 
         var size = _chunkSize;
         var (left, top) = ScreenToSample(0, 0);
-        var (right, bottom) = ScreenToSample(Width, Height);
+        var (right, bottom) = ScreenToSample(width, height);
         var tileX0 = (int)Math.Floor(left / size);
         var tileX1 = (int)Math.Floor(right / size);
         var tileY0 = (int)Math.Floor(top / size);
         var tileY1 = (int)Math.Floor(bottom / size);
 
-        g.InterpolationMode = InterpolationMode.NearestNeighbor;
-        g.PixelOffsetMode = PixelOffsetMode.Half;
-
         if (_scale < (0.5 * ReferenceVoxelSizeMeters / VoxelSizeMeters))
-            PaintOverview(g, world, cancellationToken, tileX0, tileX1, tileY0, tileY1);
+            PaintOverview(surface, world, cancellationToken, tileX0, tileX1, tileY0, tileY1);
         else
         {
             WarmRegions(world, tileX0, tileX1, tileY0, tileY1);
-            PaintTiles(g, world, cancellationToken, tileX0, tileX1, tileY0, tileY1);
+            PaintTiles(surface, world, cancellationToken, tileX0, tileX1, tileY0, tileY1);
         }
 
-        if (MapLayers.IsVector(_layer)) DrawVectors(g, world);
-        if (_showChunkBoundaries) DrawChunkBoundaries(g);
+        if (MapLayers.IsVector(_layer)) DrawVectors(surface, world, width, height);
+        if (_showChunkBoundaries) DrawChunkBoundaries(surface, width, height);
     }
 
-    private void DrawChunkBoundaries(Graphics g)
+    private void DrawChunkBoundaries(D2DSurface surface, int width, int height)
     {
         var size = _chunkSize;
         var spacing = size * _scale;
         if (spacing < 5) return;
         var (left, top) = ScreenToSample(0, 0);
-        var (right, bottom) = ScreenToSample(Width, Height);
+        var (right, bottom) = ScreenToSample(width, height);
         var tileX0 = (int)Math.Floor(left / size) - 1;
         var tileX1 = (int)Math.Floor(right / size) + 1;
         var tileY0 = (int)Math.Floor(top / size) - 1;
         var tileY1 = (int)Math.Floor(bottom / size) + 1;
-        using var gridPen = new Pen(Color.FromArgb(110, 235, 240, 250), 1) { DashStyle = DashStyle.Dot };
+        var gridColor = Color.FromArgb(110, 235, 240, 250);
         for (var tx = tileX0; tx <= tileX1; tx++)
         {
             var x = SampleToScreen(tx * (double)size, 0).X;
-            g.DrawLine(gridPen, x, 0, x, Height);
+            surface.DrawLine(x, 0, x, height, gridColor, 1f, D2DStroke.Dot);
         }
 
         for (var ty = tileY0; ty <= tileY1; ty++)
         {
             var y = SampleToScreen(0, ty * (double)size).Y;
-            g.DrawLine(gridPen, 0, y, Width, y);
+            surface.DrawLine(0, y, width, y, gridColor, 1f, D2DStroke.Dot);
         }
 
         int selectedX, selectedY;
@@ -335,16 +408,14 @@ public sealed class TerrainMapControl : Control
         var haloRight = SampleToScreen((selectedX + 1) * (double)size + 1, 0);
         var haloTop = SampleToScreen(0, selectedY * (double)size - 1);
         var haloBottom = SampleToScreen(0, (selectedY + 1) * (double)size + 1);
-        using var haloPen = new Pen(Color.FromArgb(220, 255, 196, 64), 2) { DashStyle = DashStyle.Dash };
-        using var corePen = new Pen(Color.FromArgb(235, 120, 230, 255), 2);
-        g.DrawRectangle(haloPen, haloLeft.X, haloTop.Y, haloRight.X - haloLeft.X, haloBottom.Y - haloTop.Y);
-        g.DrawRectangle(corePen, coreLeft.X, coreTop.Y, coreRight.X - coreLeft.X, coreBottom.Y - coreTop.Y);
-        using var font = new Font(FontFamily.GenericSansSerif, 9f, FontStyle.Bold);
-        using var brush = new SolidBrush(Color.FromArgb(240, 245, 250, 255));
+        surface.DrawRectangle(haloLeft.X, haloTop.Y, haloRight.X - haloLeft.X, haloBottom.Y - haloTop.Y,
+            Color.FromArgb(220, 255, 196, 64), 2f, D2DStroke.Dash);
+        surface.DrawRectangle(coreLeft.X, coreTop.Y, coreRight.X - coreLeft.X, coreBottom.Y - coreTop.Y,
+            Color.FromArgb(235, 120, 230, 255), 2f);
         var label = $"区块 ({selectedX}, {selectedY}) · 核心 {size}³ · halo 1 体素";
-        var textX = Math.Clamp(coreLeft.X + 4, 4, Math.Max(4, Width - 260));
-        var textY = Math.Clamp(coreTop.Y + 4, 4, Math.Max(4, Height - 20));
-        g.DrawString(label, font, brush, textX, textY);
+        var textX = Math.Clamp(coreLeft.X + 4, 4, Math.Max(4, width - 260));
+        var textY = Math.Clamp(coreTop.Y + 4, 4, Math.Max(4, height - 20));
+        surface.DrawText(label, textX, textY, Color.FromArgb(240, 245, 250, 255), 12f, true);
     }
 
 
@@ -389,7 +460,7 @@ public sealed class TerrainMapControl : Control
         }
     }
 
-    private void PaintTiles(Graphics g, TerrainWorld world, CancellationToken cancellationToken,
+    private void PaintTiles(D2DSurface surface, TerrainWorld world, CancellationToken cancellationToken,
         int tileX0, int tileX1, int tileY0, int tileY1)
     {
         var size = _chunkSize;
@@ -406,8 +477,7 @@ public sealed class TerrainMapControl : Control
                 // 精确按整数像素对齐瓦片边界，避免相邻瓦片重叠 1 像素产生竖直接缝。
                 var destRight = (int)Math.Round(origin.X + size * _scale);
                 var destBottom = (int)Math.Round(origin.Y + size * _scale);
-                g.DrawImage(tile.Bitmap, new Rectangle(destLeft, destTop, destRight - destLeft, destBottom - destTop),
-                    0, 0, tile.Bitmap.Width, tile.Bitmap.Height, GraphicsUnit.Pixel);
+                surface.DrawBitmap(tile.Bitmap, destLeft, destTop, destRight - destLeft, destBottom - destTop);
             }
             else if (!_pending.ContainsKey((tx, ty)) && !_failed.ContainsKey((tx, ty)))
             {
@@ -447,7 +517,7 @@ public sealed class TerrainMapControl : Control
             RequestTile(world, layer, cancellationToken, missing[i].X, missing[i].Y);
     }
 
-    private void PaintOverview(Graphics g, TerrainWorld world, CancellationToken cancellationToken,
+    private void PaintOverview(D2DSurface surface, TerrainWorld world, CancellationToken cancellationToken,
         int tileX0, int tileX1, int tileY0, int tileY1)
     {
         var size = _chunkSize;
@@ -484,8 +554,7 @@ public sealed class TerrainMapControl : Control
             var destTop = (int)Math.Round(origin.Y);
             var destRight = (int)Math.Round(origin.X + existing.Cols * (double)size * existing.Step * _scale);
             var destBottom = (int)Math.Round(origin.Y + existing.Rows * (double)size * existing.Step * _scale);
-            g.DrawImage(existing.Bitmap, new Rectangle(destLeft, destTop, destRight - destLeft, destBottom - destTop),
-                0, 0, existing.Cols, existing.Rows, GraphicsUnit.Pixel);
+            surface.DrawBitmap(existing.Bitmap, destLeft, destTop, destRight - destLeft, destBottom - destTop);
             if (tileX0 >= existing.CellX0 && tileY0 >= existing.CellY0 &&
                 tileX1 < existing.CellX0 + existing.Cols * existing.Step &&
                 tileY1 < existing.CellY0 + existing.Rows * existing.Step)
@@ -547,7 +616,11 @@ public sealed class TerrainMapControl : Control
                         return;
                     }
 
-                    _overview?.Dispose();
+                    if (_overview is { } previous)
+                    {
+                        _surface?.ReleaseBitmap(previous.Bitmap);
+                        previous.Dispose();
+                    }
                     _overview = new OverviewImage(layer, cellX0, cellY0, cols, rows, step, bitmap);
                     Invalidate();
                 });
@@ -657,13 +730,13 @@ public sealed class TerrainMapControl : Control
         }, CancellationToken.None);
     }
 
-    private void DrawVectors(Graphics g, TerrainWorld world)
+    private void DrawVectors(D2DSurface surface, TerrainWorld world, int width, int height)
     {
         var layer = _layer;
         var scaleRef = layer == MapLayer.Wind ? 12.0 : 0.8;
-        using var pen = new Pen(Color.FromArgb(215, 255, 255, 255), 1.6f) { EndCap = LineCap.Round };
-        for (var screenY = VectorSpacing / 2; screenY < Height; screenY += VectorSpacing)
-        for (var screenX = VectorSpacing / 2; screenX < Width; screenX += VectorSpacing)
+        var color = Color.FromArgb(215, 255, 255, 255);
+        for (var screenY = VectorSpacing / 2; screenY < height; screenY += VectorSpacing)
+        for (var screenX = VectorSpacing / 2; screenX < width; screenX += VectorSpacing)
         {
             var (sampleX, sampleY) = ScreenToSample(screenX, screenY);
             var worldX = world.Definition.GetWorldX((long)Math.Floor(sampleX));
@@ -692,12 +765,14 @@ public sealed class TerrainMapControl : Control
             var y1 = screenY - dy * 0.5f;
             var x2 = screenX + dx * 0.5f;
             var y2 = screenY + dy * 0.5f;
-            g.DrawLine(pen, x1, y1, x2, y2);
+            surface.DrawLine(x1, y1, x2, y2, color, 1.6f);
             var head = 5.0;
             var ux = dx / length;
             var uy = dy / length;
-            g.DrawLine(pen, (float)x2, (float)y2, (float)(x2 - ux * head - uy * head * 0.6), (float)(y2 - uy * head + ux * head * 0.6));
-            g.DrawLine(pen, (float)x2, (float)y2, (float)(x2 - ux * head + uy * head * 0.6), (float)(y2 - uy * head - ux * head * 0.6));
+            surface.DrawLine((float)x2, (float)y2,
+                (float)(x2 - ux * head - uy * head * 0.6), (float)(y2 - uy * head + ux * head * 0.6), color, 1.6f);
+            surface.DrawLine((float)x2, (float)y2,
+                (float)(x2 - ux * head + uy * head * 0.6), (float)(y2 - uy * head - ux * head * 0.6), color, 1.6f);
         }
     }
 

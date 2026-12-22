@@ -2,7 +2,7 @@
 
 EcoNext 是一个独立的 C# 程序化地形生成库（`.NET 11`）。它以确定性的噪声场、解析式气候/大气/洋流模型和一套地貌演化过程，从零生成具有地理因果关系的地形，并输出三维体素密度场与逐体素材料，可用于渲染、网格提取、寻路、模拟与持久化。
 
-库本身不依赖平台 API、UI 框架、真实 DEM 或任何第三方包，只使用 .NET 自带能力与项目内实现的算法。仓库另含一个 WinForms 地形查看器 `EcoNext.Viewer` 和一个无窗口截图工具 `EcoNext.Headless`，用于调试、观察与自动化截图。
+核心库本身不依赖平台 API、UI 框架、真实 DEM 或任何第三方包，只使用 .NET 自带能力与项目内实现的算法。仓库另含一个 WinForms 地形查看器 `EcoNext.Viewer` 和一个无窗口截图工具 `EcoNext.Headless`，用于调试、观察与自动化截图；查看器仅在自身项目引用 Silk.NET 2.23.0（MIT）作为 Direct2D/Direct3D 11 渲染后端。
 
 ## 特性概览
 
@@ -24,7 +24,7 @@ EcoNext 是一个独立的 C# 程序化地形生成库（`.NET 11`）。它以�
 - **地质时间**：`WorldSettings.GeologicalTimeYears` 只调节各过程的迭代次数与强度，不切换地貌阶段；洞穴等特征随时间自然形成、成熟与塌陷消失。
 - **三维体素与压缩**：区块物理尺寸固定为 `64 m` 立方，统一精度完整生成 `N³` 采样 + 1 格 halo；输出按整块内容使用单样本、统一降采样或全精度表示，并可惰性上采样读取。内置 25 种材料。
 - **流式生成与缓存**：固定世界坐标的模拟区与输出区块分离，支持正负坐标动态扩展、并行流式生成、确定性缓存键与可替换存储接口。
-- **图形化查看器**：正上方正交投影 2D 地图（缩放、平移、种子与精度切换、地貌/环境/植被调试图层、低倍宏观概览）与透视投影 3D 地形视图；支持输出采样数、压缩误差诊断和无窗口截图。
+- **图形化查看器**：正上方正交投影 2D 地图（Direct2D 渲染，缩放、平移、种子与精度切换、地貌/环境/植被调试图层、低倍宏观概览）与透视投影 3D 地形视图（Marching Cubes 网格 + Direct3D 11，支持洞穴线框调试）；支持输出采样数、压缩误差诊断和无窗口截图。
 
 ## 仓库结构
 
@@ -51,7 +51,7 @@ EcoNext/                 核心类库（net11.0，无 UI 依赖）
   Voxels/                体素密度、材料与土壤、岩溶化学溶蚀、材料调色板
   World/                 世界级上下文、区域网格、过程管线、采样器、地质时间
   Streaming/             区块存储接口与内存实现
-EcoNext.Viewer/          WinForms 地形查看器（net11.0-windows）
+EcoNext.Viewer/          WinForms 地形查看器（net11.0-windows，Silk.NET Direct2D/Direct3D 11 渲染）
 EcoNext.Headless/        无窗口命令行截图工具
 EcoNext.Tests/           MSTest 自动化验收与黄金快照
 .github/workflows/       Windows/.NET 11 持续集成
@@ -60,7 +60,7 @@ docs/
   ARCHITECTURE.md        架构、数据流、确定性、缓存与扩展机制
   ALGORITHMS.md          全部算法的原理、公式、参数与实现位置
   API.md                 公共 API、配置项、材料表与示例
-  ROADMAP.md             版本计划：v0.3 至 v0.9 及后续演进的目标、范围与验收标准
+  ROADMAP.md             版本计划：v0.3 至 v0.10 及后续演进的目标、范围与验收标准
   PERFORMANCE.md         多精度生成、压缩与吞吐实测基线
 PRD.md                   产品需求与验收标准
 EcoNext.slnx             解决方案
@@ -124,7 +124,7 @@ dotnet run --project EcoNext.Viewer -c Release -- --voxelSize 0.5
 
 - 滚轮以鼠标位置为锚点缩放（`0.0625–64 px/体素`），左键拖动平移，`Home` 重置视图，`+`/`-` 键盘缩放。
 - 缩放低于 `0.5 px/体素` 时自动切换为宏观概览（以区块列为单元直接采样解析模型），可查看数百公里范围；放大后自动切回精细瓦片。
-- 工具栏「3D 视图」切换到透视投影渲染：高度场网格由 `RegionSampler` 采样，软件光栅化（z-buffer、Gouraud 着色、距离雾），左键拖动平移相机目标，右键拖动旋转方位/俯仰，滚轮缩放视距，Home 重置。
+- 工具栏「3D 视图」切换到透视投影渲染：区块密度场经 Marching Cubes 提取网格（支持洞穴），由 Direct3D 11 硬件管线绘制（深度缓冲、双面绘制、距离雾），线框开关用于洞穴调试；左键拖动平移相机目标，右键拖动旋转方位/俯仰，滚轮缩放视距，Home 重置。地图与剖面视图使用 Direct2D/DirectWrite。
 - 工具栏可切换 16 个图层：地表材料、高程、水深、河网流量、降水、气温、潜在蒸发、气压、相对湿度、近地面风、洋流、板块构造、火山活动、地下密度、输出采样数、压缩误差。
 - 第二行滑块：地表材料图层支持“从截面向下扫描”（截面高度滑块，观察地下岩层）；地下密度图层可设置统计高度区间（如 `-200~100 m`），以该列区间内非空气、非水固体体素占比着色。
 - 状态栏显示采样坐标、世界坐标、当前图层数值与加载进度。
@@ -187,7 +187,7 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：分层架构、世界/区域/体素三级数据流、确定性、缓存与并行模型、扩展机制。
 - [docs/ALGORITHMS.md](docs/ALGORITHMS.md)：逐一讲解库内全部算法（噪声、板块构造、宏观地形、岩性、火山、大气、洋流、气候、侵蚀、水文、地下水、岩溶、体素、渲染等）。
 - [docs/API.md](docs/API.md)：公共 API、配置项、材料表、过程清单与使用示例。
-- [docs/ROADMAP.md](docs/ROADMAP.md)：版本计划（当前 v0.8 → v0.9 及后续演进）。
+- [docs/ROADMAP.md](docs/ROADMAP.md)：版本计划（当前 v0.10 及后续演进）。
 - [docs/PROCESS_AUTHENTICITY.md](docs/PROCESS_AUTHENTICITY.md)：去伪模拟审计清单、v0.4–v0.8 处置结果与显式声明的能力缺口。
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md)：多精度生成、压缩与吞吐实测基线。
 - [CHANGELOG.md](CHANGELOG.md)：版本变更与过程基线更新记录。

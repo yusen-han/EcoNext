@@ -1,11 +1,10 @@
-using System.Drawing.Drawing2D;
 using EcoNext.Ecology;
 
 namespace EcoNext.Viewer;
 
 /// <summary>
-/// 垂直剖面视图：沿地图中心的纬线截取一条东西向剖面，绘制基岩/地层、土壤层、地下水位、
-/// 地表水体、植被冠层与根系分布，鼠标悬停显示列属性。
+/// 垂直剖面视图：沿地图中心的纬线截取一条东西向剖面，使用 Direct2D 绘制基岩/地层、土壤层、
+/// 地下水位、地表水体、植被冠层与根系分布，鼠标悬停显示列属性。
 /// </summary>
 public sealed class SectionProfileControl : Control
 {
@@ -17,11 +16,14 @@ public sealed class SectionProfileControl : Control
 
     private TerrainMapControl? _map;
     private Point? _mouse;
+    private D2DSurface? _surface;
+    private int _surfaceWidth;
+    private int _surfaceHeight;
 
     public SectionProfileControl()
     {
-        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
-                 ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                 ControlStyles.ResizeRedraw | ControlStyles.Opaque, true);
         BackColor = Color.FromArgb(18, 21, 26);
     }
 
@@ -37,25 +39,115 @@ public sealed class SectionProfileControl : Control
         double SampleX, double WorldX,
         RegionSample Terrain, VegetationSample Vegetation);
 
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        _surface?.Dispose();
+        _surface = null;
+        base.OnHandleDestroyed(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _surface?.Dispose();
+            _surface = null;
+        }
+
+        base.Dispose(disposing);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics;
-        g.Clear(BackColor);
+        if (!EnsureSurface(out var width, out var height)) return;
+        var surface = _surface!;
+        surface.BeginDraw();
+        PaintSurface(surface, width, height);
+        if (!surface.EndDraw())
+        {
+            surface.Dispose();
+            _surface = null;
+            Invalidate();
+        }
+    }
+
+    /// <summary>将当前剖面视图渲染到与控件等大的位图。</summary>
+    public Bitmap RenderToBitmap()
+    {
+        var width = Math.Max(1, ClientSize.Width);
+        var height = Math.Max(1, ClientSize.Height);
+        var bitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+        using var graphics = Graphics.FromImage(bitmap);
+        var hdc = graphics.GetHdc();
+        try
+        {
+            using var surface = D2DSurface.TryCreateDc(hdc, width, height);
+            if (surface is null)
+            {
+                graphics.ReleaseHdc(hdc);
+                hdc = IntPtr.Zero;
+                graphics.Clear(BackColor);
+                return bitmap;
+            }
+
+            surface.BeginDraw();
+            PaintSurface(surface, width, height);
+            surface.EndDraw();
+        }
+        finally
+        {
+            if (hdc != IntPtr.Zero) graphics.ReleaseHdc(hdc);
+        }
+
+        return bitmap;
+    }
+
+    private bool EnsureSurface(out int width, out int height)
+    {
+        width = Math.Max(1, ClientSize.Width);
+        height = Math.Max(1, ClientSize.Height);
+        if (!IsHandleCreated) return false;
+        if (_surface is null)
+        {
+            _surface = D2DSurface.TryCreateHwnd(Handle, width, height);
+            if (_surface is null) return false;
+            _surfaceWidth = width;
+            _surfaceHeight = height;
+            return true;
+        }
+
+        if (_surfaceWidth != width || _surfaceHeight != height)
+        {
+            _surface.Resize(width, height);
+            _surfaceWidth = width;
+            _surfaceHeight = height;
+        }
+
+        return true;
+    }
+
+    private void PaintSurface(D2DSurface surface, int width, int height)
+    {
+        surface.Clear(BackColor);
         var map = _map;
         var world = map?.World;
         if (map is null || world is null)
         {
-            using var idleBrush = new SolidBrush(Color.FromArgb(170, 180, 192));
-            using var idleFormat = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString("无剖面数据", Font, idleBrush,
-                new RectangleF(0, 0, Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height)), idleFormat);
+            const string idle = "无剖面数据";
+            var size = surface.MeasureText(idle, 12f);
+            surface.DrawText(idle, (width - size.Width) * 0.5f, (height - size.Height) * 0.5f,
+                Color.FromArgb(170, 180, 192), 12f);
             return;
         }
 
         var plotLeft = LeftMargin;
-        var plotRight = Math.Max(plotLeft + 1, ClientSize.Width - RightMargin);
+        var plotRight = Math.Max(plotLeft + 1, width - RightMargin);
         var plotTop = TopMargin;
-        var plotBottom = Math.Max(plotTop + 1, ClientSize.Height - BottomMargin);
+        var plotBottom = Math.Max(plotTop + 1, height - BottomMargin);
         var plotWidth = plotRight - plotLeft;
         var plotHeight = plotBottom - plotTop;
         if (plotWidth < 8 || plotHeight < 8) return;
@@ -86,10 +178,10 @@ public sealed class SectionProfileControl : Control
                 : world.SampleVegetation(worldX, worldYPosition);
             columns[c] = new Column(sampleX, worldX, terrain, vegetation);
 
-            var surface = terrain.ElevationMeters;
-            if (terrain.WaterDepthMeters > 0.01) surface = Math.Max(surface, terrain.WaterSurfaceElevationMeters);
-            minY = Math.Min(minY, Math.Min(surface, terrain.WaterTableElevationMeters));
-            maxY = Math.Max(maxY, surface);
+            var columnSurface = terrain.ElevationMeters;
+            if (terrain.WaterDepthMeters > 0.01) columnSurface = Math.Max(columnSurface, terrain.WaterSurfaceElevationMeters);
+            minY = Math.Min(minY, Math.Min(columnSurface, terrain.WaterTableElevationMeters));
+            maxY = Math.Max(maxY, columnSurface);
         }
 
         var verticalSpan = maxY - minY;
@@ -102,33 +194,22 @@ public sealed class SectionProfileControl : Control
         float ToY(double elevation) => (float)(plotTop + (maxY - elevation) / verticalSpan * plotHeight);
 
         // 天空/背景。
-        using (var sky = new LinearGradientBrush(new Rectangle(plotLeft, plotTop, plotWidth, plotHeight),
-                   Color.FromArgb(52, 68, 92), Color.FromArgb(24, 30, 40), LinearGradientMode.Vertical))
-        {
-            g.FillRectangle(sky, plotLeft, plotTop, plotWidth, plotHeight);
-        }
+        surface.FillVerticalGradient(plotLeft, plotTop, plotWidth, plotHeight,
+            Color.FromArgb(52, 68, 92), Color.FromArgb(24, 30, 40));
 
         // 每列绘制基岩、土壤、地下水、根系与地表水。
-        using var rockBrush = new SolidBrush(Color.Black);
-        using var soilBrush = new SolidBrush(Color.FromArgb(128, 92, 58));
-        using var deepSoilBrush = new SolidBrush(Color.FromArgb(96, 68, 44));
-        using var saturatedOverlay = new SolidBrush(Color.FromArgb(76, 70, 140, 210));
-        using var waterBrush = new SolidBrush(Color.FromArgb(215, 46, 118, 178));
-        using var rootPen = new Pen(Color.FromArgb(230, 58, 34, 18), 1f);
-        using var surfacePen = new Pen(Color.FromArgb(235, 26, 22, 20), 1f);
-
         var stripWidth = Math.Min(stride, plotRight - (plotLeft + 0 * stride)) + 0;
         for (var c = 0; c < columnCount; c++)
         {
             var column = columns[c];
             var terrain = column.Terrain;
             var x = plotLeft + c * stride;
-            var width = Math.Min(stride, plotRight - x);
-            if (width <= 0) break;
-            stripWidth = width;
+            var columnWidth = Math.Min(stride, plotRight - x);
+            if (columnWidth <= 0) break;
+            stripWidth = columnWidth;
 
-            var surface = terrain.ElevationMeters;
-            var surfaceY = ToY(surface);
+            var columnSurface = terrain.ElevationMeters;
+            var surfaceY = ToY(columnSurface);
             var bottomY = plotBottom;
 
             // 基岩：按深度变暗并按地层坐标叠加层理亮度。
@@ -139,25 +220,29 @@ public sealed class SectionProfileControl : Control
             var baseR = (int)Math.Clamp((material.R * 0.55 + 46) * hardness + strata, 24, 210);
             var baseG = (int)Math.Clamp((material.G * 0.55 + 42) * hardness + strata, 22, 200);
             var baseB = (int)Math.Clamp((material.B * 0.55 + 46) * hardness + strata, 26, 205);
-            rockBrush.Color = Color.FromArgb(baseR, baseG, baseB);
-            if (surfaceY < bottomY) g.FillRectangle(rockBrush, x, surfaceY, width, bottomY - surfaceY);
+            if (surfaceY < bottomY)
+                surface.FillRectangle(x, surfaceY, columnWidth, bottomY - surfaceY, Color.FromArgb(baseR, baseG, baseB));
 
             // 土壤层。
             var soilDepth = Math.Max(0.0, terrain.SoilDepthMeters);
             if (soilDepth > 0.01)
             {
-                var soilBottom = ToY(surface - soilDepth);
+                var soilBottom = ToY(columnSurface - soilDepth);
                 if (soilBottom > surfaceY)
                 {
                     var mid = surfaceY + (float)((soilBottom - surfaceY) * 0.45);
-                    g.FillRectangle(soilBrush, x, surfaceY, width, Math.Max(1f, mid - surfaceY));
-                    g.FillRectangle(deepSoilBrush, x, mid, width, Math.Max(0f, soilBottom - mid));
+                    surface.FillRectangle(x, surfaceY, columnWidth, Math.Max(1f, mid - surfaceY),
+                        Color.FromArgb(128, 92, 58));
+                    surface.FillRectangle(x, mid, columnWidth, Math.Max(0f, soilBottom - mid),
+                        Color.FromArgb(96, 68, 44));
                 }
             }
 
             // 地下水饱和带。
             var waterTableY = ToY(terrain.WaterTableElevationMeters);
-            if (waterTableY < bottomY) g.FillRectangle(saturatedOverlay, x, waterTableY, width, bottomY - waterTableY);
+            if (waterTableY < bottomY)
+                surface.FillRectangle(x, waterTableY, columnWidth, bottomY - waterTableY,
+                    Color.FromArgb(76, 70, 140, 210));
 
             // 根系：深入土壤的细根与地表冠层标记。
             var vegetation = column.Vegetation;
@@ -166,65 +251,69 @@ public sealed class SectionProfileControl : Control
                 var rootDepth = Math.Clamp(0.15 + vegetation.CanopyHeightMeters * 0.35, 0.15, Math.Max(0.2, soilDepth));
                 if (rootDepth > 0.01)
                 {
-                    var rootBottom = ToY(surface - rootDepth);
-                    if (rootBottom > surfaceY) g.DrawLine(rootPen, x + width * 0.5f, surfaceY, x + width * 0.5f, rootBottom);
+                    var rootBottom = ToY(columnSurface - rootDepth);
+                    if (rootBottom > surfaceY)
+                        surface.DrawLine(x + columnWidth * 0.5f, surfaceY, x + columnWidth * 0.5f, rootBottom,
+                            Color.FromArgb(230, 58, 34, 18), 1f);
                 }
 
                 var canopyPixels = Math.Clamp((float)(vegetation.CanopyHeightMeters / verticalSpan * plotHeight * 8.0), 1.5f, 8f);
                 var green = (int)Math.Clamp(90 + vegetation.TotalCoverage * 90, 90, 190);
-                using var canopyBrush = new SolidBrush(Color.FromArgb(230, 40, green, 52));
-                g.FillRectangle(canopyBrush, x, surfaceY - canopyPixels, width, canopyPixels);
+                surface.FillRectangle(x, surfaceY - canopyPixels, columnWidth, canopyPixels,
+                    Color.FromArgb(230, 40, green, 52));
             }
 
             // 地表水体。
             if (terrain.WaterDepthMeters > 0.01)
             {
                 var waterY = ToY(terrain.WaterSurfaceElevationMeters);
-                if (surfaceY > waterY) g.FillRectangle(waterBrush, x, waterY, width, surfaceY - waterY);
+                if (surfaceY > waterY)
+                    surface.FillRectangle(x, waterY, columnWidth, surfaceY - waterY,
+                        Color.FromArgb(215, 46, 118, 178));
             }
 
-            g.DrawLine(surfacePen, x, surfaceY, x + width, surfaceY);
+            surface.DrawLine(x, surfaceY, x + columnWidth, surfaceY, Color.FromArgb(235, 26, 22, 20), 1f);
         }
 
         // 地下水位线。
-        using (var waterTablePen = new Pen(Color.FromArgb(235, 110, 196, 255), 1.6f) { DashStyle = DashStyle.Dash })
         {
             var previous = PointF.Empty;
+            var waterTableColor = Color.FromArgb(235, 110, 196, 255);
             for (var c = 0; c < columnCount; c++)
             {
                 var x = plotLeft + c * stride + stripWidth * 0.5f;
                 var point = new PointF(x, ToY(columns[c].Terrain.WaterTableElevationMeters));
-                if (c > 0) g.DrawLine(waterTablePen, previous, point);
+                if (c > 0)
+                    surface.DrawLine(previous.X, previous.Y, point.X, point.Y,
+                        waterTableColor, 1.6f, D2DStroke.Dash);
                 previous = point;
             }
         }
 
         // 坐标轴：高程刻度。
-        using var axisPen = new Pen(Color.FromArgb(120, 150, 165, 180), 1f);
-        using var tickFont = new Font(FontFamily.GenericSansSerif, 8f);
-        using var tickBrush = new SolidBrush(Color.FromArgb(205, 214, 224));
-        g.DrawRectangle(axisPen, plotLeft, plotTop, plotWidth, plotHeight);
+        var axisColor = Color.FromArgb(120, 150, 165, 180);
+        var tickTextColor = Color.FromArgb(205, 214, 224);
+        surface.DrawRectangle(plotLeft, plotTop, plotWidth, plotHeight, axisColor, 1f);
         var niceStep = NiceStep(verticalSpan / 4.0);
         var firstTick = Math.Ceiling(minY / niceStep) * niceStep;
         for (var value = firstTick; value <= maxY + 1e-6; value += niceStep)
         {
             var y = ToY(value);
             if (y < plotTop + 8 || y > plotBottom - 4) continue;
-            g.DrawLine(axisPen, plotLeft - 4, y, plotLeft, y);
+            surface.DrawLine(plotLeft - 4, y, plotLeft, y, axisColor, 1f);
             var label = $"{value:0} m";
-            var size = g.MeasureString(label, tickFont);
-            g.DrawString(label, tickFont, tickBrush, plotLeft - 6 - size.Width, y - size.Height * 0.5f);
+            var size = surface.MeasureText(label, 10.5f);
+            surface.DrawText(label, plotLeft - 6 - size.Width, y - size.Height * 0.5f, tickTextColor, 10.5f);
         }
 
         // 标题。
-        using var titleFont = new Font(FontFamily.GenericSansSerif, 9f, FontStyle.Bold);
-        using var titleBrush = new SolidBrush(Color.FromArgb(232, 236, 244));
         var worldY = centerY * voxel;
-        g.DrawString($"垂直剖面（沿 X 轴 · Y = {worldY / 1000.0:0.00} km · 水平 {span / 1000.0:0.00} km · 纵向 {verticalSpan:0.#} m）",
-            titleFont, titleBrush, plotLeft, 4);
+        surface.DrawText(
+            $"垂直剖面（沿 X 轴 · Y = {worldY / 1000.0:0.00} km · 水平 {span / 1000.0:0.00} km · 纵向 {verticalSpan:0.#} m）",
+            plotLeft, 2f, Color.FromArgb(232, 236, 244), 12f, true);
 
         // 图例。
-        DrawLegend(g, plotRight);
+        DrawLegend(surface, plotRight);
 
         // 鼠标悬停列信息。
         if (_mouse is { } mouse && mouse.X >= plotLeft && mouse.X < plotRight &&
@@ -232,8 +321,7 @@ public sealed class SectionProfileControl : Control
         {
             var index = Math.Clamp((mouse.X - plotLeft) / stride, 0, columnCount - 1);
             var x = plotLeft + index * stride + stripWidth * 0.5f;
-            using var hoverPen = new Pen(Color.FromArgb(230, 255, 255, 255), 1f) { DashStyle = DashStyle.Dot };
-            g.DrawLine(hoverPen, x, plotTop, x, plotBottom);
+            surface.DrawLine(x, plotTop, x, plotBottom, Color.FromArgb(230, 255, 255, 255), 1f, D2DStroke.Dot);
             var column = columns[index];
             var terrain = column.Terrain;
             var vegetation = column.Vegetation;
@@ -242,15 +330,15 @@ public sealed class SectionProfileControl : Control
                        $"含水量 {terrain.SoilMoisture:0.00}";
             if (vegetation.TotalCoverage > 0.005)
                 text += $"  植被覆盖 {vegetation.TotalCoverage * 100:0}%  冠层 {vegetation.CanopyHeightMeters:0.0} m  优势种 {vegetation.DominantSpeciesName ?? "—"}";
-            using var infoBrush = new SolidBrush(Color.FromArgb(225, 14, 17, 22));
-            var infoSize = g.MeasureString(text, tickFont);
+            var infoSize = surface.MeasureText(text, 10.5f);
             var infoTop = plotBottom - infoSize.Height - 4;
-            g.FillRectangle(infoBrush, plotLeft + 4, infoTop, infoSize.Width + 8, infoSize.Height);
-            g.DrawString(text, tickFont, tickBrush, plotLeft + 8, infoTop);
+            surface.FillRectangle(plotLeft + 4, infoTop, infoSize.Width + 8, infoSize.Height,
+                Color.FromArgb(225, 14, 17, 22));
+            surface.DrawText(text, plotLeft + 8, infoTop, tickTextColor, 10.5f);
         }
     }
 
-    private static void DrawLegend(Graphics g, int right)
+    private static void DrawLegend(D2DSurface surface, int right)
     {
         (string Label, Color Color)[] entries =
         [
@@ -260,21 +348,18 @@ public sealed class SectionProfileControl : Control
             ("地下水", Color.FromArgb(110, 196, 255)),
             ("地表水", Color.FromArgb(46, 118, 178))
         ];
-        using var font = new Font(FontFamily.GenericSansSerif, 8f);
-        using var textBrush = new SolidBrush(Color.FromArgb(215, 224, 232));
-        using var swatchBrush = new SolidBrush(Color.Black);
-        using var swatchPen = new Pen(Color.FromArgb(160, 180, 190, 200), 1f);
+        var textColor = Color.FromArgb(215, 224, 232);
+        var swatchPen = Color.FromArgb(160, 180, 190, 200);
         var x = right - 4;
         for (var i = entries.Length - 1; i >= 0; i--)
         {
             var (label, color) = entries[i];
-            var textWidth = g.MeasureString(label, font).Width;
+            var textWidth = surface.MeasureText(label, 10.5f).Width;
             x -= (int)textWidth;
-            g.DrawString(label, font, textBrush, x, 6);
+            surface.DrawText(label, x, 3f, textColor, 10.5f);
             x -= 14;
-            swatchBrush.Color = color;
-            g.FillRectangle(swatchBrush, x, 8, 10, 10);
-            g.DrawRectangle(swatchPen, x, 8, 10, 10);
+            surface.FillRectangle(x, 6, 10, 10, color);
+            surface.DrawRectangle(x, 6, 10, 10, swatchPen, 1f);
             x -= 10;
         }
     }

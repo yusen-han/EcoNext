@@ -5,6 +5,7 @@
 ### 变更
 
 - 等值面网格提取：`TerrainWorld.GenerateMeshAsync` 改用 `MarchingCubesMesher`（经典 Marching Cubes 查找表，格边去重、规范立方体梯度法线、跨区块 halo 无缝），支持洞穴与封闭空腔提取；`SurfaceNetsMesher` 保留兼容；`MeshingTests` 新增洞穴空腔提取与朝向空腔内部的法线/绕序验证。
+- 查看器渲染后端：地图 `TerrainMapControl` 与剖面 `SectionProfileControl` 改用 Silk.NET Direct2D（HWND RenderTarget + DirectWrite 文本/图例），3D `Terrain3DControl` 改用 Silk.NET Direct3D 11（交换链、顶点/索引/常量缓冲、HLSL 编译、深度缓冲、双面绘制、距离雾与线框模式），便于洞穴内部调试；PNG 导出继续返回 `Bitmap`，`SectionProfileControl` 新增 `RenderToBitmap()`；`Wireframe` 属性与工具栏“线框”开关联动。Silk.NET 包仅在 `EcoNext.Viewer` 引用（Direct3D11/Direct2D/Direct3D.Compilers/DXGI 2.23.0，MIT），核心库不新增第三方依赖。
 
 ## 0.9.0 - 2026-12-22
 
