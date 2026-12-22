@@ -214,6 +214,7 @@
 - 测试覆盖：网格拓扑与法线—绕序一致性、正/负坐标相邻区块边界面顶点一致、常量区块空网格。
 - 新增 `EcoNext.Query` 查询接口：`QueryColumnAsync`（整列密度/材料与地表定位）、`RaycastAsync`（半体素步进 + 二分细化 + 密度梯度法线）、`SearchVoxelsAsync`（包围盒与材料/高程/密度/数量过滤）、`VegetationWorld.QueryRange`（植被范围检索）；`RegionSampler` 转发环境场与植被采样。查询全部按需生成并复用区块缓存，不改变模拟输出。
 - 新增 `EcoNext.Serialization`：`TerrainSnapshot` 以版本化二进制保存世界元数据（种子、指纹、过程版本、物种指纹、调色板）与区块压缩表示（含 halo 与内容指纹）；`ImportInto(TerrainWorld)` 在指纹匹配时把区块导入世界存储，命中后与重新生成逐样本一致。
+- 植被反馈与生态动态：`SpeciesFeedbackTraits` 定义逐物种反照率/蒸腾/截留/粗糙度/固土性状，`VegetationGrid.GetFeedback` 聚合成 `VegetationFeedback`；`VegetationFeedbackCoupler.Apply` 将其映射为环境采样调整（温度/GDD、土壤水与持水、有机质/养分/土层、风速与稳定性）。`NicheSimulator` 增加凋落物池与分解成土、可选确定性火灾（起火—4 邻域扩散—耐火差异—火后更新），燃烧损失计入累计损失保持生物量守恒。闭环耦合由 `VegetationWorld.GetCoupledGrid`/`SampleCoupled` 以“环境→植被→反馈环境→植被”迭代实现，首轮即未耦合基线，按生物量相对变化收敛或达到最大轮数，结果按区块与配置指纹缓存；地形区域过程与体素输出保持不变。
 
 ## 9. 查看器与无窗口工具
 

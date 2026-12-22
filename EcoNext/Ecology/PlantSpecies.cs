@@ -100,6 +100,8 @@ public sealed class PlantSpecies
     public required double DisturbanceTolerance { get; init; }
     /// <summary>各环境因子适应度响应。</summary>
     public required SpeciesFitnessProfile Fitness { get; init; }
+    /// <summary>对气候与地表过程的反馈性状；未指定时使用通用默认值。</summary>
+    public SpeciesFeedbackTraits Feedback { get; init; } = new();
 
     internal void Validate()
     {
@@ -132,6 +134,7 @@ public sealed class PlantSpecies
         if (!double.IsFinite(DisturbanceTolerance) || DisturbanceTolerance < 0 || DisturbanceTolerance > 1)
             throw new ArgumentOutOfRangeException(nameof(DisturbanceTolerance));
         if (Fitness is null) throw new ArgumentException("Fitness profile is required.");
+        Feedback.Validate();
     }
 }
 
@@ -155,6 +158,7 @@ public sealed class PlantSpeciesBuilder
     private double _fireResistance = 0.2;
     private double _disturbanceTolerance = 0.3;
     private SpeciesFitnessProfile _fitness = new();
+    private SpeciesFeedbackTraits _feedback = new();
 
     /// <summary>创建指定 ID、名称与功能型的物种构建器。</summary>
     public PlantSpeciesBuilder(string id, string name, PlantFunctionalType functionalType)
@@ -192,6 +196,8 @@ public sealed class PlantSpeciesBuilder
     public PlantSpeciesBuilder DisturbanceTolerance(double value) { _disturbanceTolerance = value; return this; }
     /// <summary>设置环境因子适应度响应集合。</summary>
     public PlantSpeciesBuilder Fitness(SpeciesFitnessProfile profile) { _fitness = profile; return this; }
+    /// <summary>设置气候与地表过程反馈性状。</summary>
+    public PlantSpeciesBuilder Feedback(SpeciesFeedbackTraits traits) { _feedback = traits; return this; }
 
     /// <summary>构建物种并校验性状合法性。</summary>
     public PlantSpecies Build()
@@ -214,7 +220,8 @@ public sealed class PlantSpeciesBuilder
             ShadeTolerance = _shadeTolerance,
             FireResistance = _fireResistance,
             DisturbanceTolerance = _disturbanceTolerance,
-            Fitness = _fitness
+            Fitness = _fitness,
+            Feedback = _feedback
         };
         species.Validate();
         return species;

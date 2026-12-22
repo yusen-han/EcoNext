@@ -7,6 +7,7 @@
 - 等值面网格提取（`EcoNext.Meshing`）：`SurfaceNetsMesher` 从区块密度场输出 `TerrainMesh`（顶点、外法线、逐顶点材料、三角形索引），利用区块 halo 保证相邻区块边界无缝；`TerrainWorld.GenerateMeshAsync` 提供区块生成到网格的一站式异步接口；`MeshingTests` 覆盖拓扑/法线一致性、边界无缝与常量区块空网格。
 - 查询 API（`EcoNext.Query`）：`QueryColumnAsync` 垂直列剖面、`RaycastAsync` 射线步进命中（含二分细化与梯度法线）、`SearchVoxelsAsync` 包围盒 + 材料/高程/密度/数量过滤；`VegetationWorld.QueryRange` 植被范围检索；`RegionSampler.SampleEnvironment` / `SampleVegetation` 打通环境场与植被采样；`QueryTests` 覆盖列一致性、射线命中/反向/嵌入、过滤与植被范围。
 - 序列化（`EcoNext.Serialization`）：`CaptureSnapshotAsync` 捕获版本化 `TerrainSnapshot`（种子、世界指纹、过程版本、物种指纹、调色板与区块压缩表示/halo），`Write`/`Read` 小端二进制往返并校验内容指纹与尺寸，`ImportInto(TerrainWorld)` 将快照区块导入指纹匹配的世界存储；`SerializationTests` 覆盖往返一致、导入后与重新生成一致及非法/截断数据拒绝。
+- 植被反馈与生态动态（`EcoNext.Ecology`，`NicheSimulator.ModelVersion = 2`）：`SpeciesFeedbackTraits` 与 `VegetationFeedback`/`VegetationGrid.GetFeedback` 输出反照率、蒸腾、截留、地表粗糙度、根系固土、凋落物/可燃物、凋落物输入与成土输入；`VegetationFeedbackCoupler` 将反馈应用到环境采样；`VegetationWorld.GetCoupledGrid`/`SampleCoupled` 实现环境场↔植被闭环迭代（首轮与未耦合逐单元一致，按容差或轮数收敛，确定性缓存）；新增凋落物积累/分解与确定性火灾起火—扩散—火后更新（默认关闭，`FireIgnitionProbabilityPerYear` 开启），燃烧损失计入累计损失保持生物量收支守恒；`EcologyFeedbackTests` 覆盖反馈聚合/耦合、参数校验、火灾扩散与守恒、闭环收敛与确定性。
 
 ## 0.8.0 - 2026-12-20
 

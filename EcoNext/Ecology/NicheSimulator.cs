@@ -13,7 +13,7 @@ namespace EcoNext.Ecology;
 public sealed class NicheSimulator
 {
     /// <summary>当前模拟模型版本（参与缓存指纹）。</summary>
-    public const int ModelVersion = 1;
+    public const int ModelVersion = 2;
 
     private readonly PlantSpecies[] _species;
     private readonly EcologySettings _settings;
@@ -92,6 +92,10 @@ public sealed class NicheSimulator
         var disturbanceBase = new double[cells];
         var cellProduction = new double[cells];
         var cellLoss = new double[cells];
+        var litter = new double[cells];
+        var litterfall = new double[cells];
+        var organicInput = new double[cells];
+        var fireCount = new double[cells];
 
         // 静态（非竞争/非遮阴）适应度与干扰基底按单元预计算。
         Parallel.For(0, height, parallelOptions, y =>
@@ -188,6 +192,115 @@ public sealed class NicheSimulator
         var totalWeight = _totalWeight;
         var totalProduction = 0.0;
         var totalLoss = 0.0;
+        var ignitionProbability = _settings.FireIgnitionProbabilityPerYear;
+        var fireSpread = _settings.FireSpreadProbability;
+        var fireSeverity = _settings.FireSeverity;
+        var fuelThreshold = _settings.FireFuelThresholdKgPerSquareMeter;
+        var litterFallFraction = _settings.LitterFallFraction;
+        var decompositionRate = _settings.LitterDecompositionRatePerYear;
+        var windRadians = _settings.WindDirectionDegrees * Math.PI / 180.0;
+        // 气象学风向为来向：下风方向单位向量（东为 +X、北为 +Y）。
+        var downwindX = -Math.Sin(windRadians);
+        var downwindY = -Math.Cos(windRadians);
+
+        void ApplyFire(int iteration)
+        {
+            var fuel = new double[cells];
+            for (var cell = 0; cell < cells; cell++)
+            {
+                var total = litter[cell];
+                var offset = cell * speciesCount;
+                for (var s = 0; s < speciesCount; s++) total += biomass[offset + s];
+                fuel[cell] = total;
+            }
+
+            var burned = new bool[cells];
+            var queue = new int[cells];
+            var head = 0;
+            var tail = 0;
+            for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+            {
+                var cell = x + y * width;
+                var dryness = Math.Clamp((1 - envs[cell].SoilMoisture) * 2, 0, 1);
+                var fuelFactor = Math.Min(1, fuel[cell] / fuelThreshold);
+                var probability = Math.Min(1, ignitionProbability * dt * dryness * fuelFactor);
+                if (probability <= 0) continue;
+                if (Hash01(originCellX + x, originCellY + y, iteration, 0) < probability)
+                {
+                    burned[cell] = true;
+                    queue[tail++] = cell;
+                }
+            }
+
+            while (head < tail)
+            {
+                var cell = queue[head++];
+                var x = cell % width;
+                var y = cell / width;
+                var offset = cell * speciesCount;
+                var consumedTotal = 0.0;
+                for (var s = 0; s < speciesCount; s++)
+                {
+                    var before = biomass[offset + s];
+                    if (before <= 0) continue;
+                    var consumed = before * fireSeverity * (1 - traits[s * 11 + 9]);
+                    if (consumed <= 0) continue;
+                    biomass[offset + s] = before - consumed;
+                    consumedTotal += consumed;
+                }
+
+                if (consumedTotal > 0)
+                {
+                    cellLoss[cell] += consumedTotal;
+                    litter[cell] += consumedTotal * 0.05; // 燃烧残余进入凋落物/死可燃物
+                }
+
+                fireCount[cell] += 1;
+                for (var d = 0; d < 4; d++)
+                {
+                    var dx = d == 0 ? 1 : d == 1 ? -1 : 0;
+                    var dy = d == 2 ? 1 : d == 3 ? -1 : 0;
+                    var nx = x + dx;
+                    var ny = y + dy;
+                    if ((uint)nx >= (uint)width || (uint)ny >= (uint)height) continue;
+                    var neighbor = nx + ny * width;
+                    if (burned[neighbor]) continue;
+                    var neighborFuel = fuel[neighbor];
+                    if (neighborFuel <= 0) continue;
+                    var dryness = Math.Clamp((1 - envs[neighbor].SoilMoisture) * 2, 0, 1);
+                    var windFactor = Math.Clamp(1 + 0.8 * (dx * downwindX + dy * downwindY), 0.2, 1.8);
+                    var probability = fireSpread * Math.Min(1, neighborFuel / fuelThreshold) *
+                                      (0.35 + 0.65 * dryness) * windFactor;
+                    if (probability <= 0) continue;
+                    if (Hash01(originCellX + nx, originCellY + ny, iteration, 1) < probability)
+                    {
+                        burned[neighbor] = true;
+                        queue[tail++] = neighbor;
+                    }
+                }
+            }
+        }
+
+        void DecomposeLitter()
+        {
+            Parallel.For(0, height, parallelOptions, y =>
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    var cell = x + y * width;
+                    var current = litter[cell];
+                    if (current <= 0) continue;
+                    var env = envs[cell];
+                    var temperatureFactor = Math.Clamp((env.NearSurfaceTemperatureCelsius + 5) / 25.0, 0.15, 2.0);
+                    var moistureFactor = Math.Clamp(0.3 + env.SoilMoisture, 0.3, 1.5);
+                    var rate = decompositionRate * temperatureFactor * moistureFactor;
+                    var decomposed = current * (1 - Math.Exp(-rate * dt));
+                    litter[cell] = current - decomposed;
+                    organicInput[cell] += decomposed;
+                }
+            });
+        }
 
         for (var iteration = 0; iteration < iterations; iteration++)
         {
@@ -294,6 +407,13 @@ public sealed class NicheSimulator
                                         disturbance * Math.Max(0, 1 - 0.5 * traits[s * 11 + 9] - 0.5 * traits[s * 11 + 10]) +
                                         0.02 * Math.Max(0, totalCover - 1);
                         var death = before * (1 - Math.Exp(-mortality * dt));
+                        if (litterFallFraction > 0)
+                        {
+                            var litterGain = death * litterFallFraction;
+                            litter[cell] += litterGain;
+                            litterfall[cell] += litterGain;
+                        }
+
                         var after = before + growth + recruit - death;
                         if (after < 0) after = 0;
                         if (after > mature) after = mature;
@@ -310,6 +430,8 @@ public sealed class NicheSimulator
             var temp = biomass;
             biomass = nextBiomass;
             nextBiomass = temp;
+            if (ignitionProbability > 0) ApplyFire(iteration);
+            if (decompositionRate > 0) DecomposeLitter();
             for (var cell = 0; cell < cells; cell++)
             {
                 totalProduction += cellProduction[cell];
@@ -388,16 +510,32 @@ public sealed class NicheSimulator
                 var fireRisk = 0.01 * Math.Clamp((1 - env.SoilMoisture) * 2, 0, 1) *
                                Math.Clamp((env.NearSurfaceTemperatureCelsius - 5) / 25.0, 0, 1) *
                                Math.Clamp(totalBiomass / 5.0, 0, 1);
-                disturbanceOut[cell] = (double)(disturbanceBase[cell] + _settings.DisturbanceIntensity * fireRisk);
+                disturbanceOut[cell] = (double)(disturbanceBase[cell] + _settings.DisturbanceIntensity * fireRisk +
+                                               fireCount[cell] / _settings.EcologicalYears);
+                litterfall[cell] /= _settings.EcologicalYears;
+                organicInput[cell] /= _settings.EcologicalYears;
             }
         });
 
-        var speciesIds = _species.Select(species => species.Id).ToArray();
-        var speciesNames = _species.Select(species => species.Name).ToArray();
-        return new VegetationGrid(originCellX, originCellY, width, height, cellSizeMeters, speciesIds, speciesNames,
+        return new VegetationGrid(originCellX, originCellY, width, height, cellSizeMeters, _species,
             biomass, coverageOut, stemOut, totalCoverage, leafAreaIndex, canopyHeight, stemTotal, disturbanceOut,
-            richness, dominant, shares, totalProduction, totalLoss, ModelVersion, SpeciesFingerprint,
-            _settings.CarbonFraction);
+            litter, litterfall, organicInput, richness, dominant, shares, totalProduction, totalLoss,
+            ModelVersion, SpeciesFingerprint, _settings.CarbonFraction);
+    }
+
+    /// <summary>跨平台稳定的确定性伪随机数（SplitMix64，输入为全局单元坐标、迭代与盐值）。</summary>
+    private static double Hash01(long x, long y, int iteration, int salt)
+    {
+        var h = (ulong)x * 0x9E3779B97F4A7C15UL;
+        h ^= (ulong)y * 0xC2B2AE3D27D4EB4FUL;
+        h ^= (ulong)(uint)iteration * 0x165667B19E3779F9UL;
+        h ^= (ulong)(uint)salt * 0x27D4EB2F165667C5UL;
+        h ^= h >> 30;
+        h *= 0xBF58476D1CE4E5B9UL;
+        h ^= h >> 27;
+        h *= 0x94D049BB133111EBUL;
+        h ^= h >> 31;
+        return (h >> 11) * (1.0 / 9007199254740992.0);
     }
 
     private static void Accumulate(IFitnessFunction function, double value, double weight, ref double min,
@@ -472,6 +610,7 @@ public sealed class NicheSimulator
                 .Append(item.ShadeTolerance.ToString("R", CultureInfo.InvariantCulture)).Append(',')
                 .Append(item.FireResistance.ToString("R", CultureInfo.InvariantCulture)).Append(',')
                 .Append(item.DisturbanceTolerance.ToString("R", CultureInfo.InvariantCulture));
+            item.Feedback.AppendFingerprint(builder);
             var fitness = item.Fitness;
             AppendCurve(builder, fitness.Temperature);
             AppendCurve(builder, fitness.GrowingDegreeDays);

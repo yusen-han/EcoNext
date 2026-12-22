@@ -73,6 +73,20 @@ public sealed class EcologySettings
     public double SeedEstablishmentRate { get; init; } = 0.05;
     /// <summary>生物量碳占比。</summary>
     public double CarbonFraction { get; init; } = 0.47;
+    /// <summary>逐年起火概率（1/yr，按干旱与可燃物载量缩放；0 表示关闭火灾）。</summary>
+    public double FireIgnitionProbabilityPerYear { get; init; }
+    /// <summary>火线向相邻单元蔓延的基础概率（0..1）。</summary>
+    public double FireSpreadProbability { get; init; } = 0.3;
+    /// <summary>火灾强度（0..1）：被烧单元中不耐火生物量的最大损失比例。</summary>
+    public double FireSeverity { get; init; } = 0.85;
+    /// <summary>可燃物载量达到该值时起火与蔓延概率饱和（kg/m²）。</summary>
+    public double FireFuelThresholdKgPerSquareMeter { get; init; } = 1.5;
+    /// <summary>死亡生物量进入凋落物的比例（0..1）。</summary>
+    public double LitterFallFraction { get; init; } = 0.5;
+    /// <summary>凋落物年分解速率（1/yr，按温度与湿度缩放）。</summary>
+    public double LitterDecompositionRatePerYear { get; init; } = 0.08;
+    /// <summary>火灾蔓延的主导风向（气象学角度：风的来向，度）。</summary>
+    public double WindDirectionDegrees { get; init; } = 270;
 
     internal double Weight(EcologyFactor factor) =>
         FactorWeights is not null && FactorWeights.TryGetValue(factor, out var weight) ? weight : 1;
@@ -95,6 +109,21 @@ public sealed class EcologySettings
             throw new ArgumentOutOfRangeException(nameof(SeedEstablishmentRate));
         if (!double.IsFinite(CarbonFraction) || CarbonFraction < 0 || CarbonFraction > 1)
             throw new ArgumentOutOfRangeException(nameof(CarbonFraction));
+        if (!double.IsFinite(FireIgnitionProbabilityPerYear) || FireIgnitionProbabilityPerYear < 0 ||
+            FireIgnitionProbabilityPerYear > 1)
+            throw new ArgumentOutOfRangeException(nameof(FireIgnitionProbabilityPerYear));
+        if (!double.IsFinite(FireSpreadProbability) || FireSpreadProbability < 0 || FireSpreadProbability > 1)
+            throw new ArgumentOutOfRangeException(nameof(FireSpreadProbability));
+        if (!double.IsFinite(FireSeverity) || FireSeverity < 0 || FireSeverity > 1)
+            throw new ArgumentOutOfRangeException(nameof(FireSeverity));
+        if (!double.IsFinite(FireFuelThresholdKgPerSquareMeter) || FireFuelThresholdKgPerSquareMeter <= 0)
+            throw new ArgumentOutOfRangeException(nameof(FireFuelThresholdKgPerSquareMeter));
+        if (!double.IsFinite(LitterFallFraction) || LitterFallFraction < 0 || LitterFallFraction > 1)
+            throw new ArgumentOutOfRangeException(nameof(LitterFallFraction));
+        if (!double.IsFinite(LitterDecompositionRatePerYear) || LitterDecompositionRatePerYear < 0)
+            throw new ArgumentOutOfRangeException(nameof(LitterDecompositionRatePerYear));
+        if (!double.IsFinite(WindDirectionDegrees))
+            throw new ArgumentOutOfRangeException(nameof(WindDirectionDegrees));
         if (FactorWeights is not null)
         {
             foreach (var pair in FactorWeights)
@@ -115,7 +144,14 @@ public sealed class EcologySettings
             DisturbanceIntensity.ToString("R", CultureInfo.InvariantCulture),
             BackgroundSeedRainPerYear.ToString("R", CultureInfo.InvariantCulture),
             SeedEstablishmentRate.ToString("R", CultureInfo.InvariantCulture),
-            CarbonFraction.ToString("R", CultureInfo.InvariantCulture)
+            CarbonFraction.ToString("R", CultureInfo.InvariantCulture),
+            FireIgnitionProbabilityPerYear.ToString("R", CultureInfo.InvariantCulture),
+            FireSpreadProbability.ToString("R", CultureInfo.InvariantCulture),
+            FireSeverity.ToString("R", CultureInfo.InvariantCulture),
+            FireFuelThresholdKgPerSquareMeter.ToString("R", CultureInfo.InvariantCulture),
+            LitterFallFraction.ToString("R", CultureInfo.InvariantCulture),
+            LitterDecompositionRatePerYear.ToString("R", CultureInfo.InvariantCulture),
+            WindDirectionDegrees.ToString("R", CultureInfo.InvariantCulture)
         };
         if (FactorWeights is not null)
         {
