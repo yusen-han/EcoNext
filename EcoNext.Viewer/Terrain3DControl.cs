@@ -6,7 +6,7 @@ using EcoNext.Meshing;
 namespace EcoNext.Viewer;
 
 /// <summary>
-/// 透视投影 3D 地形视图：用 Surface Nets 等值面网格（区块原生精度 + halo 无缝拼接）做软件光栅化
+/// 透视投影 3D 地形视图：用 Marching Cubes 等值面网格（区块原生精度 + halo 无缝拼接）做软件光栅化
 /// （z-buffer + Gouraud 着色 + 距离雾）。左键拖动平移相机目标点，右键拖动旋转视角（方位/俯仰），滚轮缩放距离。
 /// </summary>
 public sealed class Terrain3DControl : Control
@@ -869,7 +869,7 @@ public sealed class Terrain3DControl : Control
         };
         if (_scene is { } scene)
         {
-            parts.Add($"Surface Nets · {scene.ChunkCount} 区块 · {scene.Positions.Length} 顶点 · {scene.Indices.Length / 3} 三角形");
+            parts.Add($"Marching Cubes · {scene.ChunkCount} 区块 · {scene.Positions.Length} 顶点 · {scene.Indices.Length / 3} 三角形");
             parts.Add($"高程 {scene.MinHeight:0}~{scene.MaxHeight:0} m");
         }
         else

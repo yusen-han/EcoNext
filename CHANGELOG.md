@@ -1,5 +1,11 @@
 # 变更日志
 
+## 0.10.0 - 2026-12-22
+
+### 变更
+
+- 等值面网格提取：`TerrainWorld.GenerateMeshAsync` 改用 `MarchingCubesMesher`（经典 Marching Cubes 查找表，格边去重、规范立方体梯度法线、跨区块 halo 无缝），支持洞穴与封闭空腔提取；`SurfaceNetsMesher` 保留兼容；`MeshingTests` 新增洞穴空腔提取与朝向空腔内部的法线/绕序验证。
+
 ## 0.9.0 - 2026-12-22
 
 ### 新增

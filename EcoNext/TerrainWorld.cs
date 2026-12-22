@@ -159,12 +159,12 @@ public sealed class TerrainWorld : IDisposable
         }
     }
 
-    /// <summary>生成区块并提取 Surface Nets 等值面网格；相邻区块的边界格顶点一致。</summary>
+    /// <summary>生成区块并提取 Marching Cubes 等值面网格；相邻区块的共享格边顶点一致。</summary>
     public async Task<TerrainMesh> GenerateMeshAsync(ChunkCoordinate coordinate,
         CancellationToken cancellationToken = default)
     {
         var chunk = await GenerateChunkAsync(coordinate, cancellationToken).ConfigureAwait(false);
-        return SurfaceNetsMesher.Build(chunk, cancellationToken);
+        return MarchingCubesMesher.Build(chunk, cancellationToken);
     }
 
     /// <summary>导入与当前世界指纹一致的快照区块到区块存储。</summary>

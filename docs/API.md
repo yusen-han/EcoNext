@@ -162,7 +162,8 @@ public static TerrainWorld Create(
 
 - `MeshVertex(WorldPosition Position, double NormalX, double NormalY, double NormalZ, ushort MaterialId)`：顶点世界坐标、指向实体外侧的单位法线、表面材料 ID。
 - `TerrainMesh`：`Vertices`（`ReadOnlyMemory<MeshVertex>`）、`Indices`（每三个一组逆时针三角形）、`VertexCount`、`TriangleCount`、`IsEmpty`。
-- `SurfaceNetsMesher.Build(VoxelChunk chunk, CancellationToken)`：对区块原始精度密度场做 Surface Nets，每跨越等值面的网格单元生成一个顶点（12 条边线性插值交点平均），法线取密度场梯度反方向，材料取单元内最大密度实体角点；相邻区块共享 halo 单元，因此边界顶点坐标、法线与材料一致；`Constant` 区块返回空网格。
+- `MarchingCubesMesher.Build(VoxelChunk chunk, CancellationToken)`：对区块原始精度密度场做 Marching Cubes，处理 halo 覆盖的 `(N+1)³` 立方体，顶点按格边去重并线性插值，法线取三线性密度场梯度反方向（洞穴内壁同样指向空腔一侧），材料取格边密度更高的实体端点；相邻区块共享格边，因此边界顶点坐标、法线与材料一致；`Constant` 区块返回空网格；支持洞穴、悬垂与封闭空腔。
+- `SurfaceNetsMesher.Build(VoxelChunk chunk, CancellationToken)`：保留的旧版 Surface Nets 提取器，供兼容调用；`TerrainWorld.GenerateMeshAsync` 默认使用 Marching Cubes。
 - `TerrainWorld.GenerateMeshAsync(ChunkCoordinate, CancellationToken)`：生成区块并返回其 `TerrainMesh`。
 
 ### 材料表 `VoxelMaterials` / `MaterialPalette`
@@ -285,7 +286,7 @@ var pipeline = TerrainPipelineBuilder.CreateDefault()
 - `EcoNext.Environment`：`EnvironmentSample`（统一环境因子向量）、`EnvironmentPhysics`（连续公式：`SoilTexture`、`BulkDensityKgPerCubicMeter`、`Porosity`、`WaterRetention`、`SoilPh`、`CationExchangeCapacity`、`TotalNitrogen`、`AvailablePhosphorus`、`AvailablePotassium`、`SoilDepthMeters`、`DrainageIndex`、`SaltBudget`、`SalinityFromBudget`、`NitrogenBudget`、`NearSurfaceTemperature`、`GrowingDegreeDays`、`SeasonalAmplitude`、`MinimumTemperature`、`FrostFreeDays`、`SolarIllumination`、`WindExposure`、`SurfaceStability`）、`EcoCellGrid`（`CellSizeMeters`、`WorldToCellX/Y`、`CellCenterWorldX/Y`、`SampleCell`）。
 - `EcoNext.Serialization`：`TerrainSnapshot`（`Write`/`Read`/`ImportInto`）与 `CaptureSnapshotAsync` 版本化区块快照二进制。
 - `EcoNext.Query`：`VoxelColumn`（`QueryColumnAsync`）、`TerrainQueries.RaycastAsync`（`RaycastHit`）、`WorldBounds`、`VoxelQueryFilter`、`VoxelQueryMatch` 与 `SearchVoxelsAsync`；`RegionSampler` 新增 `SampleEnvironment` / `SampleVegetation`；`VegetationWorld.QueryRange` 按范围检索植被。
-- `EcoNext.Meshing`：`MeshVertex`、`TerrainMesh`、`SurfaceNetsMesher.Build(chunk, cancellationToken)`；`TerrainWorld.GenerateMeshAsync` 生成区块并提取无缝等值面网格。
+- `EcoNext.Meshing`：`MeshVertex`、`TerrainMesh`、`MarchingCubesMesher.Build(chunk, cancellationToken)`（`SurfaceNetsMesher` 保留兼容）；`TerrainWorld.GenerateMeshAsync` 生成区块并提取无缝等值面网格。
 - `EcoNext.Ecology`：`PlantFunctionalType`（Tree/Shrub/Herb/Grass/Moss/Lichen）、`IFitnessFunction`、`FitnessCurve`（`Linear`、`Gaussian`、`Unconstrained`）、`SpeciesFitnessProfile`（17 项环境因子响应）、`SpeciesFeedbackTraits`（`Albedo`、`TranspirationMillimetersPerYear`、`InterceptionFraction`、`SurfaceRoughnessMeters`、`RootCohesionKilopascals`）、`PlantSpecies`（含 `Feedback`）、`PlantSpeciesBuilder`（含 `Feedback`）、`EcologySettings`（`EcologicalYears`、`TimeStepYears`、`LightExtinctionCoefficient`、`Aggregation`、`FactorWeights`、`CompetitionStrength`、`DisturbanceIntensity`、`BackgroundSeedRainPerYear`、`SeedEstablishmentRate`、`CarbonFraction`、`FireIgnitionProbabilityPerYear`（默认 0 关闭）、`FireSpreadProbability`、`FireSeverity`、`FireFuelThresholdKgPerSquareMeter`、`LitterFallFraction`、`LitterDecompositionRatePerYear`、`WindDirectionDegrees`）、`NicheSimulator`（`ModelVersion = 2`、`SpeciesFingerprint`、`Simulate`）、`VegetationFeedback`、`VegetationFeedbackSettings`、`VegetationFeedbackCoupler.Apply`、`VegetationGrid`（`OriginCellX/Y`、`Width/Height`、`CellSizeMeters`、`SpeciesIds`、`GetCell`、`GetFeedback`、`GetSpeciesBiomass/Coverage/StemDensity`、`TotalBiomassKgPerSquareMeter`、`TotalCarbonKgPerSquareMeter`、`TotalLitterKgPerSquareMeter`、`CumulativeProductionKgPerSquareMeter`、`CumulativeLossKgPerSquareMeter`）、`VegetationSample`、`VegetationWorld`（`Sample`、`SampleCell`、`GetFeedback`、`GetCoupledGrid`、`SampleCoupled`、`CoupledVegetationGrid`、`CoupledVegetationSample`、`GetRegionGrid`、`ClearCache`、`SpeciesFingerprint`）、`ExampleSpeciesPool.Create()`。
   - 植被反馈：`GetFeedback` 按覆盖度/LAI 聚合物种反馈性状并附带凋落物存量、可燃物载量、凋落物年输入与分解成土输入。`VegetationFeedbackCoupler.Apply` 调整近地表温度与 GDD、土壤含水量/持水参数/容重、有机质/CEC/全氮、土层厚度、风速/风暴露与地表稳定性。
   - 生态动态：模拟逐时间步积累凋落物并按温湿度分解成土；`FireIgnitionProbabilityPerYear > 0` 时按干旱与可燃物载量确定性起火，沿 4 邻域按可燃物、干旱与风向扩散，耐火性状降低损失，燃烧消耗计入累计损失保持生物量守恒，火后依靠萌发与生长自然恢复。
@@ -347,7 +348,7 @@ public interface IWorldStateStore
 
 - 滚轮缩放（锚定鼠标）、左键拖动平移、`Home` 重置、`+`/`-` 缩放。
 - 工具栏参数面板：种子、体素尺寸（m）、地质时间（年）、物种列表（勾选参与生态位模拟的物种）、生成、重置视图、3D 视图切换、导出 PNG（当前 2D/3D 视图离屏渲染到 PNG）、图层与图例；细节栏：区块边界（网格 + 当前区块核心与 1 体素 halo 范围）、剖面视图、材料截面高度与地下密度统计区间。
-- 3D 视图 `Terrain3DControl`：使用 Surface Nets 网格（`TerrainWorld.GenerateMeshAsync`，区块原生精度 + halo 无缝拼接）做软件光栅化，含法线光照、材料着色、距离雾与近平面裁剪；左键平移、右键旋转、滚轮缩放、`Home` 重置；公开 `BindWorld(world, centerSampleX, centerSampleY)`、`ResetView()`、`RenderToBitmap()`。
+- 3D 视图 `Terrain3DControl`：使用 Marching Cubes 网格（`TerrainWorld.GenerateMeshAsync`，区块原生精度 + halo 无缝拼接）做软件光栅化，含法线光照、材料着色、距离雾与近平面裁剪；左键平移、右键旋转、滚轮缩放、`Home` 重置；公开 `BindWorld(world, centerSampleX, centerSampleY)`、`ResetView()`、`RenderToBitmap()`。
 - 剖面视图 `SectionProfileControl`：沿地图中心 X 轴截取（水平窗宽不超过一个模拟区）绘制基岩/地层、土壤层、地下水位、地表水体、冠层与根系，悬停显示列信息；公开 `Bind(map)` 与 `HoverInfoChanged` 事件。
 - 图层枚举 `MapLayer`：`SurfaceMaterial`、`Elevation`、`WaterDepth`、`Flow`、`Precipitation`、`Temperature`、`Evaporation`、`Pressure`、`Humidity`、`Wind`、`OceanCurrent`、`Tectonics`、`Volcanism`、`UndergroundDensity`、`OutputSamples`、`CompressionError` 以及近地表温度/GDD/光照/风暴露/土壤/植被图层（`NearSurfaceTemperature`…`VegetationTreeFraction`）。
 - 地图控件 `TerrainMapControl` 公开成员：属性 `Layer`、`SectionHeightMeters`、`DensityMinZ`、`DensityMaxZ`、`ShowChunkBoundaries`、`Seed`；方法 `LoadWorld(seed, voxelSizeMeters = 16, geologicalTimeYears = 1_000_000, species = null)`、`ResetView()`、`ZoomBy(factor)`、`PanBySamples(dx, dy)`、`RenderToBitmap()`；事件 `StatusChanged`、`ViewportChanged`。
@@ -360,7 +361,7 @@ public interface IWorldStateStore
 | `--layer` | `SurfaceMaterial` | `MapLayer` 名称（不区分大小写） |
 | `--seed` | `5` | 种子 |
 | `--seeds` | — | 逗号分隔的多种子批量截图（输出路径含 `{seed}` 时替换，否则自动追加 `-seedN`） |
-| `--export-obj` | — | 导出 Surface Nets 网格到 OBJ（`--chunkX/--chunkY/--chunkZ/--objRadius` 指定区块与半径，`chunkZ` 省略时取地表附近） |
+| `--export-obj` | — | 导出 Marching Cubes 网格到 OBJ（`--chunkX/--chunkY/--chunkZ/--objRadius` 指定区块与半径，`chunkZ` 省略时取地表附近） |
 | `--centerX` / `--centerY` | `64` | 视口中心全局采样坐标 |
 | `--scale` | `6` | px/体素，`< 1` 使用宏观概览 |
 | `--width` / `--height` | `1306` / `800` | 输出尺寸 |

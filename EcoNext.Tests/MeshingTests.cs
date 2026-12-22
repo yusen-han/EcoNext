@@ -8,7 +8,7 @@ public sealed class MeshingTests
     private const double Tolerance = 1e-7;
 
     [TestMethod]
-    public async Task SurfaceNetsMeshHasValidTopologyAndOutwardNormals()
+    public async Task MarchingCubesMeshHasValidTopologyAndOutwardNormals()
     {
         using var world = TerrainWorld.Create(TestWorld.FastSettings());
         var (coordinate, mesh) = await FindSurfaceChunkAsync(world);
@@ -71,7 +71,7 @@ public sealed class MeshingTests
     }
 
     [TestMethod]
-    public async Task SurfaceNetsMeshIsSeamlessAcrossNeighborBoundaries()
+    public async Task MarchingCubesMeshIsSeamlessAcrossNeighborBoundaries()
     {
         using var world = TerrainWorld.Create(TestWorld.FastSettings());
         var (coordinate, mesh) = await FindSurfaceChunkAsync(world);
@@ -113,6 +113,59 @@ public sealed class MeshingTests
         var mesh = await world.GenerateMeshAsync(new ChunkCoordinate(0, 0, 0));
         Assert.IsTrue(mesh.IsEmpty);
         Assert.AreEqual(0, mesh.TriangleCount);
+    }
+
+    [TestMethod]
+    public async Task MarchingCubesExtractsCaveCavityWithInwardNormals()
+    {
+        var pipeline = TestWorld.CreateVoxelPipeline(new SphericalCavityProcess());
+        using var world = TerrainWorld.Create(TestWorld.FastSettings(), pipeline);
+        var coordinate = new ChunkCoordinate(0, 0, 0);
+        var chunk = await world.GenerateChunkAsync(coordinate);
+        var mesh = await world.GenerateMeshAsync(coordinate);
+
+        Assert.IsTrue(mesh.TriangleCount > 0, "A hollow cavity enclosed by solid rock must produce cave wall triangles.");
+        var spacing = chunk.HorizontalVoxelSizeMeters;
+        var centerIndex = (chunk.CoreSize - 1) * 0.5;
+        var center = new WorldPosition(
+            chunk.Origin.X + centerIndex * spacing,
+            chunk.Origin.Y + centerIndex * spacing,
+            chunk.Origin.Z + centerIndex * spacing);
+
+        var vertices = mesh.Vertices.Span;
+        var indices = mesh.Indices.Span;
+        foreach (var vertex in vertices)
+        {
+            Assert.AreEqual(VoxelMaterials.Granite, vertex.MaterialId);
+            var dx = vertex.Position.X - center.X;
+            var dy = vertex.Position.Y - center.Y;
+            var dz = vertex.Position.Z - center.Z;
+            var radialLength = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            Assert.IsTrue(radialLength > spacing * 0.5, "Cavity vertices should surround the hollow center.");
+            // 洞穴壁面法线指向空腔内部，与从空腔中心指向壁面的径向方向相反。
+            var radialDot = (vertex.NormalX * dx + vertex.NormalY * dy + vertex.NormalZ * dz) / radialLength;
+            Assert.IsTrue(radialDot < -0.5, $"Cave normal should face the hollow interior, got dot {radialDot}.");
+        }
+
+        for (var i = 0; i < indices.Length; i += 3)
+        {
+            var a = vertices[indices[i]];
+            var b = vertices[indices[i + 1]];
+            var c = vertices[indices[i + 2]];
+            var ux = b.Position.X - a.Position.X;
+            var uy = b.Position.Y - a.Position.Y;
+            var uz = b.Position.Z - a.Position.Z;
+            var vx = c.Position.X - a.Position.X;
+            var vy = c.Position.Y - a.Position.Y;
+            var vz = c.Position.Z - a.Position.Z;
+            var nx = uy * vz - uz * vy;
+            var ny = uz * vx - ux * vz;
+            var nz = ux * vy - uy * vx;
+            var dot = nx * (a.NormalX + b.NormalX + c.NormalX) +
+                      ny * (a.NormalY + b.NormalY + c.NormalY) +
+                      nz * (a.NormalZ + b.NormalZ + c.NormalZ);
+            Assert.IsTrue(dot > 0, "Cave wall winding must agree with the inward-facing normals.");
+        }
     }
 
     private static async Task<(ChunkCoordinate Coordinate, TerrainMesh Mesh)> FindSurfaceChunkAsync(TerrainWorld world)
@@ -159,6 +212,35 @@ public sealed class MeshingTests
                 break;
             }
             Assert.IsTrue(found, $"No matching boundary vertex for ({a.Position.X}, {a.Position.Y}, {a.Position.Z}).");
+        }
+    }
+
+    private sealed class SphericalCavityProcess : IVoxelScaleProcess
+    {
+        public string Id => "test.voxel.cavity";
+        public int Version => 1;
+        public IReadOnlyList<string> ProvidedFields { get; } = ["test.density", "test.material"];
+
+        public void Execute(VoxelBuildContext context, CancellationToken cancellationToken)
+        {
+            var core = context.CoreSize;
+            var storage = context.StorageSize;
+            var center = (core - 1) * 0.5;
+            var radius = core * 0.3;
+            var radiusSquared = radius * radius;
+            for (var z = 0; z < storage; z++)
+            for (var y = 0; y < storage; y++)
+            for (var x = 0; x < storage; x++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var dx = x - 1 - center;
+                var dy = y - 1 - center;
+                var dz = z - 1 - center;
+                var inside = dx * dx + dy * dy + dz * dz < radiusSquared;
+                var index = context.StorageIndex(x, y, z);
+                context.Densities[index] = inside ? -1.0 : 1.0;
+                context.MaterialIds[index] = inside ? VoxelMaterials.Air : VoxelMaterials.Granite;
+            }
         }
     }
 

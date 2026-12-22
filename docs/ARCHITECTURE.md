@@ -209,9 +209,9 @@
 
 ## 8.6 v0.9 网格提取与消费接口（进行中）
 
-- 新增 `EcoNext.Meshing` 命名空间：`SurfaceNetsMesher.Build(VoxelChunk)` 将区块密度场提取为 `TerrainMesh`（顶点、法线、逐顶点材料、三角形索引），按原始精度 `(N+2)³` halo 存储逐单元生成；相邻区块在共享边界单元上得到一致顶点，天然无缝。
+- 新增 `EcoNext.Meshing` 命名空间：`MarchingCubesMesher.Build(VoxelChunk)` 用 Marching Cubes 将区块密度场提取为 `TerrainMesh`（顶点、法线、逐顶点材料、三角形索引），在原始精度 `(N+2)³` halo 存储上遍历 `(N+1)³` 立方体；顶点以全局格边低坐标端点为键去重，规范立方体梯度给出跨区块一致的法线，可表达洞穴与内部空腔；`SurfaceNetsMesher` 保留为兼容提取器。
 - `TerrainWorld.GenerateMeshAsync` 封装“生成区块 + 网格提取”；`Constant` 区块直接返回空网格；核心库不依赖任何图形/UI API。
-- 测试覆盖：网格拓扑与法线—绕序一致性、正/负坐标相邻区块边界面顶点一致、常量区块空网格。
+- 测试覆盖：网格拓扑与法线—绕序一致性、正/负坐标相邻区块边界面顶点一致、常量区块空网格、封闭洞穴空腔提取与朝向空腔内部的法线。
 - 新增 `EcoNext.Query` 查询接口：`QueryColumnAsync`（整列密度/材料与地表定位）、`RaycastAsync`（半体素步进 + 二分细化 + 密度梯度法线）、`SearchVoxelsAsync`（包围盒与材料/高程/密度/数量过滤）、`VegetationWorld.QueryRange`（植被范围检索）；`RegionSampler` 转发环境场与植被采样。查询全部按需生成并复用区块缓存，不改变模拟输出。
 - 新增 `EcoNext.Serialization`：`TerrainSnapshot` 以版本化二进制保存世界元数据（种子、指纹、过程版本、物种指纹、调色板）与区块压缩表示（含 halo 与内容指纹）；`ImportInto(TerrainWorld)` 在指纹匹配时把区块导入世界存储，命中后与重新生成逐样本一致。
 - 植被反馈与生态动态：`SpeciesFeedbackTraits` 定义逐物种反照率/蒸腾/截留/粗糙度/固土性状，`VegetationGrid.GetFeedback` 聚合成 `VegetationFeedback`；`VegetationFeedbackCoupler.Apply` 将其映射为环境采样调整（温度/GDD、土壤水与持水、有机质/养分/土层、风速与稳定性）。`NicheSimulator` 增加凋落物池与分解成土、可选确定性火灾（起火—4 邻域扩散—耐火差异—火后更新），燃烧损失计入累计损失保持生物量守恒。闭环耦合由 `VegetationWorld.GetCoupledGrid`/`SampleCoupled` 以“环境→植被→反馈环境→植被”迭代实现，首轮即未耦合基线，按生物量相对变化收敛或达到最大轮数，结果按区块与配置指纹缓存；地形区域过程与体素输出保持不变。
@@ -223,6 +223,6 @@
 - `TerrainMapControl`：WinForms 控件，维护视口中心（全局采样坐标）与缩放（px/体素）。视口内按区块列异步生成 `TerrainTile`，用信号量限制并发，按到视口中心的距离优先请求；缩放低于 1 px/体素时改用 `OverviewSampler` 直接采样解析模型生成宏观概览。
 - `TerrainTileBuilder`：对区块列的所有 Z 区块做俯视扫描，生成材料/标量/地下密度位图；光照使用含外圈 1 像素的连续高程场以避免瓦片接缝。
 - `MapLayers`：图层名称、图例、数值格式化、色带插值与板块着色。
-- `Terrain3DControl`：按相机目标所在区块列采样四角地表高程确定垂直区块范围，调用 `TerrainWorld.GenerateMeshAsync` 并行提取 Surface Nets 网格并合并为单一顶点/索引缓冲，软件光栅器按深度带并行渲染（z-buffer、Gouraud 着色、近平面裁剪与距离雾）。
+- `Terrain3DControl`：按相机目标所在区块列采样四角地表高程确定垂直区块范围，调用 `TerrainWorld.GenerateMeshAsync` 并行提取 Marching Cubes 网格并合并为单一顶点/索引缓冲，软件光栅器按深度带并行渲染（z-buffer、Gouraud 着色、近平面裁剪与距离雾）。
 - `SectionProfileControl`：联动地图视口沿中心 X 轴采样 `RegionSampler` 与 `VegetationWorld`（水平窗宽限制为一个模拟区），绘制分层剖面、地下水位、水体、冠层与根系；`MainForm` 组织参数面板（种子/体素/地质时间/物种列表）、3D 切换、区块边界与剖面开关及 PNG 导出。
-- `EcoNext.Headless`：统一 `HeadlessOptions` 解析参数（支持 `--key=value`），构造 `TerrainWorld`，按 scale 选择瓦片或概览路径输出 PNG；`--seeds` 批量输出多种子截图；`--export-obj` 调用 `TerrainWorld.GenerateMeshAsync`（Surface Nets 网格）导出指定区块范围的 Wavefront OBJ（顶点/法线/三角面与逐面材料）。
+- `EcoNext.Headless`：统一 `HeadlessOptions` 解析参数（支持 `--key=value`），构造 `TerrainWorld`，按 scale 选择瓦片或概览路径输出 PNG；`--seeds` 批量输出多种子截图；`--export-obj` 调用 `TerrainWorld.GenerateMeshAsync`（Marching Cubes 网格）导出指定区块范围的 Wavefront OBJ（顶点/法线/三角面与逐面材料）。

@@ -10,7 +10,7 @@ using EcoNext.Viewer;
 namespace EcoNext.Headless;
 
 /// <summary>
-/// 无窗口工具：直接调用查看器的瓦片/概览渲染逻辑输出 PNG，支持多种子批量截图与 Surface Nets 网格 OBJ 导出。
+/// 无窗口工具：直接调用查看器的瓦片/概览渲染逻辑输出 PNG，支持多种子批量截图与 Marching Cubes 网格 OBJ 导出。
 /// 参数统一由 <see cref="HeadlessOptions"/> 解析。
 /// </summary>
 internal static class Program
@@ -141,7 +141,7 @@ internal static class Program
         var totalVertices = 0;
         var totalTriangles = 0;
         using var writer = new StreamWriter(path, false, new UTF8Encoding(false));
-        writer.WriteLine("# EcoNext Surface Nets OBJ export");
+        writer.WriteLine("# EcoNext Marching Cubes OBJ export");
         writer.WriteLine($"# seed={options.Seed} voxel={definition.VoxelSizeMeters.ToString("R", culture)} time={options.TimeYears.ToString("R", culture)}");
         writer.WriteLine($"# chunks={coordinates.Count} origin=({options.ChunkX},{options.ChunkY},{baseZ}) radius={radius} (Z-up world coordinates, meters)");
         for (var chunkIndex = 0; chunkIndex < coordinates.Count; chunkIndex++)
