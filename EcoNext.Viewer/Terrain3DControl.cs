@@ -1,21 +1,19 @@
-using System.Collections.Concurrent;
 using System.Drawing.Imaging;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using EcoNext.Meshing;
 
 namespace EcoNext.Viewer;
 
 /// <summary>
-/// 透视投影 3D 地形视图：软件光栅化高度场（z-buffer + Gouraud 着色 + 距离雾）。
-/// 左键拖动平移相机目标点，右键拖动旋转视角（方位/俯仰），滚轮缩放距离。
+/// 透视投影 3D 地形视图：用 Surface Nets 等值面网格（区块原生精度 + halo 无缝拼接）做软件光栅化
+/// （z-buffer + Gouraud 着色 + 距离雾）。左键拖动平移相机目标点，右键拖动旋转视角（方位/俯仰），滚轮缩放距离。
 /// </summary>
 public sealed class Terrain3DControl : Control
 {
-    private const int GridPoints = 257;
     private const float FovY = 50f * MathF.PI / 180f;
     private const float NearPlane = 0.5f;
     private const float VerticalExaggeration = 1.35f;
-    private const int EdgeFadeCells = 10;
     private const double MinDistance = 150;
     private const double MaxDistance = 400000;
 
@@ -25,7 +23,7 @@ public sealed class Terrain3DControl : Control
     private TerrainScene? _scene;
     private CancellationTokenSource? _sceneCts;
     private int _loadGeneration;
-    private (int Step, long OriginX, long OriginY)? _pendingKey;
+    private (int ChunkX, int ChunkY, int Radius)? _pendingKey;
 
     // 相机状态：目标点（世界米）、球面方位角/俯仰角、到目标点距离。
     private double _targetX;
@@ -62,6 +60,7 @@ public sealed class Terrain3DControl : Control
     {
         _sceneCts?.Cancel();
         _pendingKey = null;
+        _loadGeneration++;
         _scene = null;
         _world = world;
         if (world is null)
@@ -70,11 +69,10 @@ public sealed class Terrain3DControl : Control
             return;
         }
 
-        var settings = world.Definition.Settings;
         _targetX = centerSampleX * world.Definition.VoxelSizeMeters;
         _targetY = centerSampleY * world.Definition.VoxelSizeMeters;
         _targetZ = 0;
-        _distance = 10000;
+        _distance = Math.Clamp(WorldDefinition.ChunkPhysicalSizeMeters * 2.6 * 3, 1200, 12000);
         _yaw = -0.55;
         _pitch = 0.62;
         EnsureScene();
@@ -85,7 +83,6 @@ public sealed class Terrain3DControl : Control
     public void ResetView()
     {
         if (_world is null) return;
-        var settings = _world.Definition.Settings;
         if (_scene is { } s)
         {
             _targetX = (s.WorldX0 + s.WorldX1) * 0.5;
@@ -99,6 +96,34 @@ public sealed class Terrain3DControl : Control
         EnsureScene();
         Invalidate();
         UpdateStatus();
+    }
+
+    /// <summary>将当前 3D 视图以完整分辨率渲染到位图（用于导出 PNG）。</summary>
+    public Bitmap RenderToBitmap()
+    {
+        var width = Math.Max(1, ClientSize.Width);
+        var height = Math.Max(1, ClientSize.Height);
+        var bitmap = new Bitmap(width, height, PixelFormat.Format32bppRgb);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.Clear(BackColor);
+        if (_world is null || _scene is null)
+        {
+            DrawMessage(graphics, _world is null ? "正在生成地形…" : "正在生成 3D 地形…", width, height);
+            return bitmap;
+        }
+
+        var pixels = RenderScene(_scene, width, height);
+        var data = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+        try
+        {
+            Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+        }
+        finally
+        {
+            bitmap.UnlockBits(data);
+        }
+
+        return bitmap;
     }
 
     protected override void Dispose(bool disposing)
@@ -116,33 +141,36 @@ public sealed class Terrain3DControl : Control
 
     // ---------------------------------------------------------------- 场景构建
 
+    private static int ChooseMeshRadius(TerrainWorld world)
+    {
+        var samples = world.Definition.SamplesPerChunk;
+        var cells = (double)samples * samples * samples;
+        var budgetChunks = 700_000.0 / Math.Max(1.0, cells * 2.5);
+        var side = (int)Math.Sqrt(Math.Max(1.0, budgetChunks));
+        return Math.Clamp((side - 1) / 2, 0, 4);
+    }
+
     private void EnsureScene()
     {
         var world = _world;
         if (world is null) return;
-        var settings = world.Definition.Settings;
-        var hv = world.Definition.VoxelSizeMeters;
+        var chunkMeters = WorldDefinition.ChunkPhysicalSizeMeters;
+        var centerChunkX = (int)Math.Floor(_targetX / chunkMeters);
+        var centerChunkY = (int)Math.Floor(_targetY / chunkMeters);
+        var radius = ChooseMeshRadius(world);
+        var coverage = (2 * radius + 1) * chunkMeters;
 
-        // 网格间距随视距自适应：保证当前视野总被覆盖。
-        var desiredCoverage = _distance * 1.5;
-        var step = 1;
-        while ((GridPoints - 1) * (double)step * hv < desiredCoverage && step < 64) step <<= 1;
-        var coverage = (GridPoints - 1) * (double)step * hv;
-        var centerSampleX = _targetX / hv;
-        var centerSampleY = _targetY / hv;
-        var originX = (long)Math.Round(centerSampleX - (GridPoints - 1) * step * 0.5);
-        var originY = (long)Math.Round(centerSampleY - (GridPoints - 1) * step * 0.5);
-
-        if (_scene is { } existing && existing.Step == step)
+        if (_scene is { } existing)
         {
-            // 目标点仍在当前场景内部安全区域时无需重建。
-            var margin = coverage * 0.28;
+            // 目标点仍在当前网格窗口内部安全区域时无需重建。
+            var margin = coverage * 0.22;
             if (_targetX >= existing.WorldX0 + margin && _targetX <= existing.WorldX1 - margin &&
-                _targetY >= existing.WorldY0 + margin && _targetY <= existing.WorldY1 - margin)
+                _targetY >= existing.WorldY0 + margin && _targetY <= existing.WorldY1 - margin &&
+                existing.Radius == radius)
                 return;
         }
 
-        var key = (Step: step, OriginX: originX, OriginY: originY);
+        var key = (ChunkX: centerChunkX, ChunkY: centerChunkY, Radius: radius);
         if (_pendingKey == key) return;
         _pendingKey = key;
         _sceneCts?.Cancel();
@@ -150,149 +178,125 @@ public sealed class Terrain3DControl : Control
         _sceneCts = cts;
         var token = cts.Token;
         var generation = ++_loadGeneration;
-        _ = Task.Run(() => BuildScene(world, originX, originY, step, key, token, generation), CancellationToken.None);
+        _ = Task.Run(() => BuildScene(world, centerChunkX, centerChunkY, radius, key, token, generation), CancellationToken.None);
     }
 
-    private void BuildScene(TerrainWorld world, long originX, long originY, int step,
-        (int Step, long OriginX, long OriginY) key, CancellationToken token, int generation)
+    private void BuildScene(TerrainWorld world, int centerChunkX, int centerChunkY, int radius,
+        (int ChunkX, int ChunkY, int Radius) key, CancellationToken token, int generation)
     {
         try
         {
-            var settings = world.Definition.Settings;
-            var hv = world.Definition.VoxelSizeMeters;
-            var cellMeters = step * hv;
-            var n = GridPoints;
-            var count = n * n;
-            var heights = new float[count];
-            var water = new float[count];
-            var baseColors = new int[count];
-            var temperatures = new float[count];
-            var precipitations = new float[count];
+            var definition = world.Definition;
+            var settings = definition.Settings;
+            var samples = definition.SamplesPerChunk;
+            var chunkMeters = WorldDefinition.ChunkPhysicalSizeMeters;
 
-            Parallel.For(0, n, new ParallelOptions { CancellationToken = token },
-                j =>
-                {
-                    var gy = originY + (long)j * step;
-                    for (var i = 0; i < n; i++)
-                    {
-                        var sample = world.Sampler.Sample(originX + (long)i * step, gy);
-                        var index = i + j * n;
-                        var depth = sample.WaterDepthMeters > 0.01 ? sample.WaterDepthMeters : 0;
-                        water[index] = (float)depth;
-                        heights[index] = (float)(depth > 0 ? sample.WaterSurfaceElevationMeters : sample.ElevationMeters);
-                        temperatures[index] = (float)sample.TemperatureCelsius;
-                        precipitations[index] = (float)sample.PrecipitationMillimetersPerYear;
-                    }
-                });
-
-            token.ThrowIfCancellationRequested();
-            for (var j = 0; j < n; j++)
-            for (var i = 0; i < n; i++)
+            // 逐区块列按地表高程定位需要生成的垂直区块范围，避免无意义的深层/高空区块。
+            var columnCoordinates = new List<ChunkCoordinate>();
+            for (var dy = -radius; dy <= radius; dy++)
+            for (var dx = -radius; dx <= radius; dx++)
             {
-                var index = i + j * n;
-                var depth = water[index];
-                if (depth > 0)
+                token.ThrowIfCancellationRequested();
+                var chunkX = centerChunkX + dx;
+                var chunkY = centerChunkY + dy;
+                var baseSampleX = (long)chunkX * samples;
+                var baseSampleY = (long)chunkY * samples;
+                var minElevation = double.MaxValue;
+                var maxElevation = double.MinValue;
+                for (var sy = 0; sy <= 1; sy++)
+                for (var sx = 0; sx <= 1; sx++)
                 {
-                    // 浅水偏青绿，深水偏深蓝。
-                    var t = Math.Clamp(depth / 260f, 0f, 1f);
-                    baseColors[index] = Pack(
-                        (int)(96 + (14 - 96) * t),
-                        (int)(158 + (52 - 158) * t),
-                        (int)(192 + (104 - 192) * t));
-                    continue;
+                    var sample = world.Sampler.Sample(baseSampleX + sx * (samples - 1),
+                        baseSampleY + sy * (samples - 1));
+                    var surface = sample.WaterDepthMeters > 0.01
+                        ? Math.Max(sample.ElevationMeters, sample.WaterSurfaceElevationMeters)
+                        : sample.ElevationMeters;
+                    if (surface < minElevation) minElevation = surface;
+                    if (surface > maxElevation) maxElevation = surface;
                 }
 
-                var elevation = heights[index];
-                var color = MapLayers.Colorize(MapLayer.Elevation, elevation);
-                float r = color.R, g = color.G, b = color.B;
-
-                // 气候修正：高寒积雪、干旱沙化。
-                var temperature = temperatures[index];
-                if (temperature < 0f)
-                {
-                    var t = Math.Clamp(-temperature / 7f, 0f, 1f) * 0.9f;
-                    r += (244 - r) * t;
-                    g += (248 - g) * t;
-                    b += (255 - b) * t;
-                }
-
-                if (elevation > 3f)
-                {
-                    var aridity = Math.Clamp((260f - precipitations[index]) / 260f, 0f, 1f) * 0.55f;
-                    r += (212 - r) * aridity;
-                    g += (190 - g) * aridity;
-                    b += (138 - b) * aridity;
-                }
-
-                baseColors[index] = Pack((int)r, (int)g, (int)b);
+                var zMin = (int)Math.Floor((minElevation - settings.MinimumElevationMeters) / chunkMeters) - 1;
+                var zMax = (int)Math.Floor((maxElevation - settings.MinimumElevationMeters) / chunkMeters) + 1;
+                zMin = Math.Clamp(zMin, 0, definition.VerticalChunkCount - 1);
+                zMax = Math.Clamp(zMax, 0, definition.VerticalChunkCount - 1);
+                for (var z = zMin; z <= zMax; z++) columnCoordinates.Add(new ChunkCoordinate(chunkX, chunkY, z));
             }
 
-            // 逐顶点光照：由高度场差分得到法线，叠加方向光与半球环境光。
-            token.ThrowIfCancellationRequested();
-            var litColors = new int[count];
-            var cellExag = (float)cellMeters;
-            for (var j = 0; j < n; j++)
-            for (var i = 0; i < n; i++)
+            var meshes = new TerrainMesh[columnCoordinates.Count];
+            Parallel.For(0, columnCoordinates.Count, new ParallelOptions
             {
-                var index = i + j * n;
-                var color = baseColors[index];
-                float brightness;
-                if (water[index] > 0)
-                {
-                    brightness = 0.92f;
-                }
-                else
-                {
-                    var left = heights[i > 0 ? index - 1 : index];
-                    var right = heights[i < n - 1 ? index + 1 : index];
-                    var down = heights[j > 0 ? index - n : index];
-                    var up = heights[j < n - 1 ? index + n : index];
-                    var dzdx = (right - left) * VerticalExaggeration / (2f * cellExag);
-                    var dzdy = (up - down) * VerticalExaggeration / (2f * cellExag);
-                    var nx = -dzdx;
-                    var ny = -dzdy;
-                    var invLength = 1f / MathF.Sqrt(nx * nx + ny * ny + 1f);
-                    var lambert = (nx * LightDirection.X + ny * LightDirection.Y + LightDirection.Z) * invLength;
-                    brightness = Math.Clamp(0.34f + 0.86f * MathF.Max(0f, lambert), 0.30f, 1.22f);
-                }
+                CancellationToken = token,
+                MaxDegreeOfParallelism = Math.Max(1, Math.Min(4, System.Environment.ProcessorCount))
+            }, index =>
+            {
+                meshes[index] = world.GenerateMeshAsync(columnCoordinates[index], token).GetAwaiter().GetResult();
+            });
+            token.ThrowIfCancellationRequested();
 
-                var lr = Math.Clamp(((color >> 16) & 255) * brightness, 0, 255);
-                var lg = Math.Clamp(((color >> 8) & 255) * brightness, 0, 255);
-                var lb = Math.Clamp((color & 255) * brightness, 0, 255);
-
-                // 网格边缘渐隐入天际色，避免高度场边界出现生硬的切边。
-                var edgeDistance = Math.Min(Math.Min(i, j), Math.Min(n - 1 - i, n - 1 - j));
-                if (edgeDistance < EdgeFadeCells)
-                {
-                    var fade = (1f - edgeDistance / (float)EdgeFadeCells) * 0.92f;
-                    lr += (206 - lr) * fade;
-                    lg += (222 - lg) * fade;
-                    lb += (240 - lb) * fade;
-                }
-
-                litColors[index] = Pack((int)lr, (int)lg, (int)lb);
+            var vertexTotal = 0;
+            var indexTotal = 0;
+            foreach (var mesh in meshes)
+            {
+                vertexTotal += mesh.VertexCount;
+                indexTotal += mesh.Indices.Length;
             }
 
-            token.ThrowIfCancellationRequested();
+            var positions = new Vector3[vertexTotal];
+            var colors = new int[vertexTotal];
+            var indices = new int[indexTotal];
+            var vertexOffset = 0;
+            var indexOffset = 0;
             var minHeight = float.MaxValue;
             var maxHeight = float.MinValue;
-            foreach (var h in heights)
+            for (var m = 0; m < meshes.Length; m++)
             {
-                if (h < minHeight) minHeight = h;
-                if (h > maxHeight) maxHeight = h;
+                var mesh = meshes[m];
+                if (mesh.IsEmpty) continue;
+                var vertices = mesh.Vertices.Span;
+                for (var i = 0; i < vertices.Length; i++)
+                {
+                    var vertex = vertices[i];
+                    var x = (float)vertex.Position.X;
+                    var y = (float)vertex.Position.Y;
+                    var z = (float)vertex.Position.Z;
+                    positions[vertexOffset + i] = new Vector3(x, y, z);
+                    if (z < minHeight) minHeight = z;
+                    if (z > maxHeight) maxHeight = z;
+                    var material = TerrainTileBuilder.MaterialColor(vertex.MaterialId);
+                    var nx = (float)vertex.NormalX;
+                    var ny = (float)vertex.NormalY;
+                    var nz = (float)vertex.NormalZ;
+                    var lambert = MathF.Max(0f, nx * LightDirection.X + ny * LightDirection.Y + nz * LightDirection.Z);
+                    var brightness = Math.Clamp(0.34f + 0.86f * lambert, 0.30f, 1.22f);
+                    colors[vertexOffset + i] = Pack(
+                        (int)Math.Clamp(material.R * brightness, 0, 255),
+                        (int)Math.Clamp(material.G * brightness, 0, 255),
+                        (int)Math.Clamp(material.B * brightness, 0, 255));
+                }
+
+                var sourceIndices = mesh.Indices.Span;
+                for (var i = 0; i < sourceIndices.Length; i++) indices[indexOffset + i] = sourceIndices[i] + vertexOffset;
+                vertexOffset += vertices.Length;
+                indexOffset += sourceIndices.Length;
+            }
+
+            if (vertexTotal == 0)
+            {
+                minHeight = 0;
+                maxHeight = 0;
             }
 
             var scene = new TerrainScene
             {
-                Step = step,
-                N = n,
-                CellMeters = cellMeters,
-                WorldX0 = originX * hv,
-                WorldY0 = originY * hv,
-                WorldX1 = (originX + (long)(n - 1) * step) * hv,
-                WorldY1 = (originY + (long)(n - 1) * step) * hv,
-                Height = heights,
-                Colors = litColors,
+                Radius = radius,
+                ChunkCount = columnCoordinates.Count,
+                WorldX0 = (centerChunkX - radius) * chunkMeters,
+                WorldY0 = (centerChunkY - radius) * chunkMeters,
+                WorldX1 = (centerChunkX + radius + 1) * chunkMeters,
+                WorldY1 = (centerChunkY + radius + 1) * chunkMeters,
+                Positions = positions,
+                Colors = colors,
+                Indices = indices,
                 MinHeight = minHeight,
                 MaxHeight = maxHeight
             };
@@ -318,7 +322,7 @@ public sealed class Terrain3DControl : Control
         }
         catch (Exception exception)
         {
-            System.Diagnostics.Debug.WriteLine($"3D scene failed: {exception}");
+            System.Diagnostics.Debug.WriteLine($"3D mesh scene failed: {exception}");
             if (IsHandleCreated && generation == _loadGeneration)
                 BeginInvoke(() =>
                 {
@@ -332,20 +336,10 @@ public sealed class Terrain3DControl : Control
 
     private float SceneHeightAt(double worldX, double worldY)
     {
-        if (_scene is not { } s) return 0;
-        var fx = (float)((worldX - s.WorldX0) / s.CellMeters);
-        var fy = (float)((worldY - s.WorldY0) / s.CellMeters);
-        var i = Math.Clamp((int)MathF.Floor(fx), 0, s.N - 2);
-        var j = Math.Clamp((int)MathF.Floor(fy), 0, s.N - 2);
-        var tx = Math.Clamp(fx - i, 0f, 1f);
-        var ty = Math.Clamp(fy - j, 0f, 1f);
-        var h = s.Height;
-        var n = s.N;
-        var h00 = h[i + j * n];
-        var h10 = h[i + 1 + j * n];
-        var h01 = h[i + (j + 1) * n];
-        var h11 = h[i + 1 + (j + 1) * n];
-        return (h00 + (h10 - h00) * tx) + ((h01 + (h11 - h01) * tx) - (h00 + (h10 - h00) * tx)) * ty;
+        var world = _world;
+        if (world is null) return 0;
+        var hv = world.Definition.VoxelSizeMeters;
+        return (float)world.Sampler.Sample(worldX / hv, worldY / hv).ElevationMeters;
     }
 
     // ---------------------------------------------------------------- 渲染
@@ -357,13 +351,13 @@ public sealed class Terrain3DControl : Control
         var scene = _scene;
         if (_world is null)
         {
-            DrawMessage(g, "正在生成地形…");
+            DrawMessage(g, "正在生成地形…", ClientSize.Width, ClientSize.Height);
             return;
         }
 
         if (scene is null)
         {
-            DrawMessage(g, "正在生成 3D 地形…");
+            DrawMessage(g, "正在生成 3D 网格…", ClientSize.Width, ClientSize.Height);
             return;
         }
 
@@ -405,33 +399,34 @@ public sealed class Terrain3DControl : Control
         }
     }
 
-    private void DrawMessage(Graphics g, string text)
+    private void DrawMessage(Graphics g, string text, int width, int height)
     {
         using var brush = new SolidBrush(Color.FromArgb(200, 210, 220));
         using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        g.DrawString(text, Font, brush, new RectangleF(0, 0, Width, Height), format);
+        g.DrawString(text, Font, brush, new RectangleF(0, 0, Math.Max(1, width), Math.Max(1, height)), format);
     }
 
     private int[] RenderScene(TerrainScene scene, int width, int height)
     {
-        var n = scene.N;
-        var count = n * n;
-        _vx ??= new float[count];
-        _vy ??= new float[count];
-        _vz ??= new float[count];
+        var vertexCount = scene.Positions.Length;
+        _vx ??= new float[vertexCount];
+        _vy ??= new float[vertexCount];
+        _vz ??= new float[vertexCount];
+        if (_vx.Length < vertexCount)
+        {
+            _vx = new float[vertexCount];
+            _vy = new float[vertexCount];
+            _vz = new float[vertexCount];
+        }
+
         var vx = _vx;
         var vy = _vy;
         var vz = _vz;
-        if (vx.Length < count)
-        {
-            vx = _vx = new float[count];
-            vy = _vy = new float[count];
-            vz = _vz = new float[count];
-        }
 
+        var triangleCapacity = scene.Indices.Length;
         var tris = _tris;
-        if (tris is null || tris.Length < 4 * (n - 1) * (n - 1))
-            tris = _tris = new Tri[4 * (n - 1) * (n - 1)];
+        if (tris is null || tris.Length < triangleCapacity)
+            tris = _tris = new Tri[triangleCapacity];
         _triCount = 0;
 
         // 相机基向量。
@@ -462,26 +457,16 @@ public sealed class Terrain3DControl : Control
         var uy = rz * fx - rx * fz;
         var uz = rx * fy - ry * fx;
 
-        var cell = (float)scene.CellMeters;
-        var x0 = (float)scene.WorldX0;
-        var y0 = (float)scene.WorldY0;
-        var heights = scene.Height;
-        var colors = scene.Colors;
-        for (var j = 0; j < n; j++)
+        var positions = scene.Positions;
+        for (var i = 0; i < vertexCount; i++)
         {
-            var wy = y0 + j * cell;
-            for (var i = 0; i < n; i++)
-            {
-                var index = i + j * n;
-                var wx = x0 + i * cell;
-                var wz = heights[index] * VerticalExaggeration;
-                var dx = wx - eyeX;
-                var dy = wy - eyeY;
-                var dz = wz - eyeZ;
-                vx[index] = dx * rx + dy * ry + dz * rz;
-                vy[index] = dx * ux + dy * uy + dz * uz;
-                vz[index] = dx * fx + dy * fy + dz * fz;
-            }
+            var position = positions[i];
+            var dx = position.X - eyeX;
+            var dy = position.Y - eyeY;
+            var dz = position.Z * VerticalExaggeration - eyeZ;
+            vx[i] = dx * rx + dy * ry + dz * rz;
+            vy[i] = dx * ux + dy * uy + dz * uz;
+            vz[i] = dx * fx + dy * fy + dz * fz;
         }
 
         var k = height * 0.5f / MathF.Tan(FovY * 0.5f);
@@ -506,16 +491,9 @@ public sealed class Terrain3DControl : Control
             Vz = vz
         };
 
-        for (var j = 0; j < n - 1; j++)
-        for (var i = 0; i < n - 1; i++)
-        {
-            var a = i + j * n;
-            var b = a + 1;
-            var c = a + n;
-            var d = c + 1;
-            EmitTriangle(ref rState, a, b, c);
-            EmitTriangle(ref rState, b, d, c);
-        }
+        var indices = scene.Indices;
+        for (var i = 0; i + 2 < indices.Length; i += 3)
+            EmitTriangle(ref rState, indices[i], indices[i + 1], indices[i + 2]);
 
         var triCount = _triCount;
         var pixels = _pixels is { } existing && existing.Length == width * height
@@ -883,7 +861,6 @@ public sealed class Terrain3DControl : Control
     {
         var world = _world;
         if (world is null) return;
-        var settings = world.Definition.Settings;
         var parts = new List<string>
         {
             "3D 透视",
@@ -892,7 +869,7 @@ public sealed class Terrain3DControl : Control
         };
         if (_scene is { } scene)
         {
-            parts.Add($"网格间距 {scene.CellMeters:0} m（{(scene.N - 1) * scene.Step} 体素宽）");
+            parts.Add($"Surface Nets · {scene.ChunkCount} 区块 · {scene.Positions.Length} 顶点 · {scene.Indices.Length / 3} 三角形");
             parts.Add($"高程 {scene.MinHeight:0}~{scene.MaxHeight:0} m");
         }
         else
@@ -915,12 +892,12 @@ public sealed class Terrain3DControl : Control
 
     private sealed class TerrainScene
     {
-        public int Step;
-        public int N;
-        public double CellMeters;
+        public int Radius;
+        public int ChunkCount;
         public double WorldX0, WorldY0, WorldX1, WorldY1;
-        public float[] Height = [];
+        public Vector3[] Positions = [];
         public int[] Colors = [];
+        public int[] Indices = [];
         public float MinHeight, MaxHeight;
 
         public double CoverageMeters => WorldX1 - WorldX0;

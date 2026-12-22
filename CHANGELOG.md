@@ -1,9 +1,10 @@
 # 变更日志
 
-## 未发布
+## 0.9.0 - 2026-12-22
 
 ### 新增
 
+- Viewer 工具链：3D 视图改用 Surface Nets 网格（区块原生精度 + halo 无缝拼接、按地表高程限定垂直区块范围、法线光照与材料着色）；新增垂直剖面视图 `SectionProfileControl`（基岩/地层、土壤、地下水位、地表水、冠层与根系，悬停列信息）；参数面板新增地质时间与物种列表选择（勾选后按新物种重建世界）；地图可叠加区块网格、当前区块核心与 1 体素 halo 边界；2D/3D 视图支持导出 PNG。
 - 等值面网格提取（`EcoNext.Meshing`）：`SurfaceNetsMesher` 从区块密度场输出 `TerrainMesh`（顶点、外法线、逐顶点材料、三角形索引），利用区块 halo 保证相邻区块边界无缝；`TerrainWorld.GenerateMeshAsync` 提供区块生成到网格的一站式异步接口；`MeshingTests` 覆盖拓扑/法线一致性、边界无缝与常量区块空网格。
 - 查询 API（`EcoNext.Query`）：`QueryColumnAsync` 垂直列剖面、`RaycastAsync` 射线步进命中（含二分细化与梯度法线）、`SearchVoxelsAsync` 包围盒 + 材料/高程/密度/数量过滤；`VegetationWorld.QueryRange` 植被范围检索；`RegionSampler.SampleEnvironment` / `SampleVegetation` 打通环境场与植被采样；`QueryTests` 覆盖列一致性、射线命中/反向/嵌入、过滤与植被范围。
 - 序列化（`EcoNext.Serialization`）：`CaptureSnapshotAsync` 捕获版本化 `TerrainSnapshot`（种子、世界指纹、过程版本、物种指纹、调色板与区块压缩表示/halo），`Write`/`Read` 小端二进制往返并校验内容指纹与尺寸，`ImportInto(TerrainWorld)` 将快照区块导入指纹匹配的世界存储；`SerializationTests` 覆盖往返一致、导入后与重新生成一致及非法/截断数据拒绝。

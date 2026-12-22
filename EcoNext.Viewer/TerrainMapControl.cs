@@ -42,6 +42,7 @@ public sealed class TerrainMapControl : Control
     private double _sectionHeightMeters = 4096;
     private double _densityMinZ = -200;
     private double _densityMaxZ = 100;
+    private bool _showChunkBoundaries;
     private Point _dragOrigin;
     private bool _dragging;
     private Point? _mousePosition;
@@ -56,6 +57,9 @@ public sealed class TerrainMapControl : Control
 
     public event Action<string>? StatusChanged;
 
+    /// <summary>视口中心、缩放或世界实例发生变化时触发（供剖面视图等联动刷新）。</summary>
+    public event Action? ViewportChanged;
+
     public int Seed { get; private set; }
 
     /// <summary>当前世界实际使用的统一体素尺寸（米）。</summary>
@@ -66,6 +70,7 @@ public sealed class TerrainMapControl : Control
 
     internal double CenterSampleX => _centerX;
     internal double CenterSampleY => _centerY;
+    internal double PixelsPerSample => _scale;
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public MapLayer Layer
@@ -129,7 +134,21 @@ public sealed class TerrainMapControl : Control
         }
     }
 
-    public void LoadWorld(int seed, double voxelSizeMeters = 16)
+    /// <summary>是否在地图上叠加区块网格、当前区块核心边界与其 1 体素 halo 范围。</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool ShowChunkBoundaries
+    {
+        get => _showChunkBoundaries;
+        set
+        {
+            if (_showChunkBoundaries == value) return;
+            _showChunkBoundaries = value;
+            Invalidate();
+        }
+    }
+
+    public void LoadWorld(int seed, double voxelSizeMeters = 16, double geologicalTimeYears = 1_000_000,
+        IReadOnlyList<EcoNext.Ecology.PlantSpecies>? species = null)
     {
         Seed = seed;
         _session?.Cancel();
@@ -158,10 +177,11 @@ public sealed class TerrainMapControl : Control
         {
             Seed = seed,
             VoxelSizeMeters = voxelSizeMeters,
+            GeologicalTimeYears = geologicalTimeYears,
             MaxConcurrentChunks = chunkConcurrency
         };
         _world = TerrainWorld.Create(settings);
-        _world.SetVegetation(EcoNext.Ecology.ExampleSpeciesPool.Create());
+        _world.SetVegetation(species ?? EcoNext.Ecology.ExampleSpeciesPool.Create());
         VoxelSizeMeters = _world.Definition.VoxelSizeMeters;
         _chunkSize = _world.Definition.SamplesPerChunk;
         _defaultCenter = (int)Math.Round(_world.Definition.RegionPhysicalSizeMeters * 0.5 / VoxelSizeMeters);
@@ -226,9 +246,20 @@ public sealed class TerrainMapControl : Control
         foreach (var tile in oldTiles) tile.Dispose();
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    protected override void OnPaint(PaintEventArgs e) => PaintSurface(e.Graphics);
+
+    /// <summary>将当前视图渲染到与控件等大的位图（用于导出 PNG）。</summary>
+    public Bitmap RenderToBitmap()
     {
-        var g = e.Graphics;
+        var bitmap = new Bitmap(Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height),
+            PixelFormat.Format32bppRgb);
+        using var graphics = Graphics.FromImage(bitmap);
+        PaintSurface(graphics);
+        return bitmap;
+    }
+
+    private void PaintSurface(Graphics g)
+    {
         g.Clear(BackColor);
         var world = _world;
         var layerSession = _layerSession;
@@ -255,6 +286,65 @@ public sealed class TerrainMapControl : Control
         }
 
         if (MapLayers.IsVector(_layer)) DrawVectors(g, world);
+        if (_showChunkBoundaries) DrawChunkBoundaries(g);
+    }
+
+    private void DrawChunkBoundaries(Graphics g)
+    {
+        var size = _chunkSize;
+        var spacing = size * _scale;
+        if (spacing < 5) return;
+        var (left, top) = ScreenToSample(0, 0);
+        var (right, bottom) = ScreenToSample(Width, Height);
+        var tileX0 = (int)Math.Floor(left / size) - 1;
+        var tileX1 = (int)Math.Floor(right / size) + 1;
+        var tileY0 = (int)Math.Floor(top / size) - 1;
+        var tileY1 = (int)Math.Floor(bottom / size) + 1;
+        using var gridPen = new Pen(Color.FromArgb(110, 235, 240, 250), 1) { DashStyle = DashStyle.Dot };
+        for (var tx = tileX0; tx <= tileX1; tx++)
+        {
+            var x = SampleToScreen(tx * (double)size, 0).X;
+            g.DrawLine(gridPen, x, 0, x, Height);
+        }
+
+        for (var ty = tileY0; ty <= tileY1; ty++)
+        {
+            var y = SampleToScreen(0, ty * (double)size).Y;
+            g.DrawLine(gridPen, 0, y, Width, y);
+        }
+
+        int selectedX, selectedY;
+        if (_mousePosition is { } mouse)
+        {
+            var (sampleX, sampleY) = ScreenToSample(mouse.X, mouse.Y);
+            selectedX = (int)Math.Floor(sampleX / size);
+            selectedY = (int)Math.Floor(sampleY / size);
+        }
+        else
+        {
+            selectedX = (int)Math.Floor(_centerX / size);
+            selectedY = (int)Math.Floor(_centerY / size);
+        }
+
+        // 单区块核心范围与四周 1 体素 halo 范围。
+        var coreLeft = SampleToScreen(selectedX * (double)size, 0);
+        var coreRight = SampleToScreen((selectedX + 1) * (double)size, 0);
+        var coreTop = SampleToScreen(0, selectedY * (double)size);
+        var coreBottom = SampleToScreen(0, (selectedY + 1) * (double)size);
+        var haloLeft = SampleToScreen(selectedX * (double)size - 1, 0);
+        var haloRight = SampleToScreen((selectedX + 1) * (double)size + 1, 0);
+        var haloTop = SampleToScreen(0, selectedY * (double)size - 1);
+        var haloBottom = SampleToScreen(0, (selectedY + 1) * (double)size + 1);
+        using var haloPen = new Pen(Color.FromArgb(220, 255, 196, 64), 2) { DashStyle = DashStyle.Dash };
+        using var corePen = new Pen(Color.FromArgb(235, 120, 230, 255), 2);
+        g.DrawRectangle(haloPen, haloLeft.X, haloTop.Y, haloRight.X - haloLeft.X, haloBottom.Y - haloTop.Y);
+        g.DrawRectangle(corePen, coreLeft.X, coreTop.Y, coreRight.X - coreLeft.X, coreBottom.Y - coreTop.Y);
+        using var font = new Font(FontFamily.GenericSansSerif, 9f, FontStyle.Bold);
+        using var brush = new SolidBrush(Color.FromArgb(240, 245, 250, 255));
+        var label = $"区块 ({selectedX}, {selectedY}) · 核心 {size}³ · halo 1 体素";
+        var textX = Math.Clamp(coreLeft.X + 4, 4, Math.Max(4, Width - 260));
+        var textY = Math.Clamp(coreTop.Y + 4, 4, Math.Max(4, Height - 20));
+        g.DrawString(label, font, brush, textX, textY);
     }
 
 
@@ -710,6 +800,7 @@ public sealed class TerrainMapControl : Control
 
     private void UpdateStatus()
     {
+        ViewportChanged?.Invoke();
         var world = _world;
         if (world is null) return;
         var settings = world.Definition.Settings;

@@ -649,7 +649,7 @@ public static class TerrainTileBuilder
         return rr << 16 | gg << 8 | bb;
     }
 
-    private static Color MaterialColor(ushort materialId) => materialId switch
+    internal static Color MaterialColor(ushort materialId) => materialId switch
     {
         VoxelMaterials.Granite => Color.FromArgb(152, 143, 136),
         VoxelMaterials.Basalt => Color.FromArgb(84, 84, 94),
