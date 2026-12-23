@@ -18,6 +18,7 @@ public sealed class TerrainWorld : IDisposable
     private const int ColumnCacheLimit = 262144;
     private int _columnCount;
     private readonly CoarseDrainageModel _coarseDrainage = new();
+    private readonly WorldTileSolver _tileSolver;
     private readonly IChunkStore _chunkStore;
     private readonly IWorldStateStore _worldStateStore;
     private readonly object _vegetationGate = new();
@@ -35,6 +36,7 @@ public sealed class TerrainWorld : IDisposable
         WorldContext = new WorldScaleContext(definition, pipeline.MacroTerrain, pipeline.Geology, pipeline.Climate,
             pipeline.Atmosphere, pipeline.OceanCirculation, pipeline.Groundwater, pipeline.Tectonics);
         WorldContext.SetBoundaryProvider(GetRegionBoundaries);
+        _tileSolver = new WorldTileSolver(WorldContext);
         Sampler = new RegionSampler(this);
         EcoCells = new EcoNext.Environment.EcoCellGrid(definition.Settings.EcoCellSizeMeters);
         foreach (var process in pipeline.WorldScaleProcesses)
@@ -107,6 +109,23 @@ public sealed class TerrainWorld : IDisposable
     /// <summary>采样指定世界坐标处的宏观地形（地壳厚度、抬升、初始高程等）。</summary>
     public MacroTerrainSample SampleMacroTerrain(double worldX, double worldY) =>
         WorldContext.SampleMacro(worldX, worldY);
+
+    /// <summary>采样指定世界坐标处的宏观地形高程及其解析梯度（用于坡向、光照、材质坡度与流向初值）。</summary>
+    public MacroGradient SampleMacroWithGradient(double worldX, double worldY) =>
+        WorldContext.SampleMacroGradient(worldX, worldY);
+
+    /// <summary>
+    /// 采样指定世界坐标处的 L0 粗层解析基线（宏观高程与梯度按粗格双线性插值）。
+    /// 瓦片为纯函数并缓存在内存中，任意坐标（含负坐标与远坐标）可按需查询；Phase 3 起由 L0 求解结果叠加。
+    /// </summary>
+    public MacroGradient SampleCoarseBaseline(double worldX, double worldY) =>
+        _tileSolver.SampleBaseline(worldX, worldY);
+
+    /// <summary>当前内存中 L0 瓦片缓存项数量（诊断用）。</summary>
+    public int CachedCoarseTileCount => _tileSolver.CachedTileCount;
+
+    /// <summary>当前 L0 瓦片缓存占用估算字节数（诊断用）。</summary>
+    public long CachedCoarseTileBytes => _tileSolver.CachedBytes;
 
     /// <summary>采样指定世界坐标处的板块构造（板块 ID、边界类型、抬升沉降、火山与地震活动）。</summary>
     public TectonicSample SampleTectonics(double worldX, double worldY) =>
@@ -222,6 +241,7 @@ public sealed class TerrainWorld : IDisposable
         _columns.Clear();
         Interlocked.Exchange(ref _columnCount, 0);
         _vegetation?.ClearCache();
+        _tileSolver.Clear();
         _chunkStore.Clear(Definition.ConfigurationFingerprint);
     }
 
@@ -561,6 +581,7 @@ public sealed class TerrainWorld : IDisposable
         _disposeCancellation.Cancel();
         _disposeCancellation.Dispose();
         _chunkGate.Dispose();
+        _tileSolver.Dispose();
         lock (_vegetationGate)
         {
             _vegetation?.Dispose();

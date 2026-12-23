@@ -1,6 +1,6 @@
 ﻿# EcoNext 世界求解架构重构计划（无限世界 · 惰性分层瓦片）
 
-> 状态：已确认方向，待实施
+> 状态：实施中 —— Phase 0（度量护栏）、Phase 1（解析层梯度）、Phase 2（惰性瓦片框架 + 解析基线瓦片）已完成；下一步 Phase 3（L0 粗层水文与侵蚀）
 > 约束确认：必须同时满足 **无限世界、确定性、物理真实、无缝**；缓存**只允许内存**（允许操作系统虚拟内存换页，代码内不调用磁盘）。
 > 本文档自包含，可跨对话直接作为实施依据。
 
@@ -109,19 +109,22 @@ internal sealed class TileCache<TKey, TValue>
 
 ## 6. 分阶段实施计划
 
-### Phase 0 — 度量与回归护栏（先做）
+### Phase 0 — 度量与回归护栏（先做）✅ 已完成
 - 新增边界连续性指标测试：跨 L1/L0 边界相邻格高程/水面/流量跳变、材料类别翻转率、湖泊连通块数与小水体占比、河道直行段占比。
 - 新增确定性测试：乱序/并行/清缓存重建逐位一致；缓存淘汰不影响结果。
 - 记录当前基线；后续每阶段对比。
+- **产出**：`EcoNext.Tests/RefactorGuardTests.cs`、`docs/REFACTOR_BASELINE.md`（区域边界跳变比、湖泊碎片化、确定性基线）。
 
-### Phase 1 — 解析层补齐
+### Phase 1 — 解析层补齐 ✅ 已完成
 - 宏观地形新增解析梯度输出 `MacroGradient`（与现有采样逐位兼容）；确认气候/大气/洋流/地质均为纯函数。
 - 验收：梯度与中心差分在容差内一致；采样确定性测试通过。
+- **产出**：`Noise.Simplex2WithGradient/Fbm2WithGradient/Ridged2WithGradient`、`Dual2` 前向自动微分、`IMacroTerrainModel.SampleGradient`、`TerrainWorld.SampleMacroWithGradient`、`TerrainNoise.*WithGradient`；高程与标量采样逐位一致，中心差分最大相对误差 `1.27e-3`。
 
-### Phase 2 — 惰性分层瓦片框架
+### Phase 2 — 惰性分层瓦片框架 ✅ 已完成（解析基线瓦片）
 - 新增 `TileKey`、`TileCache`（仅内存、按字节 LRU/软引用、线程安全）、`ITileSolver` 与 `WorldTileSolver` 调度；`WorldSettings` 增加 `TileCacheBudgetBytes`、`CoarseTileSizeMeters`、`CoarseCellSizeMeters` 等配置（带校验与指纹）。
 - 先用“解析基线 + 局部噪声”假瓦片验证：任意坐标可查、边界连续、无邻居依赖、缓存淘汰无影响。
 - 验收：无限坐标查询（含负坐标与远坐标）通过；并发/乱序/清缓存逐位一致。
+- **产出**：`TileKey`、仅内存 LRU `TileCache<TKey,TValue>`、`WorldTileSolver`（L0 解析基线瓦片：粗格双线性插值宏观高程与解析梯度，纯函数、不读同层邻居）、`WorldSettings.TileCacheBudgetBytes/CoarseTileSizeMeters/CoarseCellSizeMeters`（校验并进入配置指纹）、`TerrainWorld.SampleCoarseBaseline` 与缓存诊断属性。测试覆盖无限坐标、跨瓦片/跨格连续、缓存淘汰/清空/并行逐位一致。
 
 ### Phase 3 — L0 粗层水文与侵蚀
 - 实现 L0 粗层求解：填洼（块边界 = 解析基线）、D-∞ 汇流、湖泊（封闭洼地 + 连通面积过滤 + 溢流 + 蒸发水位）、迭代侵蚀与泥沙收支、均衡。

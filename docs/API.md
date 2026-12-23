@@ -27,6 +27,9 @@ public static TerrainWorld Create(
 | `ChunkCompressionEnabled` | `bool` | `true` | 是否在完整生成后执行整块减采样 |
 | `CompressionDensityToleranceMeters` | `double` | `0.25` | 上采样允许的最大密度绝对误差（米） |
 | `MaxCacheSizeBytes` | `long` | `1e9` | 默认内存缓存的压缩字节上限；0 禁用 |
+| `TileCacheBudgetBytes` | `long` | `512 MB` | L0 粗层瓦片内存缓存预算（仅内存、LRU 淘汰）；0 禁用 |
+| `CoarseTileSizeMeters` | `double` | `16384` | L0 粗层瓦片边长（米），须为 `CoarseCellSizeMeters` 的 2–1024 整数倍 |
+| `CoarseCellSizeMeters` | `double` | `128` | L0 粗层格距（米） |
 | `MinimumElevationMeters` | `double` | `-2048` | 垂直范围下限 |
 | `MaximumElevationMeters` | `double` | `4096` | 垂直范围上限 |
 | `SeaLevelMeters` | `double` | `0` | 海平面 |
@@ -85,10 +88,19 @@ public static TerrainWorld Create(
 | `StreamChunksAsync(IEnumerable<ChunkCoordinate>, CancellationToken)` | 并行流式生成，完成顺序输出，重复坐标只输出一次 |
 | `ClearVolatileCaches()` | 清空区块/模拟区缓存与区块存储，保留世界定义 |
 | `SampleMacroTerrain(x, y)` | `MacroTerrainSample` |
+| `SampleMacroWithGradient(x, y)` | `MacroGradient`（高程 + 解析梯度 `GradX/GradY`） |
+| `SampleCoarseBaseline(x, y)` | `MacroGradient`（L0 解析基线瓦片，粗格双线性插值；任意坐标可按需查询） |
+| `CachedCoarseTileCount` / `CachedCoarseTileBytes` | 内存瓦片缓存诊断计数 |
 | `SampleTectonics(x, y)` | `TectonicSample` |
 | `SampleClimate(x, y)` | `ClimateSample`（按宏观初始高程） |
 | `SampleAtmosphere(x, y, elevation = 0)` | `AtmosphereSample?` |
 | `SampleOceanCurrent(x, y, time = 0)` | `OceanCurrentSample?` |
+
+### 解析层类型
+
+- `MacroGradient(double Elevation, double GradX, double GradY)`：宏观高程与解析梯度，提供 `Slope`、`DownhillX/Y`。
+- `TileKey(int Level, int TileX, int TileY)`：分层瓦片纯函数键。
+- `TerrainNoise.Simplex2WithGradient / Fbm2WithGradient / Ridged2WithGradient`：噪声值及其解析梯度。
 
 ### RegionSampler
 

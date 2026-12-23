@@ -175,6 +175,8 @@
 
 **输入**：世界坐标 `(x, y)`、`WorldDefinition`、可选 `ITectonicModel`。
 
+**解析梯度**：`SampleGradient` 用前向自动微分 `Dual2`（值 + 对世界 X/Y 的一阶偏导）重算同一公式：`Noise.Simplex2WithGradient/Fbm2WithGradient/Ridged2WithGradient` 给出各倍频旋转/缩放链式传播后的解析导数；`SmoothStep`、`Pow`、`Abs`、`Clamp` 均带精确导数；板块构造场按局部常量处理（其变化尺度远大于宏观细节）。高程值与 `Sample` 逐位一致，与中心差分最大相对误差约 `1.27e-3`（折点附近）。
+
 **算法**：
 
 1. **域扭曲**：`warpX/Y = Fbm2(x/120km, y/120km, seed+11/17, 4)·22 km + Fbm2(x/26km, y/26km, seed+13/19, 3)·2.6 km`，并带固定原点平移（默认 `(112 km, -144 km)`）使默认视野包含海岸、山地与河流；得到 `(wx, wy)`。

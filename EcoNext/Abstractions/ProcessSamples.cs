@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 
 namespace EcoNext;
 
@@ -20,6 +20,22 @@ public readonly record struct MacroTerrainSample(
     double ReliefPotential,
     double SedimentSupply,
     double InitialElevationMeters);
+
+/// <summary>宏观地形的连续采样值及其对世界 (X, Y) 的解析梯度。</summary>
+/// <param name="Elevation">宏观初始高程，单位米。</param>
+/// <param name="GradX">高程对世界 X 的偏导（无量纲，m/m）。</param>
+/// <param name="GradY">高程对世界 Y 的偏导（无量纲，m/m）。</param>
+public readonly record struct MacroGradient(double Elevation, double GradX, double GradY)
+{
+    /// <summary>梯度模长（坡度）。</summary>
+    public double Slope => Math.Sqrt(GradX * GradX + GradY * GradY);
+
+    /// <summary>下坡方向单位向量（世界 X 分量）；平地返回 0。</summary>
+    public double DownhillX => Slope > 0 ? -GradX / Slope : 0;
+
+    /// <summary>下坡方向单位向量（世界 Y 分量）；平地返回 0。</summary>
+    public double DownhillY => Slope > 0 ? -GradY / Slope : 0;
+}
 
 /// <summary>一次地质采样所需的世界、位置及可选耦合场。</summary>
 /// <param name="Definition">不可变世界定义。</param>

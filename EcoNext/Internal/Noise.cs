@@ -86,6 +86,57 @@ internal static class Noise
         return 70.0 * (n0 + n1 + n2);
     }
 
+    /// <summary>二维 Simplex 噪声及其对 (x, y) 的解析梯度；值部分与 <see cref="Simplex2(double,double,int)"/> 逐位一致。</summary>
+    public static double Simplex2WithGradient(double x, double y, int seed, out double gradX, out double gradY)
+    {
+        var seedOffset = Mix((ulong)(uint)seed);
+        x += (seedOffset & 0xffff) / 65536.0 * 512;
+        y += ((seedOffset >> 16) & 0xffff) / 65536.0 * 512;
+
+        var s = (x + y) * F2;
+        var i = (long)Math.Floor(x + s);
+        var j = (long)Math.Floor(y + s);
+        var t = (i + j) * G2;
+        var x0 = x - (i - t);
+        var y0 = y - (j - t);
+        long i1, j1;
+        if (x0 > y0) { i1 = 1; j1 = 0; }
+        else { i1 = 0; j1 = 1; }
+
+        var x1 = x0 - i1 + G2;
+        var y1 = y0 - j1 + G2;
+        var x2 = x0 - 1 + 2 * G2;
+        var y2 = y0 - 1 + 2 * G2;
+
+        var n0 = Corner2WithGradient(x0, y0, Hash(i, j, seed), out var g0x, out var g0y);
+        var n1 = Corner2WithGradient(x1, y1, Hash(i + i1, j + j1, seed), out var g1x, out var g1y);
+        var n2 = Corner2WithGradient(x2, y2, Hash(i + 1, j + 1, seed), out var g2x, out var g2y);
+        gradX = 70.0 * (g0x + g1x + g2x);
+        gradY = 70.0 * (g0y + g1y + g2y);
+        return 70.0 * (n0 + n1 + n2);
+    }
+
+    private static double Corner2WithGradient(double x, double y, uint hash, out double gradX, out double gradY)
+    {
+        var t = 0.5 - x * x - y * y;
+        if (t <= 0)
+        {
+            gradX = 0;
+            gradY = 0;
+            return 0;
+        }
+        var index = (int)(hash & 15u);
+        var gx = Grad2X[index];
+        var gy = Grad2Y[index];
+        var dot = gx * x + gy * y;
+        var t2 = t * t;
+        var t4 = t2 * t2;
+        var cube = 4 * t2 * t;
+        gradX = cube * (-2 * x) * dot + t4 * gx;
+        gradY = cube * (-2 * y) * dot + t4 * gy;
+        return t4 * dot;
+    }
+
     /// <summary>三维 Simplex 噪声，输出约 [-1, 1]。</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public static double Simplex3(double x, double y, double z, int seed)
@@ -615,6 +666,73 @@ internal static class Noise
             y = ry * 2.07;
             amplitude *= 0.52;
         }
+        return sum / normalization;
+    }
+
+    /// <summary>二维分形噪声及其对 (x, y) 的解析梯度；值部分与标量 <see cref="Fbm2(double,double,int,int,double,double)"/> 逐位一致。</summary>
+    public static double Fbm2WithGradient(double x, double y, int seed, out double gradX, out double gradY,
+        int octaves = 5, double lacunarity = 2, double gain = 0.5)
+    {
+        var sum = 0.0;
+        var amplitude = 1.0;
+        var normalization = 0.0;
+        double totalX = 0, totalY = 0;
+        // 当前倍频坐标对原始坐标的雅可比矩阵 J = [[ja, jb], [jc, jd]]。
+        double ja = 1, jb = 0, jc = 0, jd = 1;
+        for (var i = 0; i < octaves; i++)
+        {
+            var value = Simplex2WithGradient(x, y, seed + i * 1013, out var lx, out var ly);
+            sum += value * amplitude;
+            normalization += amplitude;
+            totalX += amplitude * (ja * lx + jc * ly);
+            totalY += amplitude * (jb * lx + jd * ly);
+            var rx = x * OctaveCos2 - y * OctaveSin2;
+            var ry = x * OctaveSin2 + y * OctaveCos2;
+            var na = (OctaveCos2 * ja - OctaveSin2 * jc) * lacunarity;
+            var nb = (OctaveCos2 * jb - OctaveSin2 * jd) * lacunarity;
+            var nc = (OctaveSin2 * ja + OctaveCos2 * jc) * lacunarity;
+            var nd = (OctaveSin2 * jb + OctaveCos2 * jd) * lacunarity;
+            ja = na; jb = nb; jc = nc; jd = nd;
+            x = rx * lacunarity;
+            y = ry * lacunarity;
+            amplitude *= gain;
+        }
+        gradX = totalX / normalization;
+        gradY = totalY / normalization;
+        return sum / normalization;
+    }
+
+    /// <summary>二维脊状噪声及其对 (x, y) 的解析梯度；值部分与标量 <see cref="Ridged2(double,double,int,int)"/> 逐位一致。</summary>
+    public static double Ridged2WithGradient(double x, double y, int seed, out double gradX, out double gradY,
+        int octaves = 5)
+    {
+        var sum = 0.0;
+        var amplitude = 1.0;
+        var normalization = 0.0;
+        double totalX = 0, totalY = 0;
+        double ja = 1, jb = 0, jc = 0, jd = 1;
+        for (var i = 0; i < octaves; i++)
+        {
+            var value = Simplex2WithGradient(x, y, seed + i * 877, out var lx, out var ly);
+            var ridge = 1 - Math.Abs(value);
+            sum += ridge * ridge * amplitude;
+            normalization += amplitude;
+            var slope = value > 0 ? -2 * ridge : value < 0 ? 2 * ridge : 0;
+            totalX += amplitude * slope * (ja * lx + jc * ly);
+            totalY += amplitude * slope * (jb * lx + jd * ly);
+            var rx = x * OctaveCos2 - y * OctaveSin2;
+            var ry = x * OctaveSin2 + y * OctaveCos2;
+            var na = (OctaveCos2 * ja - OctaveSin2 * jc) * 2.07;
+            var nb = (OctaveCos2 * jb - OctaveSin2 * jd) * 2.07;
+            var nc = (OctaveSin2 * ja + OctaveCos2 * jc) * 2.07;
+            var nd = (OctaveSin2 * jb + OctaveCos2 * jd) * 2.07;
+            ja = na; jb = nb; jc = nc; jd = nd;
+            x = rx * 2.07;
+            y = ry * 2.07;
+            amplitude *= 0.52;
+        }
+        gradX = totalX / normalization;
+        gradY = totalY / normalization;
         return sum / normalization;
     }
 

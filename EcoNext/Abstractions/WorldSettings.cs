@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
@@ -168,6 +168,13 @@ public sealed record WorldSettings
     /// <summary>流式生成允许的最大区块并发数。</summary>
     public int MaxConcurrentChunks { get; init; } = Math.Max(1, System.Environment.ProcessorCount / 2);
 
+    /// <summary>L0 粗层瓦片缓存的内存预算（字节），仅内存、LRU 淘汰；0 表示禁用瓦片缓存。</summary>
+    public long TileCacheBudgetBytes { get; init; } = 512L * 1024 * 1024;
+    /// <summary>L0 粗层瓦片边长（米）；必须为 <see cref="CoarseCellSizeMeters"/> 的整数倍。</summary>
+    public double CoarseTileSizeMeters { get; init; } = 16384;
+    /// <summary>L0 粗层格距（米）。</summary>
+    public double CoarseCellSizeMeters { get; init; } = 128;
+
     /// <summary>验证全部配置范围及数组尺寸是否可安全计算。</summary>
     public void Validate()
     {
@@ -231,6 +238,17 @@ public sealed record WorldSettings
             throw new ArgumentOutOfRangeException(nameof(MaxCacheSizeBytes));
         if (MaxConcurrentChunks < 1 || MaxConcurrentChunks > 256)
             throw new ArgumentOutOfRangeException(nameof(MaxConcurrentChunks));
+        if (TileCacheBudgetBytes < 0 || TileCacheBudgetBytes > 1_000_000_000_000)
+            throw new ArgumentOutOfRangeException(nameof(TileCacheBudgetBytes));
+        if (!double.IsFinite(CoarseTileSizeMeters) || CoarseTileSizeMeters < 1024 || CoarseTileSizeMeters > 1_000_000)
+            throw new ArgumentOutOfRangeException(nameof(CoarseTileSizeMeters));
+        if (!double.IsFinite(CoarseCellSizeMeters) || CoarseCellSizeMeters < 16 || CoarseCellSizeMeters > 4096)
+            throw new ArgumentOutOfRangeException(nameof(CoarseCellSizeMeters));
+        var coarseCells = CoarseTileSizeMeters / CoarseCellSizeMeters;
+        var coarseCellsRounded = Math.Round(coarseCells);
+        if (Math.Abs(coarseCells - coarseCellsRounded) > 1e-9 || coarseCellsRounded < 2 || coarseCellsRounded > 1024)
+            throw new ArgumentOutOfRangeException(nameof(CoarseTileSizeMeters),
+                "CoarseTileSizeMeters must be an integer multiple of CoarseCellSizeMeters between 2 and 1024 cells.");
 
         var regionSize = (int)Math.Round(RegionSizeMeters / SimulationVoxelSizeMeters);
         if (regionSize < 1) throw new ArgumentOutOfRangeException(nameof(RegionSizeMeters));
@@ -267,7 +285,10 @@ public sealed record WorldSettings
             TimeStepYears.ToString("R", CultureInfo.InvariantCulture),
             PhysicalClimateEnabled, PhysicalHydrologyEnabled, PhysicalSurfaceProcessesEnabled,
             SoilGenesisEnabled, CoupledIterations, SpeleothemEnabled, AbrasionEnabled, MeanderMigrationEnabled,
-            EcoCellSizeMeters.ToString("R", CultureInfo.InvariantCulture));
+            EcoCellSizeMeters.ToString("R", CultureInfo.InvariantCulture),
+            TileCacheBudgetBytes,
+            CoarseTileSizeMeters.ToString("R", CultureInfo.InvariantCulture),
+            CoarseCellSizeMeters.ToString("R", CultureInfo.InvariantCulture));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 }

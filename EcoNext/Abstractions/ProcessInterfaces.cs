@@ -1,10 +1,14 @@
-namespace EcoNext;
+﻿namespace EcoNext;
 
 /// <summary>提供连续宏观地形与地壳场采样的模型。</summary>
 public interface IMacroTerrainModel : ITerrainProcess
 {
     /// <summary>采样指定世界位置的宏观地形。</summary>
     MacroTerrainSample Sample(WorldPosition position, WorldDefinition definition);
+
+    /// <summary>采样指定世界位置的宏观地形高程及其解析梯度。</summary>
+    MacroGradient SampleGradient(WorldPosition position, WorldDefinition definition) =>
+        throw new NotSupportedException($"{GetType().Name} does not provide an analytic macro gradient.");
 }
 
 /// <summary>提供岩性及其物理属性的地质模型。</summary>

@@ -1,5 +1,14 @@
 ﻿# 变更日志
 
+## 0.12.1 - 2026-12-23
+
+### 变更
+
+- 重构 Phase 0（度量护栏）：新增 `RefactorGuardTests` 与 `docs/REFACTOR_BASELINE.md`，度量区域边界高程/水面/流量跳变比、湖泊碎片化与采样确定性基线。
+- 重构 Phase 1（解析层）：新增 2D 噪声（Simplex/Fbm/Ridged）解析梯度、`Dual2` 前向自动微分与宏观地形解析梯度 `SampleMacroWithGradient`；高程与标量采样逐位一致，与中心差分最大相对误差 `1.27e-3`。
+- 重构 Phase 2（惰性瓦片框架）：新增 `TileKey`、仅内存字节预算 LRU `TileCache`、`WorldTileSolver` 与 L0 解析基线瓦片 `SampleCoarseBaseline`；`WorldSettings` 新增 `TileCacheBudgetBytes`（默认 512 MB）、`CoarseTileSizeMeters`（默认 16384）、`CoarseCellSizeMeters`（默认 128）并纳入配置指纹；黄金快照指纹同步更新。
+- 新增公共 API：`MacroGradient`、`TileKey`、`TerrainWorld.SampleMacroWithGradient`、`SampleCoarseBaseline`、`CachedCoarseTileCount/Bytes`、`TerrainNoise.Simplex2WithGradient/Fbm2WithGradient/Ridged2WithGradient`、`IMacroTerrainModel.SampleGradient`（默认抛 `NotSupportedException`）；Core 已实现，Viewer/Headless/Tests 无破坏性引用变更。
+
 ## 0.12.0 - 2026-12-23
 
 ### 变更

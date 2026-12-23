@@ -1,4 +1,4 @@
-namespace EcoNext;
+﻿namespace EcoNext;
 
 /// <summary>世界级模型、不可变定义与共享边界服务的聚合上下文。</summary>
 public sealed class WorldScaleContext
@@ -45,6 +45,10 @@ public sealed class WorldScaleContext
     /// <summary>采样指定世界坐标的宏观地形。</summary>
     public MacroTerrainSample SampleMacro(double worldX, double worldY) =>
         MacroTerrain.Sample(new WorldPosition(worldX, worldY, 0), Definition);
+
+    /// <summary>采样指定世界坐标的宏观地形高程及解析梯度。</summary>
+    public MacroGradient SampleMacroGradient(double worldX, double worldY) =>
+        MacroTerrain.SampleGradient(new WorldPosition(worldX, worldY, 0), Definition);
 
     /// <summary>采样指定世界坐标的板块构造；未配置模型时返回默认值。</summary>
     public TectonicSample SampleTectonics(double worldX, double worldY) =>
