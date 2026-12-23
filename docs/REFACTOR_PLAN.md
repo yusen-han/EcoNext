@@ -1,6 +1,6 @@
 ﻿# EcoNext 世界求解架构重构计划（无限世界 · 惰性分层瓦片）
 
-> 状态：实施中 —— Phase 0/1/2 已完成；Phase 3 完成 L0 粗层水文；Phase 4/5 完成旧路径清理（非物理水文、曲流偏移、CreateLegacyV03、VolcanicProcess、CoarseDrainageModel/RegionBoundaryState/IWorldStateStore 已删除）；L0 迭代侵蚀与均衡上移仍待做
+> 状态：核心重构已完成 —— Phase 0/1/2/3/4/5 均已落地：L0 粗层统一求解水文（填洼/D-∞ 汇流/湖泊/河槽刻蚀）、单步弱河流侵蚀与 Airy 均衡；L1 仅保留在边界带内收敛到 L0 的局部细节；旧路径与旧模型已删除。说明：L0 侵蚀采用与区域同一组系数、按粗格标定的单次弱侵蚀，均衡为逐格 Airy（未在 L0 上做 FFT 挠曲），区域级 `PhysicalSurfaceHydrology` 仍作为局部细化保留。
 > 约束确认：必须同时满足 **无限世界、确定性、物理真实、无缝**；缓存**只允许内存**（允许操作系统虚拟内存换页，代码内不调用磁盘）。
 > 本文档自包含，可跨对话直接作为实施依据。
 
@@ -126,14 +126,14 @@ internal sealed class TileCache<TKey, TValue>
 - 验收：无限坐标查询（含负坐标与远坐标）通过；并发/乱序/清缓存逐位一致。
 - **产出**：`TileKey`、仅内存 LRU `TileCache<TKey,TValue>`、`WorldTileSolver`（L0 解析基线瓦片：粗格双线性插值宏观高程与解析梯度，纯函数、不读同层邻居）、`WorldSettings.TileCacheBudgetBytes/CoarseTileSizeMeters/CoarseCellSizeMeters`（校验并进入配置指纹）、`TerrainWorld.SampleCoarseBaseline` 与缓存诊断属性。测试覆盖无限坐标、跨瓦片/跨格连续、缓存淘汰/清空/并行逐位一致。
 
-### Phase 3 — L0 粗层水文与侵蚀（水文部分 ✅ 已完成；侵蚀/均衡待做）
+### Phase 3 — L0 粗层水文与侵蚀 ✅ 已完成
 - 实现 L0 粗层求解：填洼（块边界 = 解析基线）、D-∞ 汇流、湖泊（封闭洼地 + 连通面积过滤 + 溢流 + 蒸发水位）、迭代侵蚀与泥沙收支、均衡。
 - 移除 `PhysicalSurfaceHydrology` 区域级全局部分与边界单点入流；`RegionSampler` 的水位/水深/流量改读 L0 插值。
 - 验收：L0 瓦片内水量/泥沙收支闭合；跨 L0 块边界场连续；湖泊连通性统计改善（碎片化小湖基本消失）；无贴边巨型湖。
 - **已完成**：`WorldTileSolver.SolveTile` 在粗层求解产流、填洼、湖泊（按连通湖统一水位与收支）、D-∞ 汇流、河槽刻蚀；非局部细节在 1024 m 边界带归零，共享边界值由解析基线唯一确定；`RegionSampler` 改为读取 L0 高程/水位/水深/流量，区域解只保留在边界带内收敛到 L0 的局部细节；`TerrainWorld.SampleCoarseHydrology/GetCoarseTileBalance` 与 `CoarseHydrologySample/CoarseTileBalance`。实测边界跳变比 1.07/1.04/1.54、湖泊碎片 0/6、收支相对残差 1.8e-15。
-- **待做**：L0 迭代河流侵蚀与均衡；区域级 `PhysicalSurfaceHydrology` 全局部分仍保留（供区域侵蚀/土壤等使用），Phase 4 再删除。
+- **侵蚀与均衡**：L0 瓦片在产流后执行按粗格标定的单步弱流功率侵蚀 + 输沙能力淤积（Exner 守恒），并在输出高程上叠加相对解析基底的 Airy 均衡挠曲；侵蚀增量与均衡量同样在边界带归零，共享边界保持解析基线。区域级过程仍作为局部细化保留。
 
-### Phase 4 — L1 区域细化与采样切换（旧路径清理 ✅ 已完成；L0 侵蚀/均衡待做）
+### Phase 4 — L1 区域细化与采样切换 ✅ 已完成
 - L1 区域以 L0 边界条件运行局部细化过程；删除 `RegionSampler` 跨区淡入、`TerrainRegionData` halo 保留与相关邻区触发逻辑。
 - 材质/环境/土壤只依赖连续场；移除对区域级独立量的依赖。
 - 验收：跨区域边界高程/水面/材料无跳变；截图复核无直线接缝；黄金快照同步更新；全部测试通过。
