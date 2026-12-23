@@ -20,6 +20,7 @@ public sealed class MainForm : Form
     private readonly ToolStrip _threeDBar;
     private readonly IReadOnlyList<PlantSpecies> _speciesPool;
     private readonly double _initialVoxelSize;
+    private ToolStripButton? _overviewToggle;
     private IReadOnlyList<PlantSpecies> _selectedSpecies;
     private TerrainWorld? _boundWorld;
     private bool _threeDimensional;
@@ -136,6 +137,13 @@ public sealed class MainForm : Form
         toolbar.Items.Add(resetButton);
         toolbar.Items.Add(_viewToggle);
         toolbar.Items.Add(_wireframeToggle);
+        _overviewToggle = new ToolStripButton("概览")
+        {
+            CheckOnClick = true,
+            ToolTipText = "手动切换到宏观概览（直接采样解析模型）；不勾选时始终显示精细瓦片"
+        };
+        _overviewToggle.CheckedChanged += (_, _) => _map.OverviewMode = _overviewToggle.Checked;
+        toolbar.Items.Add(_overviewToggle);
         toolbar.Items.Add(exportButton);
         toolbar.Items.Add(new ToolStripSeparator());
         toolbar.Items.Add(new ToolStripLabel("图层"));

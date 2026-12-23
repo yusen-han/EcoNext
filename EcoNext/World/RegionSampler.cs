@@ -1,4 +1,4 @@
-namespace EcoNext;
+﻿namespace EcoNext;
 
 /// <summary>按全局水平采样坐标读取已求解模拟区的连续场。</summary>
 public sealed class RegionSampler
@@ -102,13 +102,136 @@ public sealed class RegionSampler
     private RegionSample SampleSimulation(long simulationX, long simulationY)
     {
         var definition = _world.Definition;
-        var regionCoordinate = GridMath.GetRegionCoordinate(simulationX, simulationY, definition.RegionSize);
+        var size = definition.RegionSize;
+        var regionCoordinate = GridMath.GetRegionCoordinate(simulationX, simulationY, size);
         var region = _world.GetRegion(regionCoordinate);
-        var localX = GridMath.FloorMod(simulationX, definition.RegionSize);
-        var localY = GridMath.FloorMod(simulationY, definition.RegionSize);
+        var localX = GridMath.FloorMod(simulationX, size);
+        var localY = GridMath.FloorMod(simulationY, size);
         var sample = region.SampleLocal(localX, localY);
+
+        // 区域边界带内对高程与水文场做跨区域交叉淡入：各区域独立求解时，填洼/汇流等全局量在边界处存在差异，
+        // 直接拼接会形成直线接缝；用相邻区域自身求解的 halo 值平滑过渡，既保持各自结果又消除硬边。
+        var band = Math.Min(definition.RegionHaloSize, size / 2);
+        if (band > 0 && (localX < band || localX >= size - band || localY < band || localY >= size - band))
+        {
+            var cell = SampleHydrologyCell(simulationX, simulationY, band);
+            var elevation = cell.Elevation;
+            var waterSurface = Math.Max(cell.WaterSurface, elevation);
+            var waterDepth = Math.Max(0, waterSurface - elevation);
+            // 淡入后接近零的薄膜水深按 0 处理，避免陆地上出现亚体素水膜。
+            var minimumDepth = Math.Min(0.5, definition.VoxelSizeMeters * 0.5);
+            if (waterDepth > 0 && waterDepth < minimumDepth)
+            {
+                waterDepth = 0;
+                waterSurface = elevation;
+            }
+
+            var left = SampleHydrologyCell(simulationX - 1, simulationY, band).Elevation;
+            var right = SampleHydrologyCell(simulationX + 1, simulationY, band).Elevation;
+            var down = SampleHydrologyCell(simulationX, simulationY - 1, band).Elevation;
+            var up = SampleHydrologyCell(simulationX, simulationY + 1, band).Elevation;
+            var slope = Math.Sqrt(Math.Pow(right - left, 2) + Math.Pow(up - down, 2)) * 0.5;
+            sample = sample with
+            {
+                ElevationMeters = elevation,
+                WaterSurfaceElevationMeters = waterSurface,
+                WaterDepthMeters = waterDepth,
+                Flow = cell.Flow,
+                Slope = slope
+            };
+        }
+
         return sample with { Slope = sample.Slope / definition.SimulationVoxelSizeMeters };
     }
+
+    /// <summary>
+    /// 读取模拟格处的（含区域边界淡入）高程、水面、水深与流量：以本区解为主，在距区域核心边界 band 格内
+    /// 与相邻区域自身求解的 halo 结果按平滑权重融合（边界处各占一半，向内平滑过渡到本区解）。
+    /// </summary>
+    private (double Elevation, double WaterSurface, double WaterDepth, double Flow) SampleHydrologyCell(
+        long simulationX, long simulationY, int band)
+    {
+        var definition = _world.Definition;
+        var size = definition.RegionSize;
+        var halo = definition.RegionHaloSize;
+        var regionX = (int)GridMath.FloorDiv(simulationX, size);
+        var regionY = (int)GridMath.FloorDiv(simulationY, size);
+        var localX = (int)(simulationX - (long)regionX * size);
+        var localY = (int)(simulationY - (long)regionY * size);
+        var own = _world.GetRegion(new RegionCoordinate(regionX, regionY))
+            .HydrologyAtGrid(halo + localX, halo + localY);
+
+        var weightX = 1.0;
+        var weightY = 1.0;
+        var shiftX = 0;
+        var shiftY = 0;
+        if (localX < band)
+        {
+            weightX = 0.5 + 0.5 * SmoothStep((localX + 0.5) / band);
+            shiftX = -1;
+        }
+        else if (localX >= size - band)
+        {
+            weightX = 0.5 + 0.5 * SmoothStep((size - 1 - localX + 0.5) / band);
+            shiftX = 1;
+        }
+
+        if (localY < band)
+        {
+            weightY = 0.5 + 0.5 * SmoothStep((localY + 0.5) / band);
+            shiftY = -1;
+        }
+        else if (localY >= size - band)
+        {
+            weightY = 0.5 + 0.5 * SmoothStep((size - 1 - localY + 0.5) / band);
+            shiftY = 1;
+        }
+
+        if (shiftX == 0 && shiftY == 0) return own;
+
+        var ownWeight = weightX * weightY;
+        var elevation = own.Elevation * ownWeight;
+        var waterSurface = own.WaterSurface * ownWeight;
+        var waterDepth = own.WaterDepth * ownWeight;
+        var flow = own.Flow * ownWeight;
+
+        if (shiftX != 0)
+        {
+            var weight = (1 - weightX) * weightY;
+            var other = _world.GetRegion(new RegionCoordinate(regionX + shiftX, regionY))
+                .HydrologyAtGrid(halo + localX - shiftX * size, halo + localY);
+            elevation += other.Elevation * weight;
+            waterSurface += other.WaterSurface * weight;
+            waterDepth += other.WaterDepth * weight;
+            flow += other.Flow * weight;
+        }
+
+        if (shiftY != 0)
+        {
+            var weight = weightX * (1 - weightY);
+            var other = _world.GetRegion(new RegionCoordinate(regionX, regionY + shiftY))
+                .HydrologyAtGrid(halo + localX, halo + localY - shiftY * size);
+            elevation += other.Elevation * weight;
+            waterSurface += other.WaterSurface * weight;
+            waterDepth += other.WaterDepth * weight;
+            flow += other.Flow * weight;
+        }
+
+        if (shiftX != 0 && shiftY != 0)
+        {
+            var weight = (1 - weightX) * (1 - weightY);
+            var other = _world.GetRegion(new RegionCoordinate(regionX + shiftX, regionY + shiftY))
+                .HydrologyAtGrid(halo + localX - shiftX * size, halo + localY - shiftY * size);
+            elevation += other.Elevation * weight;
+            waterSurface += other.WaterSurface * weight;
+            waterDepth += other.WaterDepth * weight;
+            flow += other.Flow * weight;
+        }
+
+        return (elevation, waterSurface, waterDepth, flow);
+    }
+
+    private static double SmoothStep(double t) => t * t * (3 - 2 * t);
 
     private static double Bilerp(double a, double b, double c, double d, double tx, double ty) =>
         Noise.Lerp(Noise.Lerp(a, b, tx), Noise.Lerp(c, d, tx), ty);

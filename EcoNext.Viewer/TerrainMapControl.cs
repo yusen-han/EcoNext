@@ -13,10 +13,6 @@ public sealed class TerrainMapControl : Control
     private const double ChunkMeters = WorldDefinition.ChunkPhysicalSizeMeters;
     private const double MinPixelsPerMeter = 0.02;
     private const double MaxPixelsPerMeter = 1024.0;
-    private const double MinTilePixels = 2.0;
-    // 视口内可见区块体素总数或区块数超过预算时改用宏观概览，避免细精度下缩远触发大量区块构建。
-    private const double VisibleTileVoxelBudget = 128_000_000;
-    private const int MaxVisibleTiles = 16384;
     private const int MaxOverviewCells = 80000;
     private const int VectorSpacing = 56;
 
@@ -48,6 +44,7 @@ public sealed class TerrainMapControl : Control
     private double _densityMinZ = -200;
     private double _densityMaxZ = 100;
     private bool _showChunkBoundaries;
+    private bool _overviewMode;
     private Point _dragOrigin;
     private bool _dragging;
     private Point? _mousePosition;
@@ -140,6 +137,20 @@ public sealed class TerrainMapControl : Control
             if (Math.Abs(_densityMaxZ - value) < 1e-6) return;
             _densityMaxZ = value;
             ResetLayerState();
+            Invalidate();
+            UpdateStatus();
+        }
+    }
+
+    /// <summary>是否使用宏观概览（直接采样解析模型，按区块列着色）；默认关闭，由顶部工具栏手动切换。</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool OverviewMode
+    {
+        get => _overviewMode;
+        set
+        {
+            if (_overviewMode == value) return;
+            _overviewMode = value;
             Invalidate();
             UpdateStatus();
         }
@@ -382,7 +393,7 @@ public sealed class TerrainMapControl : Control
         var tileY0 = (int)Math.Floor(top / ChunkMeters);
         var tileY1 = (int)Math.Floor(bottom / ChunkMeters);
 
-        if (ShouldUseOverview(tileX0, tileX1, tileY0, tileY1))
+        if (_overviewMode)
             PaintOverview(surface, world, cancellationToken, tileX0, tileX1, tileY0, tileY1);
         else
         {
@@ -393,16 +404,6 @@ public sealed class TerrainMapControl : Control
         if (MapLayers.IsVector(_layer)) DrawVectors(surface, world, width, height);
         if (_showChunkBoundaries) DrawChunkBoundaries(surface, width, height);
         DrawScaleBar(surface, width, height);
-    }
-
-    private bool ShouldUseOverview(int tileX0, int tileX1, int tileY0, int tileY1)
-    {
-        var size = _chunkSize;
-        var tilePixels = _scale * ChunkMeters;
-        var visibleTiles = (long)(tileX1 - tileX0 + 1) * (tileY1 - tileY0 + 1);
-        var tileVoxels = (long)size * size * size;
-        return tilePixels < MinTilePixels || visibleTiles > MaxVisibleTiles ||
-               visibleTiles * tileVoxels > VisibleTileVoxelBudget;
     }
 
     /// <summary>绘制米制比例尺：取 1/2/5×10ⁿ 米的整长度，长度约为视口宽度的 12%。</summary>
@@ -951,11 +952,7 @@ public sealed class TerrainMapControl : Control
         var size = _chunkSize;
         var voxel = world.Definition.VoxelSizeMeters;
         var layer = _layer;
-        var (viewLeft, viewTop) = ScreenToWorld(0, 0);
-        var (viewRight, viewBottom) = ScreenToWorld(Width, Height);
-        var overview = ShouldUseOverview(
-            (int)Math.Floor(viewLeft / ChunkMeters), (int)Math.Floor(viewRight / ChunkMeters),
-            (int)Math.Floor(viewTop / ChunkMeters), (int)Math.Floor(viewBottom / ChunkMeters));
+        var overview = _overviewMode;
 
         var parts = new List<string> { MapLayers.DisplayName(layer) };
         if (layer == MapLayer.SurfaceMaterial && _sectionHeightMeters < settings.MaximumElevationMeters - 1)
@@ -1018,7 +1015,7 @@ public sealed class TerrainMapControl : Control
 
         if (overview)
         {
-            parts.Add($"宏观概览（缩放 {_scale:0.####} px/m，1 px = {1 / _scale:0.###} m，放大查看精细数据）");
+            parts.Add($"宏观概览（手动）· 缩放 {_scale:0.####} px/m（1 px = {1 / _scale:0.###} m）");
         }
         else
         {

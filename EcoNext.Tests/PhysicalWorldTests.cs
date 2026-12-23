@@ -1,4 +1,4 @@
-using EcoNext.Processes;
+﻿using EcoNext.Processes;
 
 namespace EcoNext.Tests;
 
@@ -184,8 +184,11 @@ public sealed class PhysicalWorldTests
     public void PhysicalFluvialErosionConservesMassWithGradedSediment()
     {
         RegionMassBalance? balance = null;
-        var observer = new CallbackRegionProcess(context => balance = context.MassBalance,
-            dependencies: ["terrain.erosion.mass_wasting"]);
+        var observer = new CallbackRegionProcess(context =>
+        {
+            // 采样边界带会按需构建相邻区域，只记录目标区域 (0,0) 的收支。
+            if (context.Coordinate == new RegionCoordinate(0, 0)) balance = context.MassBalance;
+        }, dependencies: ["terrain.erosion.mass_wasting"]);
         var pipeline = TerrainPipelineBuilder.CreateDefault().AddRegionScaleProcess(observer).Build();
         var settings = new WorldSettings
         {

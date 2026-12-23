@@ -1,4 +1,4 @@
-# 过程真实性清单（v0.4 去伪模拟审计）
+﻿# 过程真实性清单（v0.4 去伪模拟审计）
 
 本清单逐一审计默认管线中的每个模型与过程，记录其物理依据、发现的形态模板/经验形状/离散阈值路由及处置结果。原则：默认管线不得保留形态模板或“按地貌类型套形状”的代码；本版本不能物理化的能力必须以接口 + 能力状态（`TerrainProcessCapabilities.UnimplementedScope`）+ 文档显式声明缺口，并在后续版本替换。
 
@@ -13,7 +13,7 @@
 | `LayeredGeologyModel` | `Processes/Geology/LayeredGeologyModel.cs` | 岩类占比为连续经验权重（无离散硬边界）；缺少埋深—温度—时间成岩变质与蒸发岩/有机质/冲积洪积物 | 接入 `DiagenesisPhysics`（埋藏温度、Lopatin TTI 成熟度、连续变质程度）；新增岩盐、石膏、含有机质泥岩、冲积物、洪积物；新增断层节理密度 | 已替换，`v4`；权重系数为连续参数化（v0.5 土壤/风化物理化后重标定） |
 | `VolcanicProcess`（旧） | `Processes/Volcanic/VolcanicProcess.cs` | **形态模板**：按类型哈希套用盾状/层状/破火山口半径—高度形状公式、火山口与塌陷凹坑公式、熔岩台地噪声斑块 | 从默认管线移除并标记 `UsesMorphologyTemplate = true`，仅保留于 `CreateLegacyV03()` | 已替换 |
 | `MagmaEruptionProcess` | `Processes/Volcanic/MagmaEruptionProcess.cs` | — | 新增：岩浆房供给—压缩升压—破裂喷发旋回；熔岩流（宾汉屈服应力 + 体积守恒）、火山碎屑密度流（库仑摩擦停止）、火山灰（Stokes 沉降 + 风漂移）、破火山口顶板塌陷 | 新物理模型，`v1`；形态由堆积/塌陷/侵蚀涌现 |
-| `SurfaceHydrologyProcess` | `Processes/Hydrology/SurfaceHydrologyProcess.cs` | **经验形态偏移**：河道中心沿程正弦式噪声偏移（伪曲流）；河道宽度/深度经验幂律、河道流量与湖深阈值 | v0.4 默认关闭曲流偏移（仅兼容管线启用）；v0.5 默认切换物理路径（`PhysicalSurfaceHydrology`）：Green-Ampt 产流、临界剪应力 + Manning 河槽、湖泊蒸发与水量收支；旧经验路径仅在 `PhysicalHydrologyEnabled = false` 时保留 | 物理化，`v14`；浅水漫滩洪水路由简化为洼地蓄水 |
+| `SurfaceHydrologyProcess` | `Processes/Hydrology/SurfaceHydrologyProcess.cs` | **经验形态偏移**：河道中心沿程正弦式噪声偏移（伪曲流）；河道宽度/深度经验幂律、河道流量与湖深阈值 | v0.4 默认关闭曲流偏移（仅兼容管线启用）；v0.5 默认切换物理路径（`PhysicalSurfaceHydrology`）：Green-Ampt 产流、临界剪应力 + Manning 河槽、湖泊蒸发与水量收支；旧经验路径仅在 `PhysicalHydrologyEnabled = false` 时保留 | 物理化，`v15`；D-∞ 汇流、封闭洼地湖泊过滤与区域边界带淡入；浅水漫滩洪水路由简化为洼地蓄水 |
 | `FluvialErosionProcess` | `Processes/Erosion/FluvialErosionProcess.cs` | 河流功率定律形式物理，但单粒径输沙 | v0.4 接入断层节理各向异性；v0.5 默认切换 `PhysicalFluvialErosion`：Shields 起动判别 + 悬移/推移质分级输运与 Exner 守恒；系数为物理标定量级 | 物理化，`v8`；多粒径床沙分选仍简化 |
 | `MassWastingProcess` | `Processes/Erosion/MassWastingProcess.cs` | 坡面扩散与安息角滑塌为物理临界条件；缺孔隙水压/抗剪强度触发 | v0.5 默认切换 `PhysicalMassWasting`：无限边坡安全系数（黏聚力/内摩擦角/孔隙水压）触发滑坡、沿程摩擦停止沉积与质量守恒；冻融/湿度相关蠕移 | 物理化，`v5` |
 | `CoastalErosionProcess` | `Processes/Coastal/CoastalErosionProcess.cs` | SMB 风浪经验公式 + 崖后退；无沿岸输沙收支 | v0.5 默认切换 `PhysicalCoastalErosion`：SMB 风浪、CERC 沿岸输沙率、通量梯度侵蚀/沉积与收支 | 物理化，`v5`；沙嘴/潟湖形态演化仍简化 |

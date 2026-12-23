@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using EcoNext;
 
@@ -30,15 +30,20 @@ internal static class TerrainBenchmark
             MaxCacheSizeBytes = 0
         };
         using var world = TerrainWorld.Create(settings);
-        var surface = world.Sampler.Sample(0, 0).ElevationMeters;
-        var z = Math.Clamp((int)Math.Floor((surface - settings.MinimumElevationMeters) /
-            WorldDefinition.ChunkPhysicalSizeMeters), 0, world.Definition.VerticalChunkCount - 1);
-        var coordinate = new ChunkCoordinate(0, 0, z);
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
         var peakBefore = Process.GetCurrentProcess().PeakWorkingSet64;
         var generationWatch = Stopwatch.StartNew();
+        // 选择距区域边界足够远的内陆区块（8,8），使生成耗时反映单个区域的首次求解，
+        // 不被区域边界带跨区淡入触发的相邻区域求解干扰；首次采样触发的区域求解计入生成耗时。
+        const int chunkX = 8;
+        const int chunkY = 8;
+        var surface = world.Sampler.Sample((chunkX + 0.5) * WorldDefinition.ChunkPhysicalSizeMeters / resolution,
+            (chunkY + 0.5) * WorldDefinition.ChunkPhysicalSizeMeters / resolution).ElevationMeters;
+        var z = Math.Clamp((int)Math.Floor((surface - settings.MinimumElevationMeters) /
+            WorldDefinition.ChunkPhysicalSizeMeters), 0, world.Definition.VerticalChunkCount - 1);
+        var coordinate = new ChunkCoordinate(chunkX, chunkY, z);
         var chunk = await world.GenerateChunkAsync(coordinate).ConfigureAwait(false);
         generationWatch.Stop();
         var peakAfterGeneration = Process.GetCurrentProcess().PeakWorkingSet64;
@@ -66,8 +71,8 @@ internal static class TerrainBenchmark
         var streamedChunks = 0;
         var streamedSamples = 0L;
         await foreach (var streamed in world.StreamChunksAsync([
-                           new ChunkCoordinate(0, 0, Math.Max(0, z - 1)),
-                           new ChunkCoordinate(0, 0, Math.Min(world.Definition.VerticalChunkCount - 1, z + 1))
+                           new ChunkCoordinate(chunkX, chunkY, Math.Max(0, z - 1)),
+                           new ChunkCoordinate(chunkX, chunkY, Math.Min(world.Definition.VerticalChunkCount - 1, z + 1))
                        ]).ConfigureAwait(false))
         {
             streamedChunks++;

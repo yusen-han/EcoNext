@@ -552,23 +552,23 @@
 
 **算法**：
 
-1. **优先队列填洼（含海平面）**：四边格点入队，初始 `filled = max(elevation, seaLevel)`；出队后对 4 邻域未访问格 `filled[next] = max(elevation[next], seaLevel, filled[current] + 5e-4)`，并记录溢流父指针 `parent[next] = current`。这样所有洼地与海洋都有一条通往边界的溢流路径。
+1. **优先队列填洼（含海平面）**：四边格点入队，初始 `filled = max(elevation, seaLevel)`；出队后对 4 邻域未访问格 `filled[next] = max(elevation[next], seaLevel, filled[current] + 5e-4)`，并记录溢流父指针 `parent[next] = current` 与“通向求解域边界”标记 `openToBoundary`（被填高格继承父格，未填高格自身即内部溢流口）。这样所有洼地与海洋都有一条通往边界的溢流路径。
 2. **初始流量**：
    - 地表有效径流 `surfaceWater = max(0, P − 0.55·E)·0.001`（m/yr）；
    - 融水 `melt = max(0, GlacierMelt)`；
    - 入渗 `infiltration = min(surfaceWater + melt, max(0, Infiltration))`；
    - 基流回归 `baseflow = 0.6·infiltration`；
    - 本地产流 `runoff = max(0, surfaceWater + melt − infiltration) + baseflow`（m/yr）；`discharge = runoff·cellArea`（m³/yr）；
-   - 叠加邻区边界入流：`Boundaries.West/East/South/North` 中 `-WaterFlow > 0` 的部分注入对应边上 `filled` 最低的出口格，避免整条边均匀摊开形成直线接缝。
-3. **汇流累积**：按 `filled` 降序排序；对每格：
-   - 若为**静水**（`elevation < seaLevel`，或 `filled − elevation > 1.5·垂直体素` 且 `runoff > 0.05 m`）且有父指针，则把流量交给 `parent`；
-   - 否则在 8 邻域中找 `filled` 最低且低于自身 `1e-6` 的格作为接收点，流量交给它；无接收点则交给 `parent`（或流出区域）。
+   - 不再在区域边界单点注入邻区边界入流（旧做法在边界形成非物理直线河道与流量尖峰，并使相邻区域水文场突变）；跨界水量由 halo 汇流与采样端边界带淡入处理。
+3. **汇流累积（D-∞）**：按 `filled` 降序排序；湖泊仅保留 `elevation ≥ seaLevel`、`!openToBoundary`（溢流口在域内）、`filled − elevation > 2 m`、`runoff > 0.05 m` 且 4 连通面积 ≥ 4 格的封闭洼地（剔除碎片化噪声坑）。对每格：
+   - 若为**静水**（`elevation < seaLevel` 或属于保留湖泊）且有父指针，则把流量交给 `parent`；
+   - 否则在 8 个相邻扇区中按 Tarboton 面法求最陡下降扇区（`s1 = (z0 − z_cardinal)/spacing`，`s2 = (z_cardinal − z_diagonal)/spacing`，`angle = atan2(s2, s1)`，夹在 `[0, π/4]`），坡度 `√(s1²+s2²)`，流量按 `angle/(π/4)` 分配给扇区两侧相邻格；无下降方向则交给 `parent`（或流出区域）。连续流向角使河道不再沿 8 个离散方向呈直线折线。
 4. **河网提取与河道刻蚀**：
-   - 跳过静水格；`discharge < 7e5 m³/yr` 不形成河道；仅核心区河道参与刻蚀；
+   - 跳过海洋与湖泊格；`discharge < 7e5 m³/yr` 不形成河道；在整块求解域（含 halo）刻蚀，保证跨区域一致；
    - 河宽 `width = clamp(9.92·(Q/1e5)^0.42, 22.4, 88) m`，再除以模拟网格间距换算为采样半径；
    - 河深 `depth = clamp(0.25 + 0.55·√(Q/7e5), 0.3, 2.4)·16 m`；
    - 河岸过渡宽度 `48 m`；横向权重按物理距离平滑衰减，并记录最高水面（默认无曲流偏移；仅旧版兼容管线启用 `9.6 m`、`304 m` 噪声偏移）。
-5. **写回核心区**：
+5. **写回整块求解域（含 halo，供区域边界淡入使用；湖泊收支只统计核心区）**：
    - 静水格：水面 = `filled`；若现有水深不足 `1·垂直体素`，下切到 `filled − 垂直体素` 保证至少一个体素水深（浅海、湖泊）；干洼地（`filled − elevation` 不够或产流不足）保持干地；
    - 有河道刻蚀的格：`carved = newElevation − carve`：
      - 静水中：河槽下切但水面不低于原湖面（`surface = max(surface, riverSurface)`）；
@@ -607,9 +607,10 @@
 
 - **Green-Ampt**：`F = Ks·t + ψ·Δθ·ln(1 + F/(ψ·Δθ))` 牛顿迭代求解（`F` 为累积入渗，m）；入渗率 `f = Ks·(1 + ψΔθ/F)`。`GroundwaterProcess` v4 以渗透性映射的饱和导水率、由粒径给出的吸力水头（细粒更大）与 `Δθ = 0.25` 计算年入渗容量，实际补给 `min(P − 0.35E, F)·解冻系数`。
 - **产流**：`available = P + 融雪`；蓄满（地下水位 ≥ 地表 − 0.5 m）时入渗为 0；`I = min(available, 入渗容量)`；`ET = min(E, available − I)`；快速径流 `= available − I − ET`；基流 `= 0.6I`；深层净补给 `= I − 基流`。
-- **汇流**：优先队列填洼（含海平面）→ 洼地/湖泊沿溢流父指针、其余按 D8 最陡下降累积；邻区边界入流注入边上最低洼出口。
+- **汇流**：优先队列填洼（含海平面）→ 湖泊为溢流口在域内且连通面积 ≥ 4 格的封闭洼地（域边界截断的洼地直接流出，不再抬升为贴边巨型湖）；其余按 D-∞ 连续流向分配流量；不在边界单点注入邻区入流。
 - **河槽水力几何**：`τc = 5 + 50·hardness`（Pa）；正常水深 `d = τc/(ρgS)`（上限 8 m）；河宽 `w = Q·n/(d^(5/3)·S^(1/2))`（`n = 0.035`，clamp 0.5–6 格）；对河道单元（`Q ≥ 7×10⁵ m³/yr`）按物理宽深并在网格分辨率下取 `d ≥ 1 格`、`w ≥ 1 格` 刻蚀代表河槽（保证粗精度世界河流以淡水体素呈现，v0.7 修复）；低流量可分辨河段按物理宽深刻蚀；核心区按 `w` 平滑刻蚀；水面取汇流面高程，非静水区水深不足一个输出体素时只保留干谷（`WaterDepth = 0`），避免亚体素水膜在体素地表形成碎片化淡水。
 - **湖泊**：`Δh = (Q_in − E·A)/A`，蒸发不足时水位下降（不低于湖底）；湖泊蒸发计入实际蒸散发与蓄水变化。
+- **区域边界一致**：`TerrainRegionData` 保留含 halo 的高程/水面/水深/流量；`RegionSampler` 在距区域核心边界 `halo` 格内，以本区解与相邻区域自身求解的 halo 值按 `0.5 + 0.5·smoothstep` 权重交叉淡入（边界处各半），消除独立求解的填洼/汇流差异造成的直线接缝；淡入后小于 `min(0.5 m, 0.5·体素)` 的薄膜水深归零。
 - **水量收支标量**（`RegionGrid`）：`HydrologyPrecipitation/Melt/BoundaryInflow/Evaporation/Infiltration/Outflow/StorageChange`，恒等 `降水+融雪+边界入流 = 蒸散发+净入渗+出流+蓄水变化`。
 
 #### 3.12.3 分级泥沙输运 `PhysicalFluvialErosion`（`FluvialErosionProcess` v8）
@@ -813,7 +814,7 @@
    - 每个体素列渲染为 4×4 子像素（8 m 分辨率）；顶部为流体时对水深做双线性插值后按 `d/10` 在浅/深水色间插值；顶部为固体时对含外圈 2 像素的连续高程场 `shadeHeights` 做双线性采样，以子像素中心差分求真实世界坡度法线 `n = (−(h_R−h_L)/Δx, −(h_U−h_D)/Δx, 1)`，与西北上方光源 `(−0.519, −0.519, 0.679)` 做 Lambert 点积，亮度 `clamp(0.30 + 0.95·lambert, 0.30, 1.35)`，乘到材料基色上。瓦片边界按整数像素精确对齐，外圈 2 像素使跨瓦片法线连续。
 4. **标量瓦片**：按图层采样区域结果或解析模型（高程、水深、流量、降水、气温、板块距离/火山活动、蒸发、气压、湿度、风速、洋流流速），经色带插值 `Ramp` 上色；高程图层同样以 4× 超采样与双线性高程法线叠加 Lambert 光照；板块图层按 `PlateId` 取 HSV 色相、陆壳亮洋壳暗，并在距边界 52 km 内按边界类型（会聚红、张裂绿、转换黄）混合。
 5. **地下密度瓦片**：统计所选高度区间 `[minZ, maxZ]` 内每列非空气、非流体体素占比，色带映射。
-6. **宏观概览**：`scale < 1` 时以区块列为单元（每格取区块中心世界坐标）直接调用解析模型取色：板块/火山/风/气压/湿度/降水/气温/蒸发/洋流直接采样，其余图层以宏观初始高程着色；地下密度用宏观高程在区间内的线性占比近似。结果缓存为 `OverviewImage`，视野超出或图层变化时重建（限制 `MaxOverviewCells = 80000`）。
+6. **宏观概览（顶部工具栏“概览”按钮手动切换）**：启用时以区块列为单元（每格取区块中心世界坐标）直接调用解析模型取色：板块/火山/风/气压/湿度/降水/气温/蒸发/洋流直接采样，其余图层以宏观初始高程着色；地下密度用宏观高程在区间内的线性占比近似。结果缓存为 `OverviewImage`，视野超出或图层变化时重建（限制 `MaxOverviewCells = 80000`）。
 7. **矢量叠加**：风/洋流图层在屏幕网格（间距 56 px）上采样矢量，长度 `min(1, speed/scaleRef)·20 + 5` px（风 `scaleRef = 12`，洋流 `0.8`），绘制线段与箭头。
 8. **色带**：`MapLayers` 中每图层定义若干 `(值, 颜色)` 停靠点，`Ramp` 线性插值 RGB。
 
