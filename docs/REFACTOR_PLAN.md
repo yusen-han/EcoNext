@@ -1,4 +1,4 @@
-# EcoNext 世界求解架构重构计划（无限世界 · 惰性分层瓦片）
+﻿# EcoNext 世界求解架构重构计划（无限世界 · 惰性分层瓦片）
 
 > 状态：已确认方向，待实施
 > 约束确认：必须同时满足 **无限世界、确定性、物理真实、无缝**；缓存**只允许内存**（允许操作系统虚拟内存换页，代码内不调用磁盘）。
@@ -23,7 +23,7 @@
 | 物理真实 | 水文/侵蚀/湖泊只用守恒律与物理参数驱动，不得引入形态模板、经验偏移或按目标形态调参；质量/水量收支可闭合 |
 | 无缝 | 相邻瓦片、相邻区域、相邻区块边界处场连续，无直线接缝、无落差台阶、无网格对齐河道；这是架构性质，不靠后处理淡入掩盖 |
 | 仅内存缓存 | 缓存只放内存（允许 OS 换页）；不读写磁盘；缓存淘汰不得改变结果 |
-| 兼容性 | 不破坏既有公共 API 语义（`TerrainWorld`、`RegionSampler`、`WorldSettings`、序列化、查看器）；算法变更按约定递增过程 `Version` 并更新黄金快照 |
+| API 调整（无兼容包袱） | 项目尚未发布，不保留兼容层：允许直接修改、重命名、删除公共 API 与旧路径（旧版水文管线、`CreateLegacyV03`、`CoarseDrainageModel`、`RegionBoundaryState` 等）。**任何公共 API 变更必须在同一次改动中同步修改 Core、Viewer、Headless、EcoNext.Tests 四处**，并保证整个解决方案构建与测试通过 |
 
 ## 3. 目标架构
 
@@ -46,7 +46,7 @@
    - **L0 粗层**：大块（建议 16–32 km）× 粗格距（建议 128 m，可按精度预算在 64–256 m 间选）。承担全部非局部过程：填洼/溢流、D-∞ 汇流、湖泊识别与水位、迭代河流侵蚀、均衡、跨区土壤/环境基底。块边界条件来自解析宏观地形（边界高程 = 宏观高程，水面 = 海平面/宏观开放边界）；块边界处非局部细节（湖泊/河道）在边界带内按解析基线收敛，避免跨块硬接缝。
    - **L1 区域层**（保留 4 km 区域 / 256² @ 16 m）：边界条件从 L0 双线性插值（高程、水位、流量、地下水位、沉积物粒径等）；只做**严格局部**的细化过程（局部坡面/细沟细化、土壤、环境因子、成岩等），模板半径 ≤ halo；细节在区域边界带收敛到 L0 基线，因此相邻区域天然一致。
    - **L2 区块层**（64 m 体素区块）：不变。体素采样读 L1（连续场）+ 解析细节噪声；`VoxelMaterialProcess` 等只依赖连续场与局部噪声。
-4. **移除的临时方案**：删除 `RegionSampler` 的跨区域交叉淡入、`TerrainRegionData` 的 halo 保留、`PhysicalSurfaceHydrology` 的区域级全局求解与单点边界入流、`CoarseDrainageModel` 在物理路径中的使用。
+4. **直接删除的旧方案**（无兼容包袱，不做保留或转接）：`RegionSampler` 的跨区域交叉淡入、`TerrainRegionData` 的 halo 保留与邻区触发、`PhysicalSurfaceHydrology` 的区域级全局求解与单点边界入流、`CoarseDrainageModel`、`RegionBoundaryState`、旧版非物理地表水文路径（`PhysicalHydrologyEnabled = false` 分支）及 `LegacyMeanderOffsetEnabled`、`TerrainPipeline.CreateLegacyV03()`。删除后同步清理 Viewer / Headless / Tests 中的引用。
 
 ### 3.3 水文与侵蚀算法（在 L0 上求解）
 
@@ -92,10 +92,11 @@ internal sealed class TileCache<TKey, TValue>
 }
 ```
 
-- `RegionSampler.Sample*` 保持现有公共签名；内部改为：解析场直接采样，非局部场查 L1 瓦片（首次触达触发 L0→L1 纯函数求解并缓存）。
-- `TerrainRegionData` 退化为 L1 瓦片输出（不再保留 halo 与跨区淡入）。
-- `RegionBoundaryState` / `CoarseDrainageModel` 在默认物理管线中不再使用（类型可保留以兼容旧管线与 API）。
+- `RegionSampler.Sample*` 可保留函数名但允许调整签名与返回值；内部改为：解析场直接采样，非局部场查 L1 瓦片（首次触达触发 L0→L1 纯函数求解并缓存）。
+- `TerrainRegionData` 退化为 L1 瓦片输出（不再保留 halo 与跨区淡入）；不再需要的类型/成员直接删除。
+- 删除 `RegionBoundaryState`、`CoarseDrainageModel`、旧版地表水文路径与 `CreateLegacyV03`；`IChunkStore` / `IWorldStateStore` 若无必要也一并简化。
 - 新过程加入管线指纹；`terrain.hydrology.surface`、`terrain.geology.isostasy`、侵蚀过程、`terrain.region.initialize` 等递增 `Version`。
+- **API 变更清单**：每次改动在提交说明与 `CHANGELOG.md` 中列出改/删的公共类型与成员，并确认 Core / Viewer / Headless / EcoNext.Tests 四处已同步更新。
 
 ## 5. 确定性、无缝与缓存规则（实施红线）
 
@@ -154,7 +155,7 @@ internal sealed class TileCache<TKey, TValue>
 2. **L0 块边界**：解析基线边界会截断跨块大河/大湖；通过加大 L0 块尺寸 + 边界带细节收敛缓解；若仍可见，再评估“按流域自适应扩展的 L0 求解域”（纯函数、可缓存），但需控制单次查询成本。
 3. **侵蚀在粗网格上的标定**：流功率/泥沙参数在粗格距下需要重新校验守恒与标度律（尺度不变性测试）。
 4. **黄金快照与测试**：所有输出改变，需按约定递增过程版本、更新快照与序列化版本断言。
-5. **公共 API**：保持 `TerrainWorld`/`RegionSampler` 签名不变；新增配置项进入 `WorldSettings` 校验与 `ConfigurationFingerprint`。
+5. **公共 API 变更面**：允许直接改删，但必须四处同步（Core / Viewer / Headless / EcoNext.Tests）且一次构建通过；新增配置项进入 `WorldSettings` 校验与 `ConfigurationFingerprint`。
 
 ## 9. 验收总清单（DoD）
 
@@ -163,4 +164,4 @@ internal sealed class TileCache<TKey, TValue>
 - [ ] 跨 L0/L1/区块边界无高程台阶、无水位/流量跳变、无材料直线接缝（度量测试 + 截图复核）。
 - [ ] 水文/侵蚀/湖泊满足守恒与解析/标度测试；无贴边巨型湖、无碎片化小湖、无网格方向直线河道。
 - [ ] 性能与内存达到 §7 预算；`dotnet build` 零错误零警告，全部测试通过。
-- [ ] 文档与黄金快照同步，本地提交并推送。
+- [ ] 文档与黄金快照同步；所有公共 API 变更已同步修改 Core、Viewer、Headless、EcoNext.Tests 四处；本地提交并推送。
