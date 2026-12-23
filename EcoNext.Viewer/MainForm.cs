@@ -1,4 +1,4 @@
-using EcoNext.Ecology;
+﻿using EcoNext.Ecology;
 
 namespace EcoNext.Viewer;
 
@@ -269,7 +269,7 @@ public sealed class MainForm : Form
         if (_threeDimensional)
         {
             _boundWorld = _map.World;
-            _view3d.BindWorld(_map.World, _map.CenterSampleX, _map.CenterSampleY);
+            _view3d.BindWorld(_map.World, _map.CenterWorldX, _map.CenterWorldY);
             _view3d.Focus();
         }
     }
@@ -314,7 +314,7 @@ public sealed class MainForm : Form
             if (!ReferenceEquals(_boundWorld, _map.World))
             {
                 _boundWorld = _map.World;
-                _view3d.BindWorld(_map.World, _map.CenterSampleX, _map.CenterSampleY);
+                _view3d.BindWorld(_map.World, _map.CenterWorldX, _map.CenterWorldY);
             }
 
             _view3d.Visible = true;

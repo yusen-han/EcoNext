@@ -1,4 +1,4 @@
-# EcoNext 公共 API 参考
+﻿# EcoNext 公共 API 参考
 
 命名空间：`EcoNext`（模型/过程实现在 `EcoNext.Processes`，内部工具在 `EcoNext` 内部可见）。查看器命名空间 `EcoNext.Viewer`。
 
@@ -352,7 +352,7 @@ public interface IWorldStateStore
 - 剖面视图 `SectionProfileControl`：沿地图中心 X 轴截取（水平窗宽不超过一个模拟区），用 Direct2D + DirectWrite 绘制基岩/地层、土壤层、地下水位、地表水体、冠层与根系，悬停显示列信息；公开 `Bind(map)`、`RenderToBitmap()` 与 `HoverInfoChanged` 事件。
 - 地图控件 `TerrainMapControl` 使用 Direct2D HWND 渲染目标绘制瓦片、概览、矢量箭头、区块边界与标签，PNG 导出通过 Direct2D 内存 DC 目标离屏渲染。
 - 图层枚举 `MapLayer`：`SurfaceMaterial`、`Elevation`、`WaterDepth`、`Flow`、`Precipitation`、`Temperature`、`Evaporation`、`Pressure`、`Humidity`、`Wind`、`OceanCurrent`、`Tectonics`、`Volcanism`、`UndergroundDensity`、`OutputSamples`、`CompressionError` 以及近地表温度/GDD/光照/风暴露/土壤/植被图层（`NearSurfaceTemperature`…`VegetationTreeFraction`）。
-- 地图控件 `TerrainMapControl` 公开成员：属性 `Layer`、`SectionHeightMeters`、`DensityMinZ`、`DensityMaxZ`、`ShowChunkBoundaries`、`Seed`；方法 `LoadWorld(seed, voxelSizeMeters = 16, geologicalTimeYears = 1_000_000, species = null)`、`ResetView()`、`ZoomBy(factor)`、`PanBySamples(dx, dy)`、`RenderToBitmap()`；事件 `StatusChanged`、`ViewportChanged`。
+- 地图控件 `TerrainMapControl` 公开成员：属性 `Layer`、`SectionHeightMeters`、`DensityMinZ`、`DensityMaxZ`、`ShowChunkBoundaries`、`Seed`；方法 `LoadWorld(seed, voxelSizeMeters = 16, geologicalTimeYears = 1_000_000, species = null)`、`ResetView()`、`ZoomBy(factor)`、`PanByMeters(dx, dy)`、`RenderToBitmap()`；事件 `StatusChanged`、`ViewportChanged`。
 - Viewer 仅在自身项目引用 Silk.NET 2.23.0（`Direct3D11`、`Direct2D`、`Direct3D.Compilers`、`DXGI`，MIT；DirectWrite 类型随 `Silk.NET.Direct2D` 提供）；核心库保持零第三方依赖。
 
 ### Headless 参数
@@ -365,7 +365,7 @@ public interface IWorldStateStore
 | `--seeds` | — | 逗号分隔的多种子批量截图（输出路径含 `{seed}` 时替换，否则自动追加 `-seedN`） |
 | `--export-obj` | — | 导出 Marching Cubes 网格到 OBJ（`--chunkX/--chunkY/--chunkZ/--objRadius` 指定区块与半径，`chunkZ` 省略时取地表附近） |
 | `--centerX` / `--centerY` | `64` | 视口中心全局采样坐标 |
-| `--scale` | `6` | px/体素，`< 1` 使用宏观概览 |
+| `--scale` | `6` | px/米（Headless 截图用），`< 1` 使用宏观概览 |
 | `--width` / `--height` | `1306` / `800` | 输出尺寸 |
 | `--section` | `4096` | 材料图层截面高度（米） |
 | `--densityMin` / `--densityMax` | `-200` / `100` | 地下密度统计区间（米） |

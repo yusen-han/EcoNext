@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -147,7 +147,7 @@ public sealed unsafe class Terrain3DControl : Control
     }
 
     /// <summary>切换 2D/3D 或重新生成世界后调用，将 3D 视图绑定到指定世界并以给定采样坐标为中心。</summary>
-    public void BindWorld(TerrainWorld? world, double centerSampleX, double centerSampleY)
+    public void BindWorld(TerrainWorld? world, double centerWorldX, double centerWorldY)
     {
         _sceneCts?.Cancel();
         _pendingKey = null;
@@ -160,8 +160,8 @@ public sealed unsafe class Terrain3DControl : Control
             return;
         }
 
-        _targetX = centerSampleX * world.Definition.VoxelSizeMeters;
-        _targetY = centerSampleY * world.Definition.VoxelSizeMeters;
+        _targetX = centerWorldX;
+        _targetY = centerWorldY;
         _targetZ = 0;
         var coverage = (2 * ResolveMeshRadius(world) + 1) * WorldDefinition.ChunkPhysicalSizeMeters;
         _distance = Math.Clamp(Math.Max(1200, coverage * 0.9), 1200, MaxDistance);

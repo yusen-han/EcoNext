@@ -1,4 +1,4 @@
-using EcoNext.Ecology;
+﻿using EcoNext.Ecology;
 
 namespace EcoNext.Viewer;
 
@@ -153,17 +153,16 @@ public sealed class SectionProfileControl : Control
         if (plotWidth < 8 || plotHeight < 8) return;
 
         var voxel = world.Definition.VoxelSizeMeters;
-        var centerWorldX = map.CenterSampleX * voxel;
-        var centerWorldY = map.CenterSampleY * voxel;
+        var centerWorldX = map.CenterWorldX;
+        var centerWorldY = map.CenterWorldY;
         // 剖面沿 X 轴居中截取，水平窗宽不超过一个模拟区（避免缩远时一次性求解过多区域）。
-        var visibleSpan = plotWidth / Math.Max(1e-6, map.PixelsPerSample) * voxel;
+        var visibleSpan = plotWidth / Math.Max(1e-6, map.PixelsPerMeter);
         var span = Math.Min(visibleSpan, world.Definition.Settings.RegionSizeMeters);
         var windowLeft = centerWorldX - span * 0.5;
         var stride = Math.Max(1, (int)Math.Ceiling(plotWidth / (double)MaxColumns));
         var columnCount = (plotWidth + stride - 1) / stride;
         var columns = new Column[columnCount];
-        var centerY = map.CenterSampleY;
-        var sampleY = Math.Round(centerY);
+        var sampleY = Math.Round(centerWorldY / voxel);
 
         double minY = double.MaxValue, maxY = double.MinValue;
         for (var c = 0; c < columnCount; c++)
@@ -307,7 +306,7 @@ public sealed class SectionProfileControl : Control
         }
 
         // 标题。
-        var worldY = centerY * voxel;
+        var worldY = sampleY * voxel;
         surface.DrawText(
             $"垂直剖面（沿 X 轴 · Y = {worldY / 1000.0:0.00} km · 水平 {span / 1000.0:0.00} km · 纵向 {verticalSpan:0.#} m）",
             plotLeft, 2f, Color.FromArgb(232, 236, 244), 12f, true);
@@ -400,12 +399,12 @@ public sealed class SectionProfileControl : Control
             location.Y > ClientSize.Height - BottomMargin) return;
         var plotWidth = Math.Max(1, plotRight - plotLeft);
         var voxel = world.Definition.VoxelSizeMeters;
-        var visibleSpan = plotWidth / Math.Max(1e-6, map.PixelsPerSample) * voxel;
+        var visibleSpan = plotWidth / Math.Max(1e-6, map.PixelsPerMeter);
         var span = Math.Min(visibleSpan, world.Definition.Settings.RegionSizeMeters);
-        var centerWorldX = map.CenterSampleX * voxel;
+        var centerWorldX = map.CenterWorldX;
         var worldX = centerWorldX - span * 0.5 + (location.X - plotLeft) / (double)plotWidth * span;
         var sampleX = worldX / voxel;
-        var sampleY = Math.Round(map.CenterSampleY);
+        var sampleY = Math.Round(map.CenterWorldY / voxel);
         var terrain = world.Sampler.Sample(sampleX, sampleY);
         var vegetation = world.Vegetation is null
             ? VegetationSample.Empty

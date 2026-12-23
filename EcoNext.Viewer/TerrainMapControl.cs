@@ -10,7 +10,13 @@ namespace EcoNext.Viewer;
 /// <summary>俯视正交投影地图控件：滚轮缩放、左键拖动平移，区块/标量瓦片按需异步生成，低倍缩放时使用宏观概览。</summary>
 public sealed class TerrainMapControl : Control
 {
-    private const double ReferenceVoxelSizeMeters = 16.0;
+    private const double ChunkMeters = WorldDefinition.ChunkPhysicalSizeMeters;
+    private const double MinPixelsPerMeter = 0.02;
+    private const double MaxPixelsPerMeter = 1024.0;
+    private const double MinTilePixels = 4.0;
+    // 视口内可见区块体素总数或区块数超过预算时改用宏观概览，避免细精度下缩远触发大量区块构建。
+    private const double VisibleTileVoxelBudget = 32_000_000;
+    private const int MaxVisibleTiles = 4096;
     private const int MaxOverviewCells = 80000;
     private const int VectorSpacing = 56;
 
@@ -28,17 +34,16 @@ public sealed class TerrainMapControl : Control
     private CancellationTokenSource? _layerSession;
     private SemaphoreSlim? _gate;
     private int _chunkSize = 64;
-    private int _defaultCenter = 64;
 
     private MapLayer _layer = MapLayer.SurfaceMaterial;
     private OverviewImage? _overview;
     private (MapLayer Layer, int X0, int Y0, int Cols, int Rows, int Step)? _overviewKey;
     private CancellationTokenSource? _overviewCts;
 
-    // 视口中心对应的全局采样坐标，以及每个采样占用的屏幕像素数。
-    private double _centerX = 64;
-    private double _centerY = 64;
-    private double _scale = 6;
+    // 视口中心的世界坐标（米）与每米占用的屏幕像素数（px/m），视图与精度解耦。
+    private double _centerX = 2048;
+    private double _centerY = 2048;
+    private double _scale = 20;
     private double _sectionHeightMeters = 4096;
     private double _densityMinZ = -200;
     private double _densityMaxZ = 100;
@@ -71,9 +76,12 @@ public sealed class TerrainMapControl : Control
     /// <summary>当前世界实例，供 3D 视图共享使用。</summary>
     internal TerrainWorld? World => _world;
 
-    internal double CenterSampleX => _centerX;
-    internal double CenterSampleY => _centerY;
-    internal double PixelsPerSample => _scale;
+    /// <summary>视口中心的世界 X 坐标（米）。</summary>
+    internal double CenterWorldX => _centerX;
+    /// <summary>视口中心的世界 Y 坐标（米）。</summary>
+    internal double CenterWorldY => _centerY;
+    /// <summary>当前缩放（每米对应的屏幕像素数）。</summary>
+    internal double PixelsPerMeter => _scale;
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public MapLayer Layer
@@ -154,6 +162,10 @@ public sealed class TerrainMapControl : Control
         IReadOnlyList<EcoNext.Ecology.PlantSpecies>? species = null)
     {
         Seed = seed;
+        var hadWorld = _world is not null;
+        var previousCenterX = _centerX;
+        var previousCenterY = _centerY;
+        var previousScale = _scale;
         _session?.Cancel();
         _layerSession?.Cancel();
         _overviewCts?.Cancel();
@@ -174,7 +186,7 @@ public sealed class TerrainMapControl : Control
         // 细精度单区块构建内部已按列用满 CPU，多区块并发只会造成超订阅与内存倍增，故串行并限制区块缓存容量。
         var chunkSamples = (int)Math.Round(WorldDefinition.ChunkPhysicalSizeMeters / voxelSizeMeters);
         var perChunkBytes = Math.Pow(chunkSamples + 2, 3) * 10.0;
-        var fineChunk = chunkSamples >= 64;
+        var fineChunk = chunkSamples >= 128;
         var chunkConcurrency = fineChunk
             ? 1
             : Math.Clamp(Math.Max(2, System.Environment.ProcessorCount), 1,
@@ -196,12 +208,23 @@ public sealed class TerrainMapControl : Control
         _world.SetVegetation(species ?? EcoNext.Ecology.ExampleSpeciesPool.Create());
         VoxelSizeMeters = _world.Definition.VoxelSizeMeters;
         _chunkSize = _world.Definition.SamplesPerChunk;
-        _defaultCenter = (int)Math.Round(_world.Definition.RegionPhysicalSizeMeters * 0.5 / VoxelSizeMeters);
         _gate = new SemaphoreSlim(_tileGateCount, _tileGateCount);
         _session = new CancellationTokenSource();
         _layerSession = CancellationTokenSource.CreateLinkedTokenSource(_session.Token);
 
-        ResetView();
+        if (hadWorld)
+        {
+            // 米制视图：切换精度/种子/时间时保持同一物理视口（中心与 px/m 不变）。
+            _centerX = previousCenterX;
+            _centerY = previousCenterY;
+            _scale = Math.Clamp(previousScale, MinPixelsPerMeter, MaxPixelsPerMeter);
+            Invalidate();
+        }
+        else
+        {
+            ResetView();
+        }
+
         UpdateStatus();
     }
 
@@ -228,16 +251,18 @@ public sealed class TerrainMapControl : Control
 
     public void ResetView()
     {
-        _centerX = _defaultCenter;
-        _centerY = _defaultCenter;
-        _scale = 6 * ReferenceVoxelSizeMeters / VoxelSizeMeters;
+        // 默认视口固定显示一个 64 m 区块，与体素精度无关；视口越宽横向覆盖越多。
+        _centerX = _world?.Definition.RegionPhysicalSizeMeters * 0.5 ?? 2048;
+        _centerY = _centerX;
+        _scale = Math.Clamp(Math.Max(Width, 320) / ChunkMeters, MinPixelsPerMeter, MaxPixelsPerMeter);
         Invalidate();
         UpdateStatus();
     }
 
     public void ZoomBy(double factor) => ZoomAt(new Point(Width / 2, Height / 2), factor);
 
-    public void PanBySamples(double deltaX, double deltaY)
+    /// <summary>按世界米平移视口。</summary>
+    public void PanByMeters(double deltaX, double deltaY)
     {
         _centerX += deltaX;
         _centerY += deltaY;
@@ -350,15 +375,14 @@ public sealed class TerrainMapControl : Control
         if (world is null || layerSession is null) return;
         var cancellationToken = layerSession.Token;
 
-        var size = _chunkSize;
-        var (left, top) = ScreenToSample(0, 0);
-        var (right, bottom) = ScreenToSample(width, height);
-        var tileX0 = (int)Math.Floor(left / size);
-        var tileX1 = (int)Math.Floor(right / size);
-        var tileY0 = (int)Math.Floor(top / size);
-        var tileY1 = (int)Math.Floor(bottom / size);
+        var (left, top) = ScreenToWorld(0, 0);
+        var (right, bottom) = ScreenToWorld(width, height);
+        var tileX0 = (int)Math.Floor(left / ChunkMeters);
+        var tileX1 = (int)Math.Floor(right / ChunkMeters);
+        var tileY0 = (int)Math.Floor(top / ChunkMeters);
+        var tileY1 = (int)Math.Floor(bottom / ChunkMeters);
 
-        if (_scale < (0.5 * ReferenceVoxelSizeMeters / VoxelSizeMeters))
+        if (ShouldUseOverview(tileX0, tileX1, tileY0, tileY1))
             PaintOverview(surface, world, cancellationToken, tileX0, tileX1, tileY0, tileY1);
         else
         {
@@ -368,59 +392,99 @@ public sealed class TerrainMapControl : Control
 
         if (MapLayers.IsVector(_layer)) DrawVectors(surface, world, width, height);
         if (_showChunkBoundaries) DrawChunkBoundaries(surface, width, height);
+        DrawScaleBar(surface, width, height);
+    }
+
+    private bool ShouldUseOverview(int tileX0, int tileX1, int tileY0, int tileY1)
+    {
+        var size = _chunkSize;
+        var tilePixels = _scale * ChunkMeters;
+        var visibleTiles = (long)(tileX1 - tileX0 + 1) * (tileY1 - tileY0 + 1);
+        var tileVoxels = (long)size * size * size;
+        return tilePixels < MinTilePixels || visibleTiles > MaxVisibleTiles ||
+               visibleTiles * tileVoxels > VisibleTileVoxelBudget;
+    }
+
+    /// <summary>绘制米制比例尺：取 1/2/5×10ⁿ 米的整长度，长度约为视口宽度的 12%。</summary>
+    private void DrawScaleBar(D2DSurface surface, int width, int height)
+    {
+        if (_world is null || !(_scale > 0)) return;
+        var targetPixels = Math.Clamp(width * 0.12, 70.0, 160.0);
+        var meters = NiceLength(targetPixels / _scale);
+        var pixels = (float)(meters * _scale);
+        var x0 = 16f;
+        var y = height - 18f;
+        var color = Color.FromArgb(235, 240, 246, 250);
+        surface.DrawLine(x0, y, x0 + pixels, y, color, 2f);
+        surface.DrawLine(x0, y - 5, x0, y + 5, color, 2f);
+        surface.DrawLine(x0 + pixels, y - 5, x0 + pixels, y + 5, color, 2f);
+        var label = meters >= 1000 ? $"{meters / 1000:0.###} km"
+            : meters >= 1 ? $"{meters:0.###} m" : $"{meters * 100:0.#} cm";
+        surface.DrawText(label, x0, y - 22, color, 12f, true);
+    }
+
+    private static double NiceLength(double meters)
+    {
+        if (!(meters > 0)) return 1;
+        var exponent = Math.Floor(Math.Log10(meters));
+        var power = Math.Pow(10, exponent);
+        var mantissa = meters / power;
+        var nice = mantissa >= 5 ? 5 : mantissa >= 2 ? 2 : 1;
+        return nice * power;
     }
 
     private void DrawChunkBoundaries(D2DSurface surface, int width, int height)
     {
         var size = _chunkSize;
-        var spacing = size * _scale;
+        var spacing = ChunkMeters * _scale;
         if (spacing < 5) return;
-        var (left, top) = ScreenToSample(0, 0);
-        var (right, bottom) = ScreenToSample(width, height);
-        var tileX0 = (int)Math.Floor(left / size) - 1;
-        var tileX1 = (int)Math.Floor(right / size) + 1;
-        var tileY0 = (int)Math.Floor(top / size) - 1;
-        var tileY1 = (int)Math.Floor(bottom / size) + 1;
+        var (left, top) = ScreenToWorld(0, 0);
+        var (right, bottom) = ScreenToWorld(width, height);
+        var tileX0 = (int)Math.Floor(left / ChunkMeters) - 1;
+        var tileX1 = (int)Math.Floor(right / ChunkMeters) + 1;
+        var tileY0 = (int)Math.Floor(top / ChunkMeters) - 1;
+        var tileY1 = (int)Math.Floor(bottom / ChunkMeters) + 1;
         var gridColor = Color.FromArgb(110, 235, 240, 250);
         for (var tx = tileX0; tx <= tileX1; tx++)
         {
-            var x = SampleToScreen(tx * (double)size, 0).X;
+            var x = WorldToScreen(tx * ChunkMeters, 0).X;
             surface.DrawLine(x, 0, x, height, gridColor, 1f, D2DStroke.Dot);
         }
 
         for (var ty = tileY0; ty <= tileY1; ty++)
         {
-            var y = SampleToScreen(0, ty * (double)size).Y;
+            var y = WorldToScreen(0, ty * ChunkMeters).Y;
             surface.DrawLine(0, y, width, y, gridColor, 1f, D2DStroke.Dot);
         }
 
         int selectedX, selectedY;
         if (_mousePosition is { } mouse)
         {
-            var (sampleX, sampleY) = ScreenToSample(mouse.X, mouse.Y);
-            selectedX = (int)Math.Floor(sampleX / size);
-            selectedY = (int)Math.Floor(sampleY / size);
+            var (worldX, worldY) = ScreenToWorld(mouse.X, mouse.Y);
+            selectedX = (int)Math.Floor(worldX / ChunkMeters);
+            selectedY = (int)Math.Floor(worldY / ChunkMeters);
         }
         else
         {
-            selectedX = (int)Math.Floor(_centerX / size);
-            selectedY = (int)Math.Floor(_centerY / size);
+            selectedX = (int)Math.Floor(_centerX / ChunkMeters);
+            selectedY = (int)Math.Floor(_centerY / ChunkMeters);
         }
 
-        // 单区块核心范围与四周 1 体素 halo 范围。
-        var coreLeft = SampleToScreen(selectedX * (double)size, 0);
-        var coreRight = SampleToScreen((selectedX + 1) * (double)size, 0);
-        var coreTop = SampleToScreen(0, selectedY * (double)size);
-        var coreBottom = SampleToScreen(0, (selectedY + 1) * (double)size);
-        var haloLeft = SampleToScreen(selectedX * (double)size - 1, 0);
-        var haloRight = SampleToScreen((selectedX + 1) * (double)size + 1, 0);
-        var haloTop = SampleToScreen(0, selectedY * (double)size - 1);
-        var haloBottom = SampleToScreen(0, (selectedY + 1) * (double)size + 1);
+        // 单区块核心范围与四周 1 体素 halo 范围（halo 宽度即当前体素尺寸）。
+        var halo = VoxelSizeMeters;
+        var coreLeft = WorldToScreen(selectedX * ChunkMeters, 0);
+        var coreRight = WorldToScreen((selectedX + 1) * ChunkMeters, 0);
+        var coreTop = WorldToScreen(0, selectedY * ChunkMeters);
+        var coreBottom = WorldToScreen(0, (selectedY + 1) * ChunkMeters);
+        var haloLeft = WorldToScreen(selectedX * ChunkMeters - halo, 0);
+        var haloRight = WorldToScreen((selectedX + 1) * ChunkMeters + halo, 0);
+        var haloTop = WorldToScreen(0, selectedY * ChunkMeters - halo);
+        var haloBottom = WorldToScreen(0, (selectedY + 1) * ChunkMeters + halo);
         surface.DrawRectangle(haloLeft.X, haloTop.Y, haloRight.X - haloLeft.X, haloBottom.Y - haloTop.Y,
             Color.FromArgb(220, 255, 196, 64), 2f, D2DStroke.Dash);
         surface.DrawRectangle(coreLeft.X, coreTop.Y, coreRight.X - coreLeft.X, coreBottom.Y - coreTop.Y,
             Color.FromArgb(235, 120, 230, 255), 2f);
-        var label = $"区块 ({selectedX}, {selectedY}) · 核心 {size}³ · halo 1 体素";
+        var label = $"区块 ({selectedX}, {selectedY}) · 核心 {size}³ · halo 1 体素（{halo:0.###} m）";
         var textX = Math.Clamp(coreLeft.X + 4, 4, Math.Max(4, width - 260));
         var textY = Math.Clamp(coreTop.Y + 4, 4, Math.Max(4, height - 20));
         surface.DrawText(label, textX, textY, Color.FromArgb(240, 245, 250, 255), 12f, true);
@@ -432,14 +496,16 @@ public sealed class TerrainMapControl : Control
     {
         var session = _session?.Token ?? CancellationToken.None;
         if (session.IsCancellationRequested) return;
-        var size = _chunkSize;
-        var regionSamples = world.Definition.RegionSize;
-        if (regionSamples <= 0) return;
-        var rx0 = (int)Math.Floor(tileX0 * (double)size / regionSamples) - 1;
-        var rx1 = (int)Math.Floor((tileX1 + 1) * (double)size / regionSamples) + 1;
-        var ry0 = (int)Math.Floor(tileY0 * (double)size / regionSamples) - 1;
-        var ry1 = (int)Math.Floor((tileY1 + 1) * (double)size / regionSamples) + 1;
+        var definition = world.Definition;
+        var regionMeters = definition.RegionPhysicalSizeMeters;
+        if (regionMeters <= 0) return;
+        var chunksPerRegion = Math.Max(1, regionMeters / ChunkMeters);
+        var rx0 = (int)Math.Floor(tileX0 / chunksPerRegion) - 1;
+        var rx1 = (int)Math.Floor((tileX1 + 1) / chunksPerRegion) + 1;
+        var ry0 = (int)Math.Floor(tileY0 / chunksPerRegion) - 1;
+        var ry1 = (int)Math.Floor((tileY1 + 1) / chunksPerRegion) + 1;
         var maxRegions = Math.Max(9, System.Environment.ProcessorCount);
+        var voxel = definition.VoxelSizeMeters;
         var launched = 0;
         lock (_warmLock)
         {
@@ -447,14 +513,14 @@ public sealed class TerrainMapControl : Control
             for (var rx = rx0; rx <= rx1 && launched < maxRegions; rx++)
             {
                 if (!_warmedRegions.Add((rx, ry))) continue;
-                var globalX = (long)rx * regionSamples;
-                var globalY = (long)ry * regionSamples;
+                var sampleX = (rx + 0.5) * regionMeters / voxel;
+                var sampleY = (ry + 0.5) * regionMeters / voxel;
                 launched++;
                 _ = Task.Run(() =>
                 {
                     try
                     {
-                        world.Sampler.Sample(globalX, globalY);
+                        world.Sampler.Sample(sampleX, sampleY);
                     }
                     catch (OperationCanceledException)
                     {
@@ -479,12 +545,12 @@ public sealed class TerrainMapControl : Control
         {
             if (_tiles.TryGetValue((tx, ty), out var tile))
             {
-                var origin = SampleToScreen(tx * (double)size, ty * (double)size);
+                var origin = WorldToScreen(tx * ChunkMeters, ty * ChunkMeters);
                 var destLeft = (int)Math.Round(origin.X);
                 var destTop = (int)Math.Round(origin.Y);
                 // 精确按整数像素对齐瓦片边界，避免相邻瓦片重叠 1 像素产生竖直接缝。
-                var destRight = (int)Math.Round(origin.X + size * _scale);
-                var destBottom = (int)Math.Round(origin.Y + size * _scale);
+                var destRight = (int)Math.Round(origin.X + ChunkMeters * _scale);
+                var destBottom = (int)Math.Round(origin.Y + ChunkMeters * _scale);
                 surface.DrawBitmap(tile.Bitmap, destLeft, destTop, destRight - destLeft, destBottom - destTop);
             }
             else if (!_pending.ContainsKey((tx, ty)) && !_failed.ContainsKey((tx, ty)))
@@ -509,10 +575,10 @@ public sealed class TerrainMapControl : Control
         var budget = _maxPendingRequests - _pending.Count;
         if (budget <= 0) return;
 
-        var (left, top) = ScreenToSample(0, 0);
-        var (right, bottom) = ScreenToSample(Width, Height);
-        var viewCenterTileX = (left + right) * 0.5 / size;
-        var viewCenterTileY = (top + bottom) * 0.5 / size;
+        var (left, top) = ScreenToWorld(0, 0);
+        var (right, bottom) = ScreenToWorld(Width, Height);
+        var viewCenterTileX = (left + right) * 0.5 / ChunkMeters;
+        var viewCenterTileY = (top + bottom) * 0.5 / ChunkMeters;
         missing.Sort((a, b) =>
         {
             var da = (a.X + 0.5 - viewCenterTileX) * (a.X + 0.5 - viewCenterTileX) +
@@ -528,7 +594,6 @@ public sealed class TerrainMapControl : Control
     private void PaintOverview(D2DSurface surface, TerrainWorld world, CancellationToken cancellationToken,
         int tileX0, int tileX1, int tileY0, int tileY1)
     {
-        var size = _chunkSize;
         var layer = _layer;
         var visibleCols = tileX1 - tileX0 + 1;
         var visibleRows = tileY1 - tileY0 + 1;
@@ -557,11 +622,11 @@ public sealed class TerrainMapControl : Control
 
         if (_overview is { } existing && existing.Layer == layer && existing.Step == step)
         {
-            var origin = SampleToScreen(existing.CellX0 * (double)size, existing.CellY0 * (double)size);
+            var origin = WorldToScreen(existing.CellX0 * ChunkMeters, existing.CellY0 * ChunkMeters);
             var destLeft = (int)Math.Round(origin.X);
             var destTop = (int)Math.Round(origin.Y);
-            var destRight = (int)Math.Round(origin.X + existing.Cols * (double)size * existing.Step * _scale);
-            var destBottom = (int)Math.Round(origin.Y + existing.Rows * (double)size * existing.Step * _scale);
+            var destRight = (int)Math.Round(origin.X + existing.Cols * ChunkMeters * existing.Step * _scale);
+            var destBottom = (int)Math.Round(origin.Y + existing.Rows * ChunkMeters * existing.Step * _scale);
             surface.DrawBitmap(existing.Bitmap, destLeft, destTop, destRight - destLeft, destBottom - destTop);
             if (tileX0 >= existing.CellX0 && tileY0 >= existing.CellY0 &&
                 tileX1 < existing.CellX0 + existing.Cols * existing.Step &&
@@ -577,26 +642,25 @@ public sealed class TerrainMapControl : Control
         var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _overviewCts = cts;
         var token = cts.Token;
-        _ = Task.Run(() => RenderOverview(world, layer, cellX0, cellY0, requestCols, requestRows, size, step, token),
+        _ = Task.Run(() => RenderOverview(world, layer, cellX0, cellY0, requestCols, requestRows, step, token),
             CancellationToken.None);
     }
 
     private void RenderOverview(TerrainWorld world, MapLayer layer, int cellX0, int cellY0, int cols, int rows,
-        int cellSize, int step, CancellationToken token)
+        int step, CancellationToken token)
     {
         try
         {
-            var definition = world.Definition;
             var pixels = new int[cols * rows];
-            var span = (long)cellSize * step;
-            var half = span / 2;
+            var span = step * ChunkMeters;
+            var half = span * 0.5;
             for (var j = 0; j < rows; j++)
             {
                 token.ThrowIfCancellationRequested();
-                var worldY = definition.GetWorldY((long)cellY0 * cellSize + (long)j * span + half);
+                var worldY = cellY0 * ChunkMeters + j * span + half;
                 for (var i = 0; i < cols; i++)
                 {
-                    var worldX = definition.GetWorldX((long)cellX0 * cellSize + (long)i * span + half);
+                    var worldX = cellX0 * ChunkMeters + i * span + half;
                     var color = OverviewSampler.SampleColor(world, layer, worldX, worldY, _densityMinZ, _densityMaxZ);
                     pixels[i + j * cols] = color.R << 16 | color.G << 8 | color.B;
                 }
@@ -746,9 +810,7 @@ public sealed class TerrainMapControl : Control
         for (var screenY = VectorSpacing / 2; screenY < height; screenY += VectorSpacing)
         for (var screenX = VectorSpacing / 2; screenX < width; screenX += VectorSpacing)
         {
-            var (sampleX, sampleY) = ScreenToSample(screenX, screenY);
-            var worldX = world.Definition.GetWorldX((long)Math.Floor(sampleX));
-            var worldY = world.Definition.GetWorldY((long)Math.Floor(sampleY));
+            var (worldX, worldY) = ScreenToWorld(screenX, screenY);
             Vector2 vector;
             if (layer == MapLayer.Wind)
             {
@@ -784,20 +846,19 @@ public sealed class TerrainMapControl : Control
         }
     }
 
-    private PointF SampleToScreen(double sampleX, double sampleY) => new(
-        (float)((sampleX - _centerX) * _scale + Width / 2.0),
-        (float)((sampleY - _centerY) * _scale + Height / 2.0));
+    private PointF WorldToScreen(double worldX, double worldY) => new(
+        (float)((worldX - _centerX) * _scale + Width / 2.0),
+        (float)((worldY - _centerY) * _scale + Height / 2.0));
 
-    private (double X, double Y) ScreenToSample(double screenX, double screenY) => (
+    private (double X, double Y) ScreenToWorld(double screenX, double screenY) => (
         _centerX + (screenX - Width / 2.0) / _scale,
         _centerY + (screenY - Height / 2.0) / _scale);
 
     private void ZoomAt(Point location, double factor)
     {
-        var (beforeX, beforeY) = ScreenToSample(location.X, location.Y);
-        var scaleFactor = ReferenceVoxelSizeMeters / VoxelSizeMeters;
-        _scale = Math.Clamp(_scale * factor, 0.0625 * scaleFactor, 64.0 * scaleFactor);
-        var (afterX, afterY) = ScreenToSample(location.X, location.Y);
+        var (beforeX, beforeY) = ScreenToWorld(location.X, location.Y);
+        _scale = Math.Clamp(_scale * factor, MinPixelsPerMeter, MaxPixelsPerMeter);
+        var (afterX, afterY) = ScreenToWorld(location.X, location.Y);
         _centerX += beforeX - afterX;
         _centerY += beforeY - afterY;
         Invalidate();
@@ -888,8 +949,13 @@ public sealed class TerrainMapControl : Control
         if (world is null) return;
         var settings = world.Definition.Settings;
         var size = _chunkSize;
+        var voxel = world.Definition.VoxelSizeMeters;
         var layer = _layer;
-        var overview = _scale < (0.5 * ReferenceVoxelSizeMeters / VoxelSizeMeters);
+        var (viewLeft, viewTop) = ScreenToWorld(0, 0);
+        var (viewRight, viewBottom) = ScreenToWorld(Width, Height);
+        var overview = ShouldUseOverview(
+            (int)Math.Floor(viewLeft / ChunkMeters), (int)Math.Floor(viewRight / ChunkMeters),
+            (int)Math.Floor(viewTop / ChunkMeters), (int)Math.Floor(viewBottom / ChunkMeters));
 
         var parts = new List<string> { MapLayers.DisplayName(layer) };
         if (layer == MapLayer.SurfaceMaterial && _sectionHeightMeters < settings.MaximumElevationMeters - 1)
@@ -898,27 +964,19 @@ public sealed class TerrainMapControl : Control
             parts.Add($"区间 {_densityMinZ:0}~{_densityMaxZ:0} m");
         if (_mousePosition is { } mouse)
         {
-            var (sampleX, sampleY) = ScreenToSample(mouse.X, mouse.Y);
-            var globalX = (long)Math.Floor(sampleX);
-            var globalY = (long)Math.Floor(sampleY);
-            var tileX = (int)Math.Floor(globalX / (double)size);
-            var tileY = (int)Math.Floor(globalY / (double)size);
-            var localX = (int)(globalX - tileX * (long)size);
-            var localY = (int)(globalY - tileY * (long)size);
-            parts.Add($"采样 ({globalX}, {globalY})");
-            parts.Add($"世界 ({globalX * world.Definition.VoxelSizeMeters / 1000.0:0.00}, {globalY * world.Definition.VoxelSizeMeters / 1000.0:0.00}) km");
+            var (worldX, worldY) = ScreenToWorld(mouse.X, mouse.Y);
+            var sampleX = (long)Math.Floor(worldX / voxel);
+            var sampleY = (long)Math.Floor(worldY / voxel);
+            var tileX = (int)Math.Floor(worldX / ChunkMeters);
+            var tileY = (int)Math.Floor(worldY / ChunkMeters);
+            var localX = (int)Math.Clamp(sampleX - tileX * (long)size, 0, size - 1);
+            var localY = (int)Math.Clamp(sampleY - tileY * (long)size, 0, size - 1);
+            parts.Add($"世界 ({worldX:0.00}, {worldY:0.00}) m");
+            parts.Add($"采样 ({sampleX}, {sampleY})");
 
-            if (overview)
+            if (overview || MapLayers.IsVector(layer) || MapLayers.IsAnalyticTile(layer))
             {
-                parts.Add(OverviewSampler.FormatAnalytic(world, layer,
-                    globalX * world.Definition.VoxelSizeMeters, globalY * world.Definition.VoxelSizeMeters,
-                    _densityMinZ, _densityMaxZ));
-            }
-            else if (MapLayers.IsVector(layer) || MapLayers.IsAnalyticTile(layer))
-            {
-                parts.Add(OverviewSampler.FormatAnalytic(world, layer,
-                    globalX * world.Definition.VoxelSizeMeters, globalY * world.Definition.VoxelSizeMeters,
-                    _densityMinZ, _densityMaxZ));
+                parts.Add(OverviewSampler.FormatAnalytic(world, layer, worldX, worldY, _densityMinZ, _densityMaxZ));
             }
             else if (_tiles.TryGetValue((tileX, tileY), out var tile))
             {
@@ -960,11 +1018,11 @@ public sealed class TerrainMapControl : Control
 
         if (overview)
         {
-            parts.Add($"宏观概览（缩放 {_scale:0.###} px/体素，放大到 ≥{(0.5 * ReferenceVoxelSizeMeters / VoxelSizeMeters):0.##} 查看精细数据）");
+            parts.Add($"宏观概览（缩放 {_scale:0.####} px/m，1 px = {1 / _scale:0.###} m，放大查看精细数据）");
         }
         else
         {
-            parts.Add($"缩放 {_scale:0.##} px/体素");
+            parts.Add($"缩放 {_scale:0.###} px/m（1 px = {1 / _scale:0.####} m）");
             parts.Add($"已加载 {_tiles.Count} 块 · 生成中 {_pending.Count}");
             if (!_failed.IsEmpty) parts.Add($"失败 {_failed.Count} 块");
         }
