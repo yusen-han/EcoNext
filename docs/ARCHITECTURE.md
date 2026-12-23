@@ -220,7 +220,7 @@
 
 `EcoNext.Headless` 仅引用核心库；`EcoNext.Viewer` 引用核心库，并仅在自身项目引用 Silk.NET 2.23.0（`Direct3D11`、`Direct2D`、`Direct3D.Compilers`、`DXGI`，MIT）获取 GPU 渲染能力，不反向影响类库：
 
-- `TerrainMapControl`：WinForms 控件，米制视图：维护视口中心（世界米）与缩放（px/m），左下角绘制米制比例尺。视口内按 64 m 区块异步生成 `TerrainTile`，用信号量限制并发，按到视口中心的距离优先请求；可见区块数/体素量超预算或单区块小于 4 像素时改用 `OverviewSampler` 直接采样解析模型生成宏观概览。绘制使用 Direct2D HWND RenderTarget（`D2DSurface` 封装 COM 资源、DirectWrite 文本、位图上传缓存与 `Bitmap` 导出）；PNG 导出使用内存 DC RenderTarget。
+- `TerrainMapControl`：WinForms 控件，米制视图：维护视口中心（世界米）与缩放（px/m），左下角绘制米制比例尺。视口内按 64 m 区块异步生成 `TerrainTile`，用信号量限制并发，按到视口中心的距离优先请求；可见区块数/体素量超预算或单区块小于 2 像素时改用 `OverviewSampler` 直接采样解析模型生成宏观概览。绘制使用 Direct2D HWND RenderTarget（`D2DSurface` 封装 COM 资源、DirectWrite 文本、位图上传缓存与 `Bitmap` 导出）；PNG 导出使用内存 DC RenderTarget。
 - `TerrainTileBuilder`：对区块列的所有 Z 区块做俯视扫描，生成材料/标量/地下密度位图；光照使用含外圈 1 像素的连续高程场以避免瓦片接缝。
 - `MapLayers`：图层名称、图例、数值格式化、色带插值与板块着色。
 - `Terrain3DControl`：按相机目标所在区块列采样四角地表高程确定垂直区块范围，调用 `TerrainWorld.GenerateMeshAsync` 并行提取 Marching Cubes 网格并合并为 GPU 顶点/索引缓冲；网格半径由 `MeshRadiusChunks` 控制（0 自动：按体素精度与网格预算选择，固定值 1..32 区块），`BindWorld` 按覆盖范围适配默认视距；Direct3D 11 设备与交换链渲染（HLSL 编译着色器、常量缓冲、深度缓冲、无背面剔除双面绘制、距离雾、线框模式），支持离屏纹理读回导出 PNG。

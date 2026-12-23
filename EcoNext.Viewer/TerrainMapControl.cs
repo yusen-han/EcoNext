@@ -13,10 +13,10 @@ public sealed class TerrainMapControl : Control
     private const double ChunkMeters = WorldDefinition.ChunkPhysicalSizeMeters;
     private const double MinPixelsPerMeter = 0.02;
     private const double MaxPixelsPerMeter = 1024.0;
-    private const double MinTilePixels = 4.0;
+    private const double MinTilePixels = 2.0;
     // 视口内可见区块体素总数或区块数超过预算时改用宏观概览，避免细精度下缩远触发大量区块构建。
-    private const double VisibleTileVoxelBudget = 32_000_000;
-    private const int MaxVisibleTiles = 4096;
+    private const double VisibleTileVoxelBudget = 128_000_000;
+    private const int MaxVisibleTiles = 16384;
     private const int MaxOverviewCells = 80000;
     private const int VectorSpacing = 56;
 
