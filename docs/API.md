@@ -365,7 +365,7 @@ public interface IWorldStateStore
 | `--seeds` | — | 逗号分隔的多种子批量截图（输出路径含 `{seed}` 时替换，否则自动追加 `-seedN`） |
 | `--export-obj` | — | 导出 Marching Cubes 网格到 OBJ（`--chunkX/--chunkY/--chunkZ/--objRadius` 指定区块与半径，`chunkZ` 省略时取地表附近） |
 | `--centerX` / `--centerY` | `64` | 视口中心全局采样坐标 |
-| `--scale` | `6` | px/米（Headless 截图用），`< 1` 使用宏观概览 |
+| `--scale` | `6` | px/体素（Headless 截图），`< 1` 使用宏观概览 |
 | `--width` / `--height` | `1306` / `800` | 输出尺寸 |
 | `--section` | `4096` | 材料图层截面高度（米） |
 | `--densityMin` / `--densityMax` | `-200` / `100` | 地下密度统计区间（米） |
