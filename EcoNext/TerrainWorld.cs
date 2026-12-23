@@ -2,7 +2,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Threading.Channels;
-using EcoNext.Internal;
 using EcoNext.Meshing;
 
 namespace EcoNext;
@@ -17,25 +16,20 @@ public sealed class TerrainWorld : IDisposable
     private readonly CancellationTokenSource _disposeCancellation = new();
     private const int ColumnCacheLimit = 262144;
     private int _columnCount;
-    private readonly CoarseDrainageModel _coarseDrainage = new();
     private readonly WorldTileSolver _tileSolver;
     private readonly IChunkStore _chunkStore;
-    private readonly IWorldStateStore _worldStateStore;
     private readonly object _vegetationGate = new();
     private volatile EcoNext.Ecology.VegetationWorld? _vegetation;
     private bool _disposed;
 
-    private TerrainWorld(WorldDefinition definition, TerrainPipeline pipeline,
-        IChunkStore chunkStore, IWorldStateStore worldStateStore)
+    private TerrainWorld(WorldDefinition definition, TerrainPipeline pipeline, IChunkStore chunkStore)
     {
         Definition = definition;
         Pipeline = pipeline;
         _chunkStore = chunkStore;
-        _worldStateStore = worldStateStore;
         _chunkGate = new SemaphoreSlim(definition.Settings.MaxConcurrentChunks, definition.Settings.MaxConcurrentChunks);
         WorldContext = new WorldScaleContext(definition, pipeline.MacroTerrain, pipeline.Geology, pipeline.Climate,
             pipeline.Atmosphere, pipeline.OceanCirculation, pipeline.Groundwater, pipeline.Tectonics);
-        WorldContext.SetBoundaryProvider(GetRegionBoundaries);
         _tileSolver = new WorldTileSolver(WorldContext);
         Sampler = new RegionSampler(this);
         EcoCells = new EcoNext.Environment.EcoCellGrid(definition.Settings.EcoCellSizeMeters);
@@ -150,14 +144,13 @@ public sealed class TerrainWorld : IDisposable
 
     /// <summary>验证配置并创建世界会话，可选择自定义管线和存储实现。</summary>
     public static TerrainWorld Create(WorldSettings settings, TerrainPipeline? pipeline = null,
-        IChunkStore? chunkStore = null, IWorldStateStore? worldStateStore = null)
+        IChunkStore? chunkStore = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         settings.Validate();
         pipeline ??= TerrainPipeline.CreateDefault();
         var definition = new WorldDefinition(settings, pipeline.Fingerprint);
-        return new TerrainWorld(definition, pipeline, chunkStore ?? new MemoryChunkStore(settings.MaxCacheSizeBytes),
-            worldStateStore ?? new MemoryWorldStateStore());
+        return new TerrainWorld(definition, pipeline, chunkStore ?? new MemoryChunkStore(settings.MaxCacheSizeBytes));
     }
 
     /// <summary>生成或读取一个区块；相同坐标的并发请求共享同一次构建。</summary>
@@ -487,7 +480,7 @@ public sealed class TerrainWorld : IDisposable
     private TerrainRegionData BuildRegion(RegionCoordinate coordinate)
     {
         var grid = new RegionGrid(coordinate, Definition.RegionSize, Definition.RegionHaloSize);
-        var context = new RegionScaleContext(WorldContext, coordinate, grid, GetRegionBoundaries(coordinate));
+        var context = new RegionScaleContext(WorldContext, coordinate, grid);
         var rounds = Math.Clamp(Definition.Settings.CoupledIterations, 1, 5);
         var hasParticipants = Pipeline.RegionScaleProcesses.Any(process => process.Capabilities.ParticipatesInCoupling);
         if (!hasParticipants) rounds = 1;
@@ -569,16 +562,6 @@ public sealed class TerrainWorld : IDisposable
         var top = a + (b - a) * tx;
         var bottom = c + (d - c) * tx;
         return top + (bottom - top) * ty;
-    }
-
-    private RegionBoundaryState GetRegionBoundaries(RegionCoordinate coordinate)
-    {
-        if (_worldStateStore.TryGetRegionBoundaries(Definition.ConfigurationFingerprint, coordinate, out var cached) &&
-            cached is not null)
-            return cached;
-        var computed = _coarseDrainage.Compute(coordinate, WorldContext);
-        _worldStateStore.StoreRegionBoundaries(Definition.ConfigurationFingerprint, computed);
-        return computed;
     }
 
     /// <summary>取消会话内的后台构建并释放资源。</summary>

@@ -1,4 +1,4 @@
-namespace EcoNext;
+﻿namespace EcoNext;
 
 /// <summary>固定模拟区的二维高度、地质、水文与材料网格。</summary>
 public sealed class RegionGrid
@@ -285,19 +285,17 @@ public sealed record RegionMassBalance(
     double BoundaryAdjustment,
     double Residual);
 
-/// <summary>区域级过程共享的世界、网格、边界与质量收支上下文。</summary>
+/// <summary>区域级过程共享的世界、网格与质量收支上下文。</summary>
 public sealed class RegionScaleContext
 {
     internal RegionScaleContext(
         WorldScaleContext world,
         RegionCoordinate coordinate,
-        RegionGrid grid,
-        RegionBoundaryState boundaries)
+        RegionGrid grid)
     {
         World = world;
         Coordinate = coordinate;
         Grid = grid;
-        Boundaries = boundaries;
     }
 
     /// <summary>获取当前世界上下文。</summary>
@@ -306,8 +304,6 @@ public sealed class RegionScaleContext
     public RegionCoordinate Coordinate { get; }
     /// <summary>获取可写模拟区网格。</summary>
     public RegionGrid Grid { get; }
-    /// <summary>获取四边共享边界状态。</summary>
-    public RegionBoundaryState Boundaries { get; }
     /// <summary>获取或设置区域质量收支。</summary>
     public RegionMassBalance MassBalance { get; set; } = new(0, 0, 0, 0, 0, 0);
     /// <summary>当前耦合闭环轮次（从 0 开始）。</summary>

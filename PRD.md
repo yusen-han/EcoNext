@@ -43,7 +43,7 @@ EcoNext 是一个独立的 C# 地形生成库，目标框架为 `.NET 11`。它�
 - 以连续分形场与地壳厚度、海陆地壳比例、构造抬升、沉降、侵蚀基准面、起伏潜力和沉积供给构建宏观地形（初始/边界条件，不是形态模板）。板块构造仅作为地下应力、火山活动与造山运动的数据指导：其抬升/沉降权重经噪声平滑混合后放大或抑制既有连续地形的造山与沉降强度，不直接决定陆洋格局、海岸线或高度边界。
 - 陆地连续性：大陆噪声采用较少的倍频与更大的特征尺度，造山仅在大陆度足够高的区域生效；靠近海平面的高频细节被平滑压制，避免海陆边界碎裂成大量细小岛屿。
 - 地下水稳态 Darcy 求解（有限差分、调和平均传导率）。
-- 岩浆房—喷发过程 `MagmaEruptionProcess`（`terrain.volcanic.eruption` v1）：由构造火山活动与簇状场给出连续熔融供给，在供给局部极大处形成岩浆房并按汇水面积补给；岩浆压缩升压达到围岩抗拉强度（10 MPa）时破裂喷发，喷出至残余压力，事件按发生时间排序执行。产物按硅含量与挥发分连续分配为熔岩流（宾汉屈服应力决定厚度与流动半径，沿坡铺展）、火山碎屑密度流（库仑摩擦角 32° 停止）与火山灰（Stokes 沉降 + 风漂移）；喷出体积超过岩浆房体积 5% 时顶板失稳塌陷形成破火山口。火山锥、盾状体、火山口与破火山口均由堆积、塌陷与后续侵蚀自然形成，不使用形态模板。记录岩浆供给/喷发/储存/堆积/输出与塌陷体积收支。旧版形态模板 `VolcanicProcess` 仅保留于兼容管线。
+- 岩浆房—喷发过程 `MagmaEruptionProcess`（`terrain.volcanic.eruption` v1）：由构造火山活动与簇状场给出连续熔融供给，在供给局部极大处形成岩浆房并按汇水面积补给；岩浆压缩升压达到围岩抗拉强度（10 MPa）时破裂喷发，喷出至残余压力，事件按发生时间排序执行。产物按硅含量与挥发分连续分配为熔岩流（宾汉屈服应力决定厚度与流动半径，沿坡铺展）、火山碎屑密度流（库仑摩擦角 32° 停止）与火山灰（Stokes 沉降 + 风漂移）；喷出体积超过岩浆房体积 5% 时顶板失稳塌陷形成破火山口。火山锥、盾状体、火山口与破火山口均由堆积、塌陷与后续侵蚀自然形成，不使用形态模板。记录岩浆供给/喷发/储存/堆积/输出与塌陷体积收支。旧版形态模板 `VolcanicProcess` 与 `CreateLegacyV03()` 兼容管线已删除。
 - 连续岩性分型 `LayeredGeologyModel` v4：由降水/蒸发、海陆位置、气温、火山活动、构造抬升、埋深与沉积供给等物理条件平滑加权出花岗岩、玄武岩、安山岩、凝灰岩、砂岩、石灰岩、页岩、大理岩、片麻岩、岩盐、石膏、含有机质泥岩、冲积物、洪积物 14 种岩性的连续占比（`GeologySample.LithologyMix`），不产生离散硬边界；同一位置可同时存在多种岩性，硬度、溶解度、安息角、粒径与渗透性按占比加权；体素按占比与空间连贯的岩相噪声选取岩性。`DiagenesisEnabled` 时埋藏温度（地表温度 + 地温梯度×深度）、Lopatin 温度—时间指数与连续变质程度驱动成岩变质演化，并析出蒸发岩、含有机质泥岩、冲积物、洪积物；`FractureAnisotropyEnabled` 时输出断层节理密度，增强河流侵蚀与岩溶。
 - 均衡 `IsostasyProcess`（`terrain.geology.isostasy` v1）：在区域地表演化后按地表载荷变化求解 Airy 均衡与岩石圈弹性薄板挠曲 `D∇⁴w + (ρm − ρinfill)g·w = q`（FFT 双调和求解 + 恢复系数残差修正；挠曲特征长度不小于区域尺度时退化为局部 Airy），剥蚀卸载回弹、沉积/火山加载沉降，记录地壳根厚度与均衡调整量，与侵蚀/沉积双向耦合。
 - 海陆及各类地貌由连续场和侵蚀演化涌现，不输出驱动地形的生物群系标签，也不使用地貌枚举或判断路由；地貌差异由水流、下渗、风蚀、重力滑塌等物理过程作用于不同岩性而自然体现。
@@ -168,7 +168,7 @@ EcoNext 是一个独立的 C# 地形生成库，目标框架为 `.NET 11`。它�
 ### 4.7 测试与工程基线
 
 - `EcoNext.Tests` 使用 MSTest 覆盖一致性、接缝、输出有效性、边界通量、质量收支、缓存、取消、自定义过程和管线校验。
-- 默认世界黄金快照记录陆地与河网统计、峰高、材料计数及正负坐标区块哈希（`Snapshots/v0.8.json`）；v0.3 逐区块兼容快照已退役（`CreateLegacyV03()` 保留）。
+- 默认世界黄金快照记录陆地与河网统计、峰高、材料计数及正负坐标区块哈希（`Snapshots/v0.8.json`）；v0.3 逐区块兼容快照与 `CreateLegacyV03()` 已删除。
 - v0.8 生态位测试：示例物种池沿温度—水分梯度涌现雨林/落叶林/针叶林/苔原/干旱稀疏植被结构；更换物种池或性状改变分布；空列表裸地；生物量/碳/生产收支守恒；确定性；植被缓存失效与 0.5 m vs 4 m 精度一致；适应度曲线与校验。
 - v0.7.1 SIMD 测试：批量噪声与标量逐位一致（含大坐标回退与尾部）、批量正常水深误差 < 1e-9、退化输入与长度校验。\n- v0.7 环境场测试：土壤理化单调性、盐分与氮素收支守恒、微气候/光照/风/稳定性响应、环境场有限性与 0.5 m vs 4 m 精度一致性、生态单元网格查询。
 - v0.6 局地地貌测试：噪声范围与各向同性、石钟乳/石笋/石柱随滴率/CO₂/时间/竞争单调、硬帽软基掏蚀与蘑菇悬挑单调、河曲波长/迁移随流量与岸体抗冲性变化及截弯、关闭对应过程无残留、洞穴方解石沉积与确定性、河曲质量收支。
@@ -188,7 +188,7 @@ EcoNext 是一个独立的 C# 地形生成库，目标框架为 `.NET 11`。它�
 
 负责固定模拟区中的高度演化、侵蚀、沉积、水文和共享边界状态。
 
-主要类型：`RegionGrid`、`RegionScaleContext`、`RegionBoundaryState`、`IRegionScaleProcess`。
+主要类型：`RegionGrid`、`RegionScaleContext`、`IRegionScaleProcess`。
 
 ### 体素层
 
@@ -261,7 +261,7 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 - 地质：`ITectonicProcess`、`ITectonicModel`、`IVolcanicProcess`、`IIsostasyProcess`。
 - 地貌过程：`IFluvialErosionProcess`、`IMassWastingProcess`、`IGlacialProcess`、`ICoastalProcess`、`IAeolianProcess`、`IChemicalWeatheringProcess`。
 - 水文与沉积：`ISurfaceHydrologyModel`、`IGroundwaterModel`、`ISedimentTransportProcess`、`ISoilFormationProcess`。
-- 数据存储：`IChunkStore`、`IWorldStateStore`。
+- 数据存储：`IChunkStore`。
 
 `TerrainPipeline.Contracts` 报告各契约是否具有已注册实现。默认管线已启用板块构造、解析式大气环流、洋流模型、地下水模型、岩浆喷发过程、均衡过程、海岸过程、冰川过程与风成过程，所有已定义契约均有默认实现。过程能力标记 `UsesMorphologyTemplate` 在默认管线中均为 false，`UnimplementedScope` 显式声明尚未物理化的能力缺口（详见 `docs/PROCESS_AUTHENTICITY.md`）。
 
@@ -276,7 +276,7 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 - 海平面：`0 m`。
 - 水力侵蚀迭代：`12`，重力滑塌迭代：`4`。
 - v0.4 能力开关默认全部开启；`IsostasyElasticThicknessMeters = 20000`、地壳/地幔密度 `2700/3300 kg/m³`、地温梯度 `0.025 K/m`、`TimeStepYears = 0`（自动）。
-- v0.5 能力开关默认全部开启：`PhysicalClimateEnabled`、`PhysicalHydrologyEnabled`、`PhysicalSurfaceProcessesEnabled`、`SoilGenesisEnabled`；`CoupledIterations = 2`（1–5）。
+- v0.5 能力开关默认全部开启：`PhysicalClimateEnabled`、`PhysicalSurfaceProcessesEnabled`、`SoilGenesisEnabled`；`CoupledIterations = 2`（1–5）。
 - v0.6 能力开关默认开启：`SpeleothemEnabled`、`AbrasionEnabled`、`MeanderMigrationEnabled`。
 - `EcoCellSizeMeters = 4`（生态单元网格，1–4096 m）。
 - 最大并发数可配置，不影响输出内容。

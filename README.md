@@ -156,7 +156,7 @@ dotnet run --project EcoNext.Headless -c Release -- --bench
 | 区域过程 | `RegionInitializationProcess` → `MagmaEruptionProcess` → `FluvialErosionProcess` → `MassWastingProcess` → `CoastalErosionProcess` → `GlacialErosionProcess` → `AeolianErosionProcess` → `GroundwaterProcess` → `SurfaceHydrologyProcess` → `MeanderMigrationProcess` → `IsostasyProcess` → `SoilProcess` → `EnvironmentProcess` | 区域网格初始化、岩浆喷发、分级泥沙侵蚀、边坡力学、海岸收支、冰川、风成沙尘、地下水、物理水文、河曲迁移、均衡、土壤雏形、地表环境场 |
 | 体素过程 | `VoxelDensityProcess` → `VoxelMaterialProcess` → `KarstChemicalWeatheringProcess` → `SpeleothemProcess` → `AeolianAbrasionProcess` | 密度、材料与土壤、岩溶化学溶洞、洞穴次生沉积、风蚀磨蚀 |
 
-默认配置：种子 `5`，地质时间 `1,000,000` 年，64 m 区块以 `16 m` 精度完整生成 `4³` 核心采样 + halo `1`，模拟区物理尺寸 `4096 m`、模拟间距 `16 m`、halo `384 m`，垂直范围 `-2048..4096 m`（96 个垂直区块），海平面 `0 m`。v0.4–v0.6 能力开关（板块演化、均衡、成岩变质、喷发物理、断层各向异性、物理气候/水文/地表过程、土壤雏形、洞穴次生沉积、风蚀磨蚀、河曲迁移）默认全部开启，`CoupledIterations = 2`；旧版形态模板火山与经验曲流偏移仅保留于 `TerrainPipeline.CreateLegacyV03()` 旧结构管线。
+默认配置：种子 `5`，地质时间 `1,000,000` 年，64 m 区块以 `16 m` 精度完整生成 `4³` 核心采样 + halo `1`，模拟区物理尺寸 `4096 m`、模拟间距 `16 m`、halo `384 m`，垂直范围 `-2048..4096 m`（96 个垂直区块），海平面 `0 m`。v0.4–v0.6 能力开关（板块演化、均衡、成岩变质、喷发物理、断层各向异性、物理气候/水文/地表过程、土壤雏形、洞穴次生沉积、风蚀磨蚀、河曲迁移）默认全部开启，`CoupledIterations = 2`；旧版形态模板火山、经验曲流偏移与粗尺度边界排水模型已删除；非局部水文与高程由 L0 粗层瓦片统一提供。
 
 ## 扩展方式
 
@@ -178,7 +178,7 @@ using var world = TerrainWorld.Create(new WorldSettings(), pipeline);
 - 地质：`ITectonicProcess`、`ITectonicModel`、`IVolcanicProcess`、`IIsostasyProcess`
 - 地貌过程：`IFluvialErosionProcess`、`IMassWastingProcess`、`IGlacialProcess`、`ICoastalProcess`、`IAeolianProcess`、`IChemicalWeatheringProcess`
 - 水文与沉积：`ISurfaceHydrologyModel`、`IGroundwaterModel`、`ISedimentTransportProcess`、`ISoilFormationProcess`
-- 数据存储：`IChunkStore`、`IWorldStateStore`
+- 数据存储：`IChunkStore`
 
 `TerrainPipeline.Contracts` 报告各契约是否已有注册实现；默认管线已为所有已定义契约提供实现。
 

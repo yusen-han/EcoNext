@@ -8,8 +8,7 @@
 public static TerrainWorld Create(
     WorldSettings settings,
     TerrainPipeline? pipeline = null,
-    IChunkStore? chunkStore = null,
-    IWorldStateStore? worldStateStore = null);
+    IChunkStore? chunkStore = null);
 ```
 
 `TerrainWorld` 实现 `IDisposable`。`using var world = ...` 会在释放时取消所有后台构建任务。
@@ -52,7 +51,6 @@ public static TerrainWorld Create(
 | `GeothermalGradientKelvinPerMeter` | `double` | `0.025` | 地温梯度（0.005..0.2 K/m） |
 | `TimeStepYears` | `double` | `0` | 显式时间步长（年）；0 为自动，用于时间步收敛验证 |
 | `PhysicalClimateEnabled` | `bool` | `true` | 能量平衡气候、反照率/云/海冰、地形风场 |
-| `PhysicalHydrologyEnabled` | `bool` | `true` | Green-Ampt 入渗、Manning 河槽、湖泊蒸发、分级泥沙输运 |
 | `PhysicalSurfaceProcessesEnabled` | `bool` | `true` | 滑坡力学、沿岸输沙收支、冰川物质平衡、沙尘、岩溶化学 |
 | `SoilGenesisEnabled` | `bool` | `true` | 土壤雏形（水分、风化、有机质、盐分） |
 | `CoupledIterations` | `int` | `2` | 气候↔地形、水文↔侵蚀耦合闭环轮数（1..5） |
@@ -227,7 +225,7 @@ public static TerrainWorld Create(
 - `LithologyMix(Granite, Basalt, Andesite, Tuff, Sandstone, Limestone, Shale, Marble, Gneiss)`，init 属性 `RockSalt`、`Gypsum`、`OrganicMudstone`、`Alluvium`、`Proluvium`：`Get(materialId)`、`Total`、`DominantMaterialId()`
 - 物理模型静态类：`DiagenesisPhysics`（`BurialTemperature`、`ThermalTimeIndex`、`ThermalMaturity`、`MetamorphicGrade`、`EvaporitePotential`）、`IsostasyPhysics`（`AiryDeflectionMeters`、`FlexuralRigidity`、`FlexuralLengthMeters`、`SolveFlexural`）、`MagmaEruptionPhysics`（`SilicaFraction`、`VolatileMassFraction`、`YieldStrengthPascals`、`LavaFlowThicknessMeters`、`LavaRunoutMeters`、`ExplosiveFraction`、`AshSettlingVelocity`、`AshFallLengthMeters`）、`EnergyBalancePhysics`（`AnnualMeanInsolation`、`SurfaceAlbedo`、`CloudFraction`、`SeaIceFraction`、`SolveSurfaceTemperatureCelsius`、`NetRadiation`、`RoughnessLengthMeters`、`TopographicWindFactor`、`FrictionVelocity`）、`HydrologyPhysics`（`GreenAmptCumulativeInfiltration`、`GreenAmptRate`、`ManningVelocity`、`ManningDischarge`、`NormalDepthMeters`、`NormalDepthMetersBatch`、`CriticalShearStressPascals`、`BankfullDepthMeters`、`BankfullWidthMeters`、`LakeLevelChangeMeters`）、`SlopeStabilityPhysics`（`FactorOfSafety`、`CriticalSlopeAngleRadians`、`PorePressurePascals`、`CreepDiffusivity`）、`CoastalPhysics`（`SignificantWaveHeight`、`WavePeriod`、`WavePower`、`LongshoreTransportRate`）、`GlacialPhysics`（`IceVelocityMetersPerYear`、`SurfaceMassBalanceMetersPerYear`、`EquilibriumLineAltitudeMeters`）、`AeolianPhysics`（`ThresholdFrictionVelocity`、`SaltationFluxKgPerMeterSecond`、`DustEmissionFluxKgPerSquareMeterSecond`）、`KarstPhysics`（`SoilPco2Atm`、`CalciteEquilibriumConcentration`、`DissolutionRateMetersPerYear`）、`SoilPhysics`（`SoilMoisture`、`WeatheringIndex`、`OrganicMatterKgPerSquareMeter`、`SalinityDecisiemensPerMeter`）、`SpeleothemPhysics`（`DripRateLitersPerYear`、`DripCalciumMolPerLiter`、`SupersaturationMolPerLiter`、`DepositionRateMetersPerYear`、`GrowthLengthMeters`、`ColumnRadiusMeters`、`Simulate` → `SpeleothemStatistics`）、`AbrasionPhysics`（`FluxAtHeight`、`AbrasionRateMetersPerYear`、`SimulateOutcrop` → `AbrasionOutcropStatistics`）、`MeanderPhysics`（`OuterBankShearStressPascals`、`BankErosionRateMetersPerYear`、`MigrationRateMetersPerYear`、`SimulateCenterline` → `MeanderStatistics`）
 - 上下文：`GeologySampleContext(Definition, Position, MacroTerrain){ Tectonics, Climate }`、`ClimateSampleContext(Definition, Position, Time, OceanicCrustFraction, UpwindSlope, UpwindOceanicFraction){ Ocean, Atmosphere }`、`GroundwaterSampleContext(Definition, Position, SurfaceElevationMeters, RockSolubility, PrecipitationMillimetersPerYear)`
-- 边界：`BoundaryFlux(WaterFlow, SedimentFlow, WaterSurfaceElevationMeters, DirectionX, DirectionY)`、`RegionBoundaryState(Coordinate, West, East, South, North)`、`RegionMassBalance(Eroded, Deposited, Exported, Suspended, BoundaryAdjustment, Residual)`
+- 收支：`RegionMassBalance(Eroded, Deposited, Exported, Suspended, BoundaryAdjustment, Residual)`
 
 ## 5. 过程契约
 
@@ -259,7 +257,7 @@ public static TerrainWorld Create(
 | `IVoxelScaleProcess` + `IVoxelSampleProcess`（洞穴次生沉积） | 体素 | `SpeleothemProcess` | `terrain.voxel.speleothem` v2 |
 | `IVoxelScaleProcess` + `IVoxelSampleProcess`（风蚀磨蚀） | 体素 | `AeolianAbrasionProcess` | `terrain.voxel.abrasion` v2 |
 
-旧版 `VolcanicProcess`（`terrain.volcanic.arcs` v4，形态模板）不注册于默认管线，仅用于 `TerrainPipeline.CreateLegacyV03()` 兼容管线，能力标记 `UsesMorphologyTemplate = true`。
+旧版 `VolcanicProcess` 与 `CreateLegacyV03()` 兼容管线已删除。
 
 所有过程实现 `ITerrainProcess`：
 
@@ -295,7 +293,6 @@ var pipeline = TerrainPipelineBuilder.CreateDefault()
 - 过程管理：`AddWorldScaleProcess`、`AddRegionScaleProcess`、`AddVoxelScaleProcess`、`ReplaceRegionProcess(id, process)`、`ReplaceVoxelProcess(id, process)`、`RemoveProcess(id)`。
 - `Build()` 校验重复 ID、字段冲突、缺失依赖与循环依赖；错误以 `InvalidOperationException`/`ArgumentException` 抛出。
 - `TerrainPipeline` 属性：各模型引用、`MaterialPalette`、`WorldScaleProcesses`、`RegionScaleProcesses`、`VoxelScaleProcesses`、`Contracts`、`Fingerprint`。
-- `TerrainPipeline.CreateLegacyV03()` / `TerrainPipelineBuilder.CreateLegacyV03()`：旧版结构兼容管线（含旧版形态模板火山与曲流经验偏移）；v0.6 噪声优化后输出基线已整体更新，不再保证与 v0.3 逐字节一致。
 - `TerrainNoise`：公开确定性噪声入口（`Simplex2/3`、`Fbm2/3`、`Ridged2`）及 SIMD 批量入口（`Simplex2Batch`、`Simplex3Batch`、`Fbm2Batch`、`Fbm3Batch`、`Ridged2Batch`，结果与标量逐位一致）。
 - `HydrologyPhysics.NormalDepthMetersBatch(discharges, widthMeters, roughness, slopes, maximumDepthMeters, results)`：批量正常水深（AVX2 四路并行二分法，非 AVX2 回退标量）。
 - `EcoNext.Environment`：`EnvironmentSample`（统一环境因子向量）、`EnvironmentPhysics`（连续公式：`SoilTexture`、`BulkDensityKgPerCubicMeter`、`Porosity`、`WaterRetention`、`SoilPh`、`CationExchangeCapacity`、`TotalNitrogen`、`AvailablePhosphorus`、`AvailablePotassium`、`SoilDepthMeters`、`DrainageIndex`、`SaltBudget`、`SalinityFromBudget`、`NitrogenBudget`、`NearSurfaceTemperature`、`GrowingDegreeDays`、`SeasonalAmplitude`、`MinimumTemperature`、`FrostFreeDays`、`SolarIllumination`、`WindExposure`、`SurfaceStability`）、`EcoCellGrid`（`CellSizeMeters`、`WorldToCellX/Y`、`CellCenterWorldX/Y`、`SampleCell`）。
@@ -348,14 +345,9 @@ public interface IChunkStore
     void Clear(string worldFingerprint);
 }
 
-public interface IWorldStateStore
-{
-    bool TryGetRegionBoundaries(string worldFingerprint, RegionCoordinate coordinate, out RegionBoundaryState? state);
-    void StoreRegionBoundaries(string worldFingerprint, RegionBoundaryState state);
-}
 ```
 
-内置 `MemoryChunkStore` 与 `MemoryWorldStateStore`（`ConcurrentDictionary`）。持久化由调用端实现上述接口并传入 `TerrainWorld.Create`。
+内置 `MemoryChunkStore`（`ConcurrentDictionary`）。持久化由调用端实现 `IChunkStore` 并传入 `TerrainWorld.Create`。
 
 ## 8. 查看器与 Headless
 

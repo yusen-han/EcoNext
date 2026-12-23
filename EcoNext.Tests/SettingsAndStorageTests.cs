@@ -1,4 +1,4 @@
-namespace EcoNext.Tests;
+﻿namespace EcoNext.Tests;
 
 [TestClass]
 public sealed class SettingsAndStorageTests
@@ -37,14 +37,4 @@ public sealed class SettingsAndStorageTests
             [MaterialPalette.Default.Get(VoxelMaterials.Granite)]));
     }
 
-    [TestMethod]
-    public void MemoryStoresAreIsolatedByWorldFingerprint()
-    {
-        var states = new MemoryWorldStateStore();
-        var state = new RegionBoundaryState(new RegionCoordinate(-2, 3), default, default, default, default);
-        states.StoreRegionBoundaries("world-a", state);
-        Assert.IsTrue(states.TryGetRegionBoundaries("world-a", state.Coordinate, out var loaded));
-        Assert.AreEqual(state, loaded);
-        Assert.IsFalse(states.TryGetRegionBoundaries("world-b", state.Coordinate, out _));
-    }
 }

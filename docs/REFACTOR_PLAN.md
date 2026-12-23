@@ -1,6 +1,6 @@
 ﻿# EcoNext 世界求解架构重构计划（无限世界 · 惰性分层瓦片）
 
-> 状态：实施中 —— Phase 0/1/2 已完成；Phase 3 完成 L0 粗层水文（填洼/D-∞ 汇流/湖泊/河槽刻蚀、采样切换与区域细节收敛）；L0 侵蚀与均衡待做
+> 状态：实施中 —— Phase 0/1/2 已完成；Phase 3 完成 L0 粗层水文；Phase 4/5 完成旧路径清理（非物理水文、曲流偏移、CreateLegacyV03、VolcanicProcess、CoarseDrainageModel/RegionBoundaryState/IWorldStateStore 已删除）；L0 迭代侵蚀与均衡上移仍待做
 > 约束确认：必须同时满足 **无限世界、确定性、物理真实、无缝**；缓存**只允许内存**（允许操作系统虚拟内存换页，代码内不调用磁盘）。
 > 本文档自包含，可跨对话直接作为实施依据。
 
@@ -133,12 +133,12 @@ internal sealed class TileCache<TKey, TValue>
 - **已完成**：`WorldTileSolver.SolveTile` 在粗层求解产流、填洼、湖泊（按连通湖统一水位与收支）、D-∞ 汇流、河槽刻蚀；非局部细节在 1024 m 边界带归零，共享边界值由解析基线唯一确定；`RegionSampler` 改为读取 L0 高程/水位/水深/流量，区域解只保留在边界带内收敛到 L0 的局部细节；`TerrainWorld.SampleCoarseHydrology/GetCoarseTileBalance` 与 `CoarseHydrologySample/CoarseTileBalance`。实测边界跳变比 1.07/1.04/1.54、湖泊碎片 0/6、收支相对残差 1.8e-15。
 - **待做**：L0 迭代河流侵蚀与均衡；区域级 `PhysicalSurfaceHydrology` 全局部分仍保留（供区域侵蚀/土壤等使用），Phase 4 再删除。
 
-### Phase 4 — L1 区域细化与采样切换
+### Phase 4 — L1 区域细化与采样切换（旧路径清理 ✅ 已完成；L0 侵蚀/均衡待做）
 - L1 区域以 L0 边界条件运行局部细化过程；删除 `RegionSampler` 跨区淡入、`TerrainRegionData` halo 保留与相关邻区触发逻辑。
 - 材质/环境/土壤只依赖连续场；移除对区域级独立量的依赖。
 - 验收：跨区域边界高程/水面/材料无跳变；截图复核无直线接缝；黄金快照同步更新；全部测试通过。
 
-### Phase 5 — 清理、性能与文档
+### Phase 5 — 清理、性能与文档（文档/版本/旧代码清理 ✅ 已完成）
 - 清理旧路径与死代码（`CoarseDrainageModel` 物理路径、旧版 `SurfaceHydrologyProcess` 明确标注仅兼容管线）。
 - 性能：L0/L1 瓦片并行求解、按需预热、缓存命中率与内存峰值实测；`--bench` 增加“首次查询延迟 / 缓存命中查询 / 内存峰值”指标。
 - 更新 `docs/ALGORITHMS.md`、`docs/ARCHITECTURE.md`、`docs/PERFORMANCE.md`、`docs/API.md`、`PRD.md`、`README.md`、`CHANGELOG.md`，版本号递增（建议 `0.13.0`）。

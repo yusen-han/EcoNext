@@ -121,13 +121,6 @@ internal sealed class TerrainRegionData
     {
         Coordinate = context.Coordinate;
         Size = context.Grid.CoreSize;
-        Halo = context.Grid.HaloSize;
-        // 保留含 halo 的整块求解结果（仅水文与高程场），用于相邻区域边界带的交叉淡入，消除独立求解造成的硬接缝。
-        _gridElevation = context.Grid.Elevation;
-        _gridWaterSurface = context.Grid.WaterSurface;
-        _gridWaterDepth = context.Grid.WaterDepth;
-        _gridFlow = context.Grid.Flow;
-        Boundaries = context.Boundaries;
         MassBalance = context.MassBalance;
         var length = checked(Size * Size);
         BaseElevation = Copy(context.Grid.BaseElevation, context.Grid);
@@ -190,15 +183,8 @@ internal sealed class TerrainRegionData
             BedrockMaterialId[x + y * Size] = context.Grid.BedrockMaterialId[context.Grid.CoreIndex(x, y)];
     }
 
-    private readonly double[] _gridElevation;
-    private readonly double[] _gridWaterSurface;
-    private readonly double[] _gridWaterDepth;
-    private readonly double[] _gridFlow;
-
     public RegionCoordinate Coordinate { get; }
     public int Size { get; }
-    public int Halo { get; }
-    public RegionBoundaryState Boundaries { get; }
     public RegionMassBalance MassBalance { get; }
     public double[] BaseElevation { get; }
     public double[] Elevation { get; }
@@ -257,13 +243,6 @@ internal sealed class TerrainRegionData
     public double[] Temperature { get; }
 
     public static TerrainRegionData FromContext(RegionScaleContext context) => new(context);
-
-    /// <summary>按求解网格坐标（含 halo，范围 0 至 Size + 2·Halo - 1）读取高程、水面、水深与流量。</summary>
-    internal (double Elevation, double WaterSurface, double WaterDepth, double Flow) HydrologyAtGrid(int gridX, int gridY)
-    {
-        var index = gridX + gridY * (Size + 2 * Halo);
-        return (_gridElevation[index], _gridWaterSurface[index], _gridWaterDepth[index], _gridFlow[index]);
-    }
 
     public RegionSample SampleLocal(int x, int y)
     {

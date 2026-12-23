@@ -3,8 +3,6 @@
 /// <summary>世界级模型、不可变定义与共享边界服务的聚合上下文。</summary>
 public sealed class WorldScaleContext
 {
-    private Func<RegionCoordinate, RegionBoundaryState>? _boundaryProvider;
-
     internal WorldScaleContext(
         WorldDefinition definition,
         IMacroTerrainModel macroTerrain,
@@ -98,9 +96,4 @@ public sealed class WorldScaleContext
     public OceanCurrentSample? SampleOceanCurrent(double worldX, double worldY, double time = 0) =>
         OceanCirculation?.Sample(new WorldPosition(worldX, worldY, Definition.Settings.SeaLevelMeters), time, Definition);
 
-    /// <summary>取得或计算指定模拟区的共享边界状态。</summary>
-    public RegionBoundaryState GetBoundaryState(RegionCoordinate coordinate) =>
-        (_boundaryProvider ?? throw new InvalidOperationException("The world boundary provider is not initialized."))(coordinate);
-
-    internal void SetBoundaryProvider(Func<RegionCoordinate, RegionBoundaryState> provider) => _boundaryProvider = provider;
 }

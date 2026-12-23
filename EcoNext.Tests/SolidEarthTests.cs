@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using EcoNext.Processes;
 
 namespace EcoNext.Tests;
@@ -30,12 +30,7 @@ public sealed class SolidEarthTests
 
         Assert.IsTrue(pipeline.RegionScaleProcesses.Any(process => process is MagmaEruptionProcess));
         Assert.IsTrue(pipeline.RegionScaleProcesses.Any(process => process is IsostasyProcess));
-        Assert.IsFalse(pipeline.RegionScaleProcesses.Any(process => process is VolcanicProcess));
-        var hydrology = pipeline.RegionScaleProcesses.OfType<SurfaceHydrologyProcess>().Single();
-        Assert.IsFalse(hydrology.LegacyMeanderOffsetEnabled);
-
-        var legacy = TerrainPipeline.CreateLegacyV03();
-        Assert.IsTrue(legacy.RegionScaleProcesses.OfType<VolcanicProcess>().Single().Capabilities.UsesMorphologyTemplate);
+        Assert.IsTrue(pipeline.RegionScaleProcesses.Any(process => process is SurfaceHydrologyProcess));
     }
 
     [TestMethod]

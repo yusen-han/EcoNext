@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 using EcoNext.Processes;
 
@@ -64,12 +64,6 @@ public sealed class TerrainPipeline
 
     /// <summary>创建包含全部默认地貌过程的管线。</summary>
     public static TerrainPipeline CreateDefault() => TerrainPipelineBuilder.CreateDefault().Build();
-
-    /// <summary>
-    /// 创建旧版结构管线：包含旧版形态模板火山过程与曲流经验偏移，不得用于新世界；
-    /// v0.6 噪声优化后输出基线已更新，不再保证与 v0.3 逐字节一致。
-    /// </summary>
-    public static TerrainPipeline CreateLegacyV03() => TerrainPipelineBuilder.CreateLegacyV03().Build();
 
     private IReadOnlyList<TerrainProcessContract> BuildContracts()
     {
@@ -155,31 +149,6 @@ public sealed class TerrainPipelineBuilder
         builder.AddVoxelScaleProcess(new KarstChemicalWeatheringProcess());
         builder.AddVoxelScaleProcess(new SpeleothemProcess());
         builder.AddVoxelScaleProcess(new AeolianAbrasionProcess());
-        return builder;
-    }
-
-    /// <summary>
-    /// 创建旧版结构构建器（旧版形态模板火山、曲流经验偏移、无均衡/成岩/土壤过程）。
-    /// </summary>
-    public static TerrainPipelineBuilder CreateLegacyV03()
-    {
-        var builder = new TerrainPipelineBuilder();
-        builder.UseTectonicModel(new PlateTectonicsModel());
-        builder.UseAtmosphereModel(new AnalyticAtmosphereModel());
-        builder.UseOceanCirculationModel(new AnalyticOceanCirculationModel());
-        builder.UseGroundwaterModel(new AnalyticGroundwaterModel());
-        builder.AddRegionScaleProcess(new RegionInitializationProcess());
-        builder.AddRegionScaleProcess(new VolcanicProcess());
-        builder.AddRegionScaleProcess(new FluvialErosionProcess());
-        builder.AddRegionScaleProcess(new MassWastingProcess());
-        builder.AddRegionScaleProcess(new CoastalErosionProcess());
-        builder.AddRegionScaleProcess(new GlacialErosionProcess());
-        builder.AddRegionScaleProcess(new AeolianErosionProcess());
-        builder.AddRegionScaleProcess(new GroundwaterProcess());
-        builder.AddRegionScaleProcess(new SurfaceHydrologyProcess { LegacyMeanderOffsetEnabled = true });
-        builder.AddVoxelScaleProcess(new VoxelDensityProcess());
-        builder.AddVoxelScaleProcess(new VoxelMaterialProcess());
-        builder.AddVoxelScaleProcess(new KarstChemicalWeatheringProcess());
         return builder;
     }
 

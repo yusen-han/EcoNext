@@ -291,21 +291,9 @@
 - 饱和度 `S = surface ≤ seaLevel ? 1 : exp(−max(0, z − h_wt)/max(20, 0.5·d))`；
 - 比流量返回 `(0,0)`（实际流向由区域地下水过程写入网格）。
 
-### 2.7 粗尺度排水 `CoarseDrainageModel`
+### 2.7 粗尺度边界排水（已删除）
 
-**位置**：`EcoNext/World/CoarseDrainageModel.cs`（internal）
-
-**用途**：为每个模拟区的四条边提供**共享**的有符号水位/水流/沉积通量，保证相邻区边界通量大小相等、方向相反。
-
-**算法**：对一条共享边 `(a, b)`（区域中心世界坐标 `(ax,ay)`、`(bx,by)`）：
-
-1. 分别采样两区域中心的宏观地形 `macroA/macroB` 与气候 `climateA/climateB`。
-2. `difference = macroA.InitialElevation − macroB.InitialElevation`；`sign = difference ≥ 0 ? 1 : −1`。
-3. 通量大小 `magnitude = 500 + min(60000, |difference|·8 + (precipA + precipB)·0.6)`，`water = sign·magnitude`（正号表示从 a 流向 b）。
-4. 沉积通量 `sediment = water·(0.000008 + (sedimentSupplyA + sedimentSupplyB)·0.000006)`。
-5. 水面高程 `waterSurface = max(seaLevel, macro(midpoint).InitialElevation)`。
-
-`Compute(coordinate)` 对东/北边直接计算，对西/南边用反向共享结果取负，从而同一条边两侧得到严格相反的 `BoundaryFlux`。结果缓存在 `IWorldStateStore`。
+旧版 `CoarseDrainageModel` 与 `RegionBoundaryState` 已在重构中删除：跨区域非局部场改由 L0 粗层瓦片（`WorldTileSolver`）统一求解，边界带细节按解析基线归零，不再需要区域边界通量估计与单点入流。
 
 ### 2.8 世界气候采样封装 `WorldScaleContext.SampleClimate`
 
@@ -412,7 +400,7 @@
    - 火山灰：按 Stokes 沉降与风漂移（漂移量 `min(1200, 0.25L)`）在 `3L` 范围内按 `exp(−r/L)` 沉降凝灰岩；
    - 破火山口：喷出体积超过 `0.05·Vc` 时顶板失稳，塌陷体积 `0.5·V` 按 `(1 − r/R)` 权重在岩浆房范围内下沉。
 5. **质量收支**：`MagmaSupplied = MagmaStored + MagmaErupted`，`MagmaDeposited` 为核心区火山堆积体积，`MagmaExported = Erupted − Deposited`，`CalderaCollapseCubicMeters` 为塌陷体积；全部写入 `RegionGrid` 标量属性。
-6. 火山锥、盾状体、火山口与破火山口形态均由上述堆积、塌陷与后续侵蚀自然形成，不含任何类型模板或形状函数。旧版 `VolcanicProcess`（`terrain.volcanic.arcs`，形态模板）标记 `UsesMorphologyTemplate = true`，仅保留于 `TerrainPipeline.CreateLegacyV03()` 旧结构管线。
+6. 火山锥、盾状体、火山口与破火山口形态均由上述堆积、塌陷与后续侵蚀自然形成，不含任何类型模板或形状函数。旧版 `VolcanicProcess` 与 `TerrainPipeline.CreateLegacyV03()` 已删除。
 
 ### 3.4 水力侵蚀与泥沙输运 `FluvialErosionProcess`
 
@@ -552,7 +540,7 @@
 
 **位置**：`EcoNext/Processes/Hydrology/SurfaceHydrologyProcess.cs`；`Id = terrain.hydrology.surface`，`Version = 14`，依赖滑塌、海岸、冰川、地下水
 
-**参数**：填洼增量 `5e-4 m`，蒸发损失系数 `0.55`，最小产流 `0.05 m`，河道阈值 `7e5 m³/yr`，湖泊阈值 `24 m`，最小水深与河道水深 `16 m`，基流回归比例 `0.6`，河岸过渡宽度 `48 m`。默认不启用曲流经验偏移（`LegacyMeanderOffsetEnabled = false`）；旧版兼容管线可开启 `9.6 m` 正弦式噪声偏移。宽度/深度经验幂律与 D8 河道提取为已声明的能力缺口，将在 v0.5/v0.6 替换为 Manning/浅水方程与弯道环流。
+**参数**：填洼增量 `5e-4 m`，蒸发损失系数 `0.55`，最小产流 `0.05 m`，河道阈值 `7e5 m³/yr`，湖泊阈值 `24 m`，最小水深与河道水深 `16 m`，基流回归比例 `0.6`，河岸过渡宽度 `48 m`。曲流经验偏移（`LegacyMeanderOffsetEnabled`）与旧版非物理地表水文分支已删除。宽度/深度经验幂律与 D8 河道提取为已声明的能力缺口，将在 v0.5/v0.6 替换为 Manning/浅水方程与弯道环流。
 
 **算法**：
 
@@ -595,7 +583,7 @@
 
 ### 3.12 物理化气候、水文与地表过程（v0.5）
 
-**开关**：`PhysicalClimateEnabled`、`PhysicalHydrologyEnabled`、`PhysicalSurfaceProcessesEnabled`、`SoilGenesisEnabled`（默认开启）；`CoupledIterations`（默认 2，1–5）。关闭时各过程走 v0.4 及更早的兼容路径。
+**开关**：`PhysicalClimateEnabled`、`PhysicalSurfaceProcessesEnabled`、`SoilGenesisEnabled`（默认开启）；`CoupledIterations`（默认 2，1–5）。旧版非物理水文兼容路径已删除。
 
 #### 3.12.1 地表能量平衡 `EnergyBalancePhysics`（`AnalyticClimateModel` v5、`AnalyticAtmosphereModel` v3）
 

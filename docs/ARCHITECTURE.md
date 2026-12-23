@@ -23,7 +23,7 @@
 │  不可变世界定义、全局坐标换算、宏观地形、板块构造、气候、大气、洋流、  │
 │  地下水解析模型、粗尺度排水边界                                       │
 └───────────────────────────────┬──────────────────────────────────────┘
-                                │ RegionSampler / RegionBoundaryState
+                                │ RegionSampler / WorldTileSolver
 ┌───────────────────────────────▼──────────────────────────────────────┐
 │ 区域层 RegionScaleContext / RegionGrid                                │
 │  固定世界坐标的模拟区（RegionSize × RegionSize + halo）：初始化 → 岩浆喷发  │
@@ -41,13 +41,13 @@
 - `WorldSettings`：不可变初始化记录（种子、统一体素精度、模拟网格、高程范围、压缩误差、缓存容量、地质时间等），`Validate()` 在创建世界时检查全部范围。
 - `WorldDefinition`：由 `WorldSettings` 与管线指纹生成的不可变定义。区块物理边长恒为 64 m，`SamplesPerChunk = round(64 / VoxelSizeMeters)`，`VerticalChunkCount` 由垂直范围除以 64 m 推导。
 - 输出精度与区域求解解耦：`SimulationVoxelSizeMeters`、`RegionSizeMeters` 和 `RegionHaloMeters` 决定模拟网格；`RegionSize` 是模拟采样数而非输出体素数。
-- `WorldScaleContext`：世界层服务聚合点，向区域/体素过程提供 `SampleMacro`、`SampleTectonics`、`SampleClimate`、`SampleAtmosphere`、`SampleOceanCurrent`、`GetBoundaryState`。
-- `CoarseDrainageModel`：内部粗尺度排水模型，为每个模拟区计算四边共享的边界通量。
+- `WorldScaleContext`：世界层服务聚合点，向区域/体素过程提供 `SampleMacro`、`SampleMacroGradient`、`SampleTectonics`、`SampleClimate`、`SampleAtmosphere`、`SampleOceanCurrent`。
+- `WorldTileSolver`：L0 惰性粗层瓦片求解器（填洼、D-∞ 汇流、湖泊与河槽刻蚀），仅内存 LRU 缓存；旧 `CoarseDrainageModel` 已删除。
 
 ### 2.2 区域层
 
 - `RegionGrid`：`(RegionSize + 2·Halo)²` 的二维高度/属性网格，包含高程、基准高程、硬度、溶解度、安息角、地层坐标、基岩材料、粒径、降水、气温、蒸发、渗透性、地下水位、入渗、地下水流量、地表水深度/水面、流量、冰川厚度/融水、火山厚度、风积厚度、断层节理密度、均衡调整量、地壳根厚度、埋藏温度、热成熟度、土壤水分/有机质/盐分/风化指数等字段，以及火山、滑坡、海岸、冰川、沙尘与水量收支诊断标量。
-- `RegionScaleContext`：区域过程共享上下文，包含 `World`、`Coordinate`、`Grid`、`Boundaries` 与可写的 `MassBalance`。
+- `RegionScaleContext`：区域过程共享上下文，包含 `World`、`Coordinate`、`Grid` 与可写的 `MassBalance`。
 - `TerrainRegionData`：区域求解完成后只复制核心区（不含 halo）的字段，供 `RegionSampler` 按全局采样坐标读取。
 
 `RegionSampler` 先将全局输出采样换算为模拟采样坐标：`simulation = global * VoxelSizeMeters / SimulationVoxelSizeMeters`。模拟区按模拟坐标划分：`regionX = floorDiv(simulationX, RegionSize)`，负坐标使用数学向下取整，非整数位置在四个模拟格点间双线性插值。
@@ -103,7 +103,6 @@
 - `_regions`：模拟区结果缓存（内存）。
 - `_chunks`：仅保留正在构建的区块任务，完成并写入存储后移除。
 - `IChunkStore`：区块持久化抽象，默认 `MemoryChunkStore` 按压缩表示字节数执行线程安全 LRU 淘汰。
-- `IWorldStateStore`：区域边界状态抽象，默认 `MemoryWorldStateStore`。
 - `ClearVolatileCaches()`：清空 `_chunks`、`_regions` 与 `IChunkStore` 中当前世界指纹的数据，世界定义保持不变，可按需重建。
 - `Dispose()`：取消内部 `CancellationTokenSource`，终止所有后台构建。
 

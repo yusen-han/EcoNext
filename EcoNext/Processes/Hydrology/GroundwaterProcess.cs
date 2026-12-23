@@ -1,4 +1,4 @@
-namespace EcoNext.Processes;
+﻿namespace EcoNext.Processes;
 
 /// <summary>
 /// 区域尺度地下水：按降水/蒸发、岩性渗透性与冻结条件计算入渗补给；以达西定律
@@ -65,22 +65,14 @@ public sealed class GroundwaterProcess : IRegionScaleProcess
 
             var potential = Math.Max(0.0, grid.Precipitation[i] - EvaporationInfiltrationFactor * grid.Evaporation[i]) * 0.001;
             var thaw = 0.2 + 0.8 * (double)Noise.SmoothStep(-6, 4, grid.Temperature[i]);
-            double recharge;
-            if (settings.PhysicalHydrologyEnabled)
-            {
-                // Green-Ampt 入渗：饱和导水率由渗透性给出，吸力水头随细粒含量增大，亏缺取 0.25。
-                var saturatedConductivity = conductivity[i] / SecondsPerYear;
-                var grain = Math.Clamp(grid.SedimentGrainSize[i], 0.0002, 0.02);
-                var clayFraction = Noise.Clamp01(1 - grain / 0.002);
-                var suctionHead = 0.05 + 0.25 * clayFraction;
-                var capacity = HydrologyPhysics.GreenAmptCumulativeInfiltration(saturatedConductivity, suctionHead, 0.25,
-                    SecondsPerYear);
-                recharge = Math.Min(potential, (double)capacity) * thaw;
-            }
-            else
-            {
-                recharge = potential * (0.08 + 0.35 * permeability) * thaw;
-            }
+            // Green-Ampt 入渗：饱和导水率由渗透性给出，吸力水头随细粒含量增大，亏缺取 0.25。
+            var saturatedConductivity = conductivity[i] / SecondsPerYear;
+            var grain = Math.Clamp(grid.SedimentGrainSize[i], 0.0002, 0.02);
+            var clayFraction = Noise.Clamp01(1 - grain / 0.002);
+            var suctionHead = 0.05 + 0.25 * clayFraction;
+            var capacity = HydrologyPhysics.GreenAmptCumulativeInfiltration(saturatedConductivity, suctionHead, 0.25,
+                SecondsPerYear);
+            var recharge = Math.Min(potential, (double)capacity) * thaw;
 
             if (grid.GlacierThickness[i] > 1.0) recharge *= 0.15;
             infiltration[i] = recharge;

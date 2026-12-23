@@ -135,9 +135,6 @@ public sealed record WorldSettings
     /// <summary>是否启用物理化气候（地表能量平衡、反照率、云与海冰、地形风场）。</summary>
     public bool PhysicalClimateEnabled { get; init; } = true;
 
-    /// <summary>是否启用物理化水文（Green-Ampt 入渗、Manning 河道、湖泊蒸发、分级泥沙输运）。</summary>
-    public bool PhysicalHydrologyEnabled { get; init; } = true;
-
     /// <summary>是否启用物理化地表过程（滑坡力学触发、沿岸输沙收支、冰川物质平衡、沙尘、岩溶化学）。</summary>
     public bool PhysicalSurfaceProcessesEnabled { get; init; } = true;
 
@@ -283,7 +280,7 @@ public sealed record WorldSettings
             MantleDensityKgPerCubicMeter.ToString("R", CultureInfo.InvariantCulture),
             GeothermalGradientKelvinPerMeter.ToString("R", CultureInfo.InvariantCulture),
             TimeStepYears.ToString("R", CultureInfo.InvariantCulture),
-            PhysicalClimateEnabled, PhysicalHydrologyEnabled, PhysicalSurfaceProcessesEnabled,
+            PhysicalClimateEnabled, PhysicalSurfaceProcessesEnabled,
             SoilGenesisEnabled, CoupledIterations, SpeleothemEnabled, AbrasionEnabled, MeanderMigrationEnabled,
             EcoCellSizeMeters.ToString("R", CultureInfo.InvariantCulture),
             TileCacheBudgetBytes,

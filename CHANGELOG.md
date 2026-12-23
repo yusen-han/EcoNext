@@ -1,5 +1,16 @@
 ﻿# 变更日志
 
+## 0.13.0 - 2026-12-23
+
+### 变更
+
+- 重构 Phase 4/5 清理（无兼容包袱，API 同步修改 Core / Viewer / Headless / Tests）：
+  - 删除旧版非物理地表水文分支、`SurfaceHydrologyProcess.LegacyMeanderOffsetEnabled`、`FluvialErosionProcess` 与 `GroundwaterProcess` 的旧兼容分支；地表水文、河流侵蚀、地下水入渗统一走物理实现。
+  - 删除 `CoarseDrainageModel`、`BoundaryFlux`、`RegionBoundaryState`、`IWorldStateStore`、`MemoryWorldStateStore`、`WorldScaleContext.GetBoundaryState/SetBoundaryProvider`、`RegionScaleContext.Boundaries`、`TerrainRegionData.Halo/Boundaries` 及 halo 水文缓存；`TerrainWorld.Create` 移除 `worldStateStore` 参数。
+  - 删除 `TerrainPipeline.CreateLegacyV03()` / `TerrainPipelineBuilder.CreateLegacyV03()` 与形态模板 `VolcanicProcess`；`WorldSettings` 移除 `PhysicalHydrologyEnabled`。
+  - 移除已废弃的边界通量测试与存储隔离测试，更新 `SolidEarthTests` 默认管线断言；黄金快照指纹同步更新。
+- 测试：103 项全部通过；构建零错误零警告。
+
 ## 0.12.2 - 2026-12-23
 
 ### 变更

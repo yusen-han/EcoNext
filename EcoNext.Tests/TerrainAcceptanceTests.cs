@@ -1,4 +1,4 @@
-namespace EcoNext.Tests;
+﻿namespace EcoNext.Tests;
 
 [TestClass]
 public sealed class TerrainAcceptanceTests
@@ -121,26 +121,6 @@ public sealed class TerrainAcceptanceTests
     }
 
     [TestMethod]
-    public void SharedBoundaryFluxesAreEqualAndOpposite()
-    {
-        var capture = new CaptureWorldProcess();
-        var pipeline = TerrainPipelineBuilder.CreateDefault().AddWorldScaleProcess(capture).Build();
-        using var world = TerrainWorld.Create(TestWorld.FastSettings(), pipeline);
-        var context = capture.Context!;
-        var origin = context.GetBoundaryState(new RegionCoordinate(0, 0));
-        var east = context.GetBoundaryState(new RegionCoordinate(1, 0));
-        var west = context.GetBoundaryState(new RegionCoordinate(-1, 0));
-        var north = context.GetBoundaryState(new RegionCoordinate(0, 1));
-        var south = context.GetBoundaryState(new RegionCoordinate(0, -1));
-
-        AssertOpposite(origin.East, east.West, 1, 0);
-        AssertOpposite(origin.West, west.East, -1, 0);
-        AssertOpposite(origin.North, north.South, 0, 1);
-        AssertOpposite(origin.South, south.North, 0, -1);
-        Assert.AreSame(origin, context.GetBoundaryState(new RegionCoordinate(0, 0)));
-    }
-
-    [TestMethod]
     public void ErosionAndDepositionMassBalanceClosesWithinNumericalTolerance()
     {
         RegionMassBalance? balance = null;
@@ -156,14 +136,4 @@ public sealed class TerrainAcceptanceTests
             $"Residual {balance.Residual} exceeds tolerance for mass total {total}.");
     }
 
-    private static void AssertOpposite(BoundaryFlux first, BoundaryFlux second, double directionX, double directionY)
-    {
-        Assert.AreEqual(first.WaterFlow, -second.WaterFlow);
-        Assert.AreEqual(first.SedimentFlow, -second.SedimentFlow);
-        Assert.AreEqual(first.WaterSurfaceElevationMeters, second.WaterSurfaceElevationMeters);
-        Assert.AreEqual(directionX, first.DirectionX);
-        Assert.AreEqual(directionY, first.DirectionY);
-        Assert.AreEqual(-directionX, second.DirectionX);
-        Assert.AreEqual(-directionY, second.DirectionY);
-    }
 }
