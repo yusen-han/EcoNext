@@ -1,4 +1,4 @@
-namespace EcoNext.Tests;
+﻿namespace EcoNext.Tests;
 
 [TestClass]
 public sealed class ResolutionAndCompressionTests
@@ -178,6 +178,30 @@ public sealed class ResolutionAndCompressionTests
         Assert.AreEqual(ChunkRepresentationKind.Constant, chunk.Representation.Kind);
         Assert.AreEqual(1, chunk.Representation.Densities.Length);
         Assert.AreEqual(new VoxelCell(-1, VoxelMaterials.Air), chunk.GetCell(255, 255, 255));
+    }
+
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task HalfMeterChunkWithAndWithoutCompressionHaveIdenticalFullSamples()
+    {
+        var settings = TestWorld.FastSettings() with
+        {
+            VoxelSizeMeters = 0.5,
+            ChunkCompressionEnabled = true,
+            MaxCacheSizeBytes = 0
+        };
+        using var compressedWorld = TerrainWorld.Create(settings);
+        using var fullWorld = TerrainWorld.Create(settings with { ChunkCompressionEnabled = false });
+        var coordinate = new ChunkCoordinate(0, 0, 0);
+        var compressed = await compressedWorld.GenerateChunkAsync(coordinate);
+        var full = await fullWorld.GenerateChunkAsync(coordinate);
+        // 细精度单遍生成后压缩的结果必须与对完整存储调用公开压缩接口逐位一致。
+        var expected = ChunkCompression.Compress(full.StorageDensities.Span, full.StorageMaterialIds.Span,
+            full.CoreSize, settings.CompressionDensityToleranceMeters);
+        Assert.AreEqual(expected.Kind, compressed.Representation.Kind);
+        Assert.AreEqual(expected.SampleCountPerAxis, compressed.Representation.SampleCountPerAxis);
+        Assert.AreEqual(expected.MaxDensityErrorMeters, compressed.Representation.MaxDensityErrorMeters);
+        Assert.AreEqual(expected.ContentFingerprint, compressed.Representation.ContentFingerprint);
     }
 
     [TestMethod]

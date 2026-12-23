@@ -1,4 +1,4 @@
-namespace EcoNext.Processes;
+﻿namespace EcoNext.Processes;
 
 /// <summary>依据区域地表高程、坡度和三维细节场构建有符号体素密度。</summary>
 public sealed class VoxelDensityProcess : IVoxelScaleProcess, IVoxelSampleProcess
@@ -36,6 +36,7 @@ public sealed class VoxelDensityProcess : IVoxelScaleProcess, IVoxelSampleProces
     }
 
     /// <inheritdoc/>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public VoxelCell Sample(VoxelSampleContext context, CancellationToken cancellationToken)
     {
         var settings = context.World.Definition.Settings;

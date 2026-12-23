@@ -1,4 +1,17 @@
-namespace EcoNext;
+﻿namespace EcoNext;
+
+/// <summary>单次区块构建内由同一线程按列复用的中间量缓存，避免在相邻体素过程中重复计算列级与同层地质采样。</summary>
+internal sealed class VoxelColumnScratch
+{
+    public double GeologyWorldZ = double.NaN;
+    public GeologySample Geology;
+    public bool SurfaceCoverComputed;
+    public double SurfaceSnow;
+    public double SurfaceWobble;
+    public double SurfaceShore;
+    public double SurfaceAridity;
+    public double SurfaceExposed;
+}
 
 /// <summary>可由纯函数体素过程实现的逐采样扩展契约。</summary>
 public interface IVoxelSampleProcess : ITerrainProcess
@@ -10,7 +23,7 @@ public interface IVoxelSampleProcess : ITerrainProcess
 /// <summary>逐采样体素过程的位置、前序结果和共享列数据访问上下文。</summary>
 public sealed class VoxelSampleContext
 {
-    private readonly VoxelColumnData _column;
+    private VoxelColumnData _column;
     private WorldPosition _cachedPosition;
     private bool _hasCachedPosition;
 
@@ -26,6 +39,7 @@ public sealed class VoxelSampleContext
         Z = z;
         PreviousCell = previousCell;
         _column = column;
+        Scratch = new VoxelColumnScratch();
     }
 
     /// <summary>获取当前世界上下文。</summary>
@@ -37,11 +51,11 @@ public sealed class VoxelSampleContext
     /// <summary>获取区块坐标。</summary>
     public ChunkCoordinate Coordinate { get; }
     /// <summary>获取相对区块核心的 X 采样坐标，halo 为 -1 或 N。</summary>
-    public int X { get; }
+    public int X { get; private set; }
     /// <summary>获取相对区块核心的 Y 采样坐标，halo 为 -1 或 N。</summary>
-    public int Y { get; }
+    public int Y { get; private set; }
     /// <summary>获取相对区块核心的 Z 采样坐标，halo 为 -1 或 N。</summary>
-    public int Z { get; }
+    public int Z { get; private set; }
     /// <summary>获取当前体素中心的世界坐标。</summary>
     public WorldPosition Position
     {
@@ -64,7 +78,38 @@ public sealed class VoxelSampleContext
     /// <summary>获取前序体素过程的输出。</summary>
     public VoxelCell PreviousCell { get; private set; }
     internal VoxelColumnData Column => _column;
+    internal VoxelColumnScratch Scratch { get; }
     internal void SetPreviousCell(VoxelCell cell) => PreviousCell = cell;
+
+    /// <summary>按列复用采样上下文时切换到新列与位置，并丢弃已缓存的世界坐标。</summary>
+    internal void Reset(int x, int y, int z, VoxelCell previousCell, VoxelColumnData column)
+    {
+        X = x;
+        Y = y;
+        Z = z;
+        PreviousCell = previousCell;
+        _column = column;
+        _hasCachedPosition = false;
+    }
+
+    /// <summary>取当前体素位置的地质采样，同一列同一层在相邻体素过程间复用。</summary>
+    internal GeologySample SampleGeology()
+    {
+        var worldZ = Position.Z;
+        var scratch = Scratch;
+        if (scratch.GeologyWorldZ == worldZ) return scratch.Geology;
+        var geologyContext = new GeologySampleContext(World.Definition, Position, _column.Macro)
+        {
+            Tectonics = _column.Tectonics,
+            Climate = _column.Climate
+        };
+        var geology = World.Geology is Processes.LayeredGeologyModel layered
+            ? layered.Sample(geologyContext, _column.GeologyColumn)
+            : World.Geology.Sample(geologyContext);
+        scratch.Geology = geology;
+        scratch.GeologyWorldZ = worldZ;
+        return geology;
+    }
 }
 
 internal sealed class VoxelColumnData

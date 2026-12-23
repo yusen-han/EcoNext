@@ -1,4 +1,4 @@
-using System.Drawing;
+﻿using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
@@ -96,9 +96,9 @@ public static class TerrainTileBuilder
             var sample = columnSamples[column];
             var surfaceTop = Math.Max(sample.ElevationMeters + Math.Max(0, sample.GlacierIceThicknessMeters),
                 sample.WaterDepthMeters > 0.01 ? sample.WaterSurfaceElevationMeters : sample.ElevationMeters);
-            // 细节噪声幅度上限约 7 m，留 64 m 余量以覆盖细节、岸线水位与浮点边界；截面高度低于地表时从截面开始向下扫描。
-            var scanTop = Math.Min(sectionTopMeters, surfaceTop + 64.0);
-            var scanBottom = Math.Min(sample.ElevationMeters, scanTop) - 64.0;
+            // 细节噪声幅度上限约 7 m、风蚀磨蚀量级数米，留 16 m 余量覆盖细节、岸线水位与浮点边界，避免为余量多生成整块空/深区块。
+            var scanTop = Math.Min(sectionTopMeters, surfaceTop + 16.0);
+            var scanBottom = Math.Min(sample.ElevationMeters, scanTop) - 16.0;
             var zHi = Math.Clamp((int)Math.Floor((scanTop - minElevation) / chunkPhysical), 0, zCount - 1);
             var zLo = Math.Clamp((int)Math.Floor((scanBottom - minElevation) / chunkPhysical), 0, zCount - 1);
             if (zLo > zHi) zLo = zHi;
@@ -355,17 +355,43 @@ public static class TerrainTileBuilder
         for (var i = 0; i < rangeCount; i++)
         {
             var zc = firstChunk + i;
-            var core = builtChunks[i].Core.MaterialIds.Span;
+            var chunk = builtChunks[i];
             var baseZ = (long)zc * size;
-            for (var lz = 0; lz < size; lz++)
+            if (chunk.Representation.Kind == ChunkRepresentationKind.Full)
             {
-                var globalZ = baseZ + lz;
-                if (globalZ < zStart || globalZ >= zEnd) continue;
-                for (var y = 0; y < size; y++)
-                for (var x = 0; x < size; x++)
+                // 直接读取完整存储（含 1 格 halo），避免为统计层额外复制一份核心体素数组。
+                var storage = chunk.Representation.MaterialIds.Span;
+                var stride = size + 2;
+                var plane = stride * stride;
+                for (var lz = 0; lz < size; lz++)
                 {
-                    var id = core[x + size * (y + size * lz)];
-                    if (id < nonSolid.Length && !nonSolid[id]) values[x + y * size] += 1f;
+                    var globalZ = baseZ + lz;
+                    if (globalZ < zStart || globalZ >= zEnd) continue;
+                    var zOffset = (lz + 1) * plane;
+                    for (var y = 0; y < size; y++)
+                    {
+                        var rowOffset = zOffset + (y + 1) * stride + 1;
+                        var valueRow = y * size;
+                        for (var x = 0; x < size; x++)
+                        {
+                            var id = storage[rowOffset + x];
+                            if (id < nonSolid.Length && !nonSolid[id]) values[valueRow + x] += 1f;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                for (var lz = 0; lz < size; lz++)
+                {
+                    var globalZ = baseZ + lz;
+                    if (globalZ < zStart || globalZ >= zEnd) continue;
+                    for (var y = 0; y < size; y++)
+                    for (var x = 0; x < size; x++)
+                    {
+                        var id = chunk.GetMaterialId(x, y, lz);
+                        if (id < nonSolid.Length && !nonSolid[id]) values[x + y * size] += 1f;
+                    }
                 }
             }
         }

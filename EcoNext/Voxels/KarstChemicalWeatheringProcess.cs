@@ -1,4 +1,4 @@
-namespace EcoNext.Processes;
+﻿namespace EcoNext.Processes;
 
 /// <summary>
 /// 岩溶化学溶蚀：以灰岩溶蚀速率常数、岩石可溶性、入渗补给与地下水饱和带分布计算累计溶蚀深度，
@@ -45,6 +45,7 @@ public sealed class KarstChemicalWeatheringProcess : IChemicalWeatheringProcess,
     }
 
     /// <inheritdoc/>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public VoxelCell Sample(VoxelSampleContext context, CancellationToken cancellationToken)
     {
         var definition = context.World.Definition;
@@ -57,14 +58,7 @@ public sealed class KarstChemicalWeatheringProcess : IChemicalWeatheringProcess,
         var depth = region.ElevationMeters - position.Z;
         var minimumDepth = Math.Max(30, ReferenceScaleMeters * 4);
         if (depth < minimumDepth || depth > 1400) return previous;
-        var geologyContext = new GeologySampleContext(definition, position, context.Column.Macro)
-        {
-            Tectonics = context.Column.Tectonics,
-            Climate = context.Column.Climate
-        };
-        var geology = context.World.Geology is LayeredGeologyModel layered
-            ? layered.Sample(geologyContext, context.Column.GeologyColumn)
-            : context.World.Geology.Sample(geologyContext);
+        var geology = context.SampleGeology();
         if (geology.Solubility < 0.15) return previous;
 
         var belowWater = position.Z <= region.WaterTableElevationMeters;

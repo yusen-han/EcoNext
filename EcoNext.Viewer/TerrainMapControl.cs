@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -170,19 +170,27 @@ public sealed class TerrainMapControl : Control
         _world?.Dispose();
         lock (_warmLock) _warmedRegions.Clear();
 
-        // 按精度估算单区块构建内存，决定区块并行度：默认 16 m 等粗精度用满 CPU 核数，细精度按内存预算收敛。
+        // 按精度估算单区块构建内存，决定区块并行度：粗精度区块很小，可多区块并行用满 CPU 核数；
+        // 细精度单区块构建内部已按列用满 CPU，多区块并发只会造成超订阅与内存倍增，故串行并限制区块缓存容量。
         var chunkSamples = (int)Math.Round(WorldDefinition.ChunkPhysicalSizeMeters / voxelSizeMeters);
-        var perChunkBytes = Math.Pow(chunkSamples + 2, 3) * 8.0;
-        var memoryBudgetConcurrency = Math.Max(1, (int)(512.0 * 1024 * 1024 / Math.Max(1.0, perChunkBytes)));
-        var chunkConcurrency = Math.Clamp(Math.Max(2, System.Environment.ProcessorCount), 1, Math.Max(2, memoryBudgetConcurrency));
-        _tileGateCount = Math.Max(4, Math.Min(System.Environment.ProcessorCount, chunkConcurrency));
+        var perChunkBytes = Math.Pow(chunkSamples + 2, 3) * 10.0;
+        var fineChunk = chunkSamples >= 64;
+        var chunkConcurrency = fineChunk
+            ? 1
+            : Math.Clamp(Math.Max(2, System.Environment.ProcessorCount), 1,
+                Math.Max(2, (int)(512.0 * 1024 * 1024 / Math.Max(1.0, perChunkBytes))));
+        _tileGateCount = fineChunk ? 1 : Math.Max(4, Math.Min(System.Environment.ProcessorCount, chunkConcurrency));
         _maxPendingRequests = Math.Max(64, System.Environment.ProcessorCount * 4);
+        var cacheBytes = chunkSamples >= 256
+            ? (long)(2 * perChunkBytes)
+            : chunkSamples >= 128 ? (long)(6 * perChunkBytes) : 1_000_000_000L;
         var settings = new WorldSettings
         {
             Seed = seed,
             VoxelSizeMeters = voxelSizeMeters,
             GeologicalTimeYears = geologicalTimeYears,
-            MaxConcurrentChunks = chunkConcurrency
+            MaxConcurrentChunks = chunkConcurrency,
+            MaxCacheSizeBytes = cacheBytes
         };
         _world = TerrainWorld.Create(settings);
         _world.SetVegetation(species ?? EcoNext.Ecology.ExampleSpeciesPool.Create());

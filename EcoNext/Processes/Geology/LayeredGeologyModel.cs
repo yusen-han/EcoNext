@@ -1,4 +1,4 @@
-namespace EcoNext.Processes
+﻿namespace EcoNext.Processes
 {
     /// <summary>
     /// 连续岩性分型：由降水/蒸发、海陆位置、火山活动、构造抬升、埋深与沉积供给等物理条件平滑加权出各岩性的占比，
@@ -38,6 +38,7 @@ namespace EcoNext.Processes
                 0.5 + 0.5 * Noise.Fbm2(x / 19000, y / 19000, seed + 79, 4));
         }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
         internal GeologySample Sample(GeologySampleContext context, in ColumnCache columnCache)
         {
             var definition = context.Definition;

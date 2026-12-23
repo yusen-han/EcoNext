@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
@@ -87,6 +87,7 @@ internal static class Noise
     }
 
     /// <summary>三维 Simplex 噪声，输出约 [-1, 1]。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public static double Simplex3(double x, double y, double z, int seed)
     {
         var seedOffset = Mix((ulong)(uint)seed);
@@ -143,6 +144,7 @@ internal static class Noise
         return t * t * (Grad2X[index] * x + Grad2Y[index] * y);
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private static double Corner3(double x, double y, double z, uint hash)
     {
         var t = 0.6 - x * x - y * y - z * z;
@@ -574,6 +576,7 @@ internal static class Noise
         return sum / normalization;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public static double Fbm3(double x, double y, double z, int seed, int octaves = 4)
     {
         var sum = 0.0;

@@ -1,4 +1,4 @@
-namespace EcoNext.Processes;
+﻿namespace EcoNext.Processes;
 
 /// <summary>
 /// 物理化河流侵蚀与分级泥沙输运：优先队列填洼 + MFD 汇流 + D8 输移；按当地产流与汇流面积估算流量，
@@ -32,6 +32,7 @@ internal static class PhysicalFluvialErosion
     private static readonly int[] NeighborX = [1, 0, -1, 0];
     private static readonly int[] NeighborY = [0, 1, 0, -1];
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public static void Execute(RegionScaleContext context, CancellationToken cancellationToken)
     {
         var settings = context.World.Definition.Settings;
@@ -71,7 +72,7 @@ internal static class PhysicalFluvialErosion
 
         double eroded = 0, deposited = 0, exported = 0, suspended = 0;
         var seen = new bool[length];
-        var queue = new PriorityQueue<int, double>(length);
+        var queue = new MonotoneRadixHeap(filled);
         var sortScratch = new int[length];
         var workers = Math.Max(1, System.Environment.ProcessorCount);
         var chunkLanes = Math.Max(2048, ((length / (workers * 4) + 3) / 4) * 4);
@@ -88,18 +89,10 @@ internal static class PhysicalFluvialErosion
 
             // 正常水深只依赖本步的汇流面积、产流与坡度，与沿程泥沙通量无关：
             // 先按单元批量 SIMD 求解，主循环按拓扑顺序仅处理通量收支。
-            for (var cell = 0; cell < length; cell++)
-            {
-                var target = receiver[cell];
-                var drop = target >= 0 ? filled[cell] - filled[target] : 0;
-                var slope = target >= 0 ? Math.Max(0, drop) / spacing : 0;
-                var discharge = accumulation[cell] * runoffRate[cell] / SecondsPerYear;
-                normalDischarge[cell] = discharge > 0 && slope > 1e-5 ? discharge : 0;
-                normalSlope[cell] = slope;
-            }
-
             if (chunkCount == 1)
             {
+                PrepareNormalDischarge(receiver, filled, accumulation, runoffRate, spacing, normalDischarge, normalSlope,
+                    0, length);
                 HydrologyPhysics.NormalDepthMetersBatch(normalDischarge, spacing, roughness, normalSlope, 20,
                     normalDepth);
             }
@@ -109,6 +102,8 @@ internal static class PhysicalFluvialErosion
                 {
                     var start = chunk * chunkLanes;
                     var count = Math.Min(chunkLanes, length - start);
+                    PrepareNormalDischarge(receiver, filled, accumulation, runoffRate, spacing, normalDischarge,
+                        normalSlope, start, start + count);
                     HydrologyPhysics.NormalDepthMetersBatch(
                         normalDischarge.AsSpan(start, count), spacing, roughness,
                         normalSlope.AsSpan(start, count), 20,
@@ -139,8 +134,8 @@ internal static class PhysicalFluvialErosion
                     var fineShare = bedFineShare[cell];
                     var coarseShare = 1 - fineShare;
 
-                    var capacityFine = sedimentCapacity * Math.Pow(slope, ExponentN) * fineShare * fineMobility;
-                    var capacityCoarse = sedimentCapacity * Math.Pow(slope, ExponentN) * coarseShare * coarseMobility;
+                    var capacityFine = sedimentCapacity * slope * fineShare * fineMobility;
+                    var capacityCoarse = sedimentCapacity * slope * coarseShare * coarseMobility;
 
                     // 淤积（Exner）：各类来沙超过能力部分沉积。
                     var incomingFine = fluxFine[cell];
@@ -172,7 +167,7 @@ internal static class PhysicalFluvialErosion
                     // 侵蚀（河流功率）：仅当来沙低于能力且存在实际高差。
                     if (actualDrop > 0.01)
                     {
-                        var power = erodibility * sqrtAccumulation * Math.Pow(slope, ExponentN);
+                        var power = erodibility * sqrtAccumulation * slope;
                         var depthTotal = Math.Min(power * stepYears, CourantLimit * actualDrop);
                         var deficitFine = Math.Max(0, (capacityFine - fluxFine[cell]) * stepYears / cellArea);
                         var deficitCoarse = Math.Max(0, (capacityCoarse - fluxCoarse[cell]) * stepYears / cellArea);
@@ -209,11 +204,26 @@ internal static class PhysicalFluvialErosion
         context.MassBalance = new RegionMassBalance(eroded, deposited, exported, suspended, 0, residual);
     }
 
+    private static void PrepareNormalDischarge(int[] receiver, double[] filled, double[] accumulation,
+        double[] runoffRate, double spacing, double[] normalDischarge, double[] normalSlope, int start, int end)
+    {
+        for (var cell = start; cell < end; cell++)
+        {
+            var target = receiver[cell];
+            var drop = target >= 0 ? filled[cell] - filled[target] : 0;
+            var slope = target >= 0 ? Math.Max(0, drop) / spacing : 0;
+            var discharge = accumulation[cell] * runoffRate[cell] / SecondsPerYear;
+            normalDischarge[cell] = discharge > 0 && slope > 1e-5 ? discharge : 0;
+            normalSlope[cell] = slope;
+        }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private static void FillDepressions(double[] elevation, double[] filled, int size, bool[] seen,
-        PriorityQueue<int, double> queue, CancellationToken cancellationToken)
+        MonotoneRadixHeap heap, CancellationToken cancellationToken)
     {
         Array.Clear(seen);
-        queue.Clear();
+        heap.Clear();
         for (var y = 0; y < size; y++)
         for (var x = 0; x < size; x++)
         {
@@ -221,12 +231,14 @@ internal static class PhysicalFluvialErosion
             var index = x + y * size;
             filled[index] = elevation[index];
             seen[index] = true;
-            queue.Enqueue(index, filled[index]);
+            heap.Push(index);
         }
 
-        while (queue.TryDequeue(out var current, out _))
+        var popped = 0;
+        while (heap.Count > 0)
         {
-            if ((current & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
+            if ((++popped & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
+            var current = heap.Pop();
             var x = current % size;
             var y = current / size;
             for (var direction = 0; direction < 4; direction++)
@@ -238,34 +250,112 @@ internal static class PhysicalFluvialErosion
                 if (seen[next]) continue;
                 seen[next] = true;
                 filled[next] = Math.Max(elevation[next], filled[current] + 1e-4);
-                queue.Enqueue(next, filled[next]);
+                heap.Push(next);
             }
+        }
+    }
+
+    /// <summary>
+    /// 单调最小键优先队列（radix heap）：填洼过程中新入队键恒不小于上次出队键，
+    /// 按键的二进制前缀分桶，摊还常数时间；出队结果与二叉堆一致（按填充高程升序）。
+    /// </summary>
+    private sealed class MonotoneRadixHeap
+    {
+        private readonly List<int>[] _buckets = new List<int>[65];
+        private readonly double[] _values;
+        private ulong _last;
+        private int _count;
+
+        public MonotoneRadixHeap(double[] values)
+        {
+            _values = values;
+            for (var i = 0; i < _buckets.Length; i++) _buckets[i] = new List<int>(64);
+        }
+
+        public int Count => _count;
+
+        public void Clear()
+        {
+            for (var i = 0; i < _buckets.Length; i++) _buckets[i].Clear();
+            _last = 0;
+            _count = 0;
+        }
+
+        public void Push(int cell)
+        {
+            var key = Key(_values[cell]);
+            _buckets[BucketIndex(key)].Add(cell);
+            _count++;
+        }
+
+        public int Pop()
+        {
+            if (_buckets[0].Count == 0)
+            {
+                var bucketIndex = 1;
+                while (_buckets[bucketIndex].Count == 0) bucketIndex++;
+                var bucket = _buckets[bucketIndex];
+                var minimum = ulong.MaxValue;
+                for (var i = 0; i < bucket.Count; i++)
+                {
+                    var key = Key(_values[bucket[i]]);
+                    if (key < minimum) minimum = key;
+                }
+                _last = minimum;
+                for (var i = 0; i < bucket.Count; i++)
+                {
+                    var cell = bucket[i];
+                    _buckets[BucketIndex(Key(_values[cell]))].Add(cell);
+                }
+                bucket.Clear();
+            }
+            var target = _buckets[0];
+            var last = target.Count - 1;
+            var result = target[last];
+            target.RemoveAt(last);
+            _count--;
+            return result;
+        }
+
+        private int BucketIndex(ulong key)
+        {
+            if (key == _last) return 0;
+            return 64 - System.Numerics.BitOperations.LeadingZeroCount(key ^ _last);
+        }
+
+        private static ulong Key(double value)
+        {
+            var bits = (ulong)BitConverter.DoubleToInt64Bits(value);
+            return (bits & 0x8000000000000000UL) != 0 ? ~bits : bits | 0x8000000000000000UL;
         }
     }
 
     private static void ComputeReceivers(double[] filled, int[] receiver, int size)
     {
-        for (var y = 0; y < size; y++)
-        for (var x = 0; x < size; x++)
+        // 每个单元的流向只依赖自身与邻格填充高程，按行并行且逐格结果与串行完全一致。
+        Parallel.For(0, size, y =>
         {
-            var cell = x + y * size;
-            var best = -1;
-            var lowest = filled[cell] - 1e-6;
-            for (var direction = 0; direction < 8; direction++)
+            for (var x = 0; x < size; x++)
             {
-                var nx = x + DirectionX[direction];
-                var ny = y + DirectionY[direction];
-                if ((uint)nx >= (uint)size || (uint)ny >= (uint)size) continue;
-                var next = nx + ny * size;
-                if (filled[next] < lowest)
+                var cell = x + y * size;
+                var best = -1;
+                var lowest = filled[cell] - 1e-6;
+                for (var direction = 0; direction < 8; direction++)
                 {
-                    lowest = filled[next];
-                    best = next;
+                    var nx = x + DirectionX[direction];
+                    var ny = y + DirectionY[direction];
+                    if ((uint)nx >= (uint)size || (uint)ny >= (uint)size) continue;
+                    var next = nx + ny * size;
+                    if (filled[next] < lowest)
+                    {
+                        lowest = filled[next];
+                        best = next;
+                    }
                 }
-            }
 
-            receiver[cell] = best;
-        }
+                receiver[cell] = best;
+            }
+        });
     }
 
     private static void BuildOrder(double[] filled, int[] order, int[] scratch, int size)
@@ -310,6 +400,7 @@ internal static class PhysicalFluvialErosion
         return ~ascending;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private static void ComputeAccumulation(double[] accumulation, double[] filled, int[] order, int size, double spacing)
     {
         var length = accumulation.Length;

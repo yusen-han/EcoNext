@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -32,7 +32,7 @@ public sealed class ChunkRepresentation
         _materialIds = materialIds;
         MaxDensityErrorMeters = maxDensityError;
         MaterialMismatchCount = materialMismatchCount;
-        _localMaterialIds = materialIds.Distinct().OrderBy(id => id).ToArray();
+        _localMaterialIds = CollectLocalMaterials(materialIds);
         ContentFingerprint = ComputeFingerprint();
     }
 
@@ -175,182 +175,6 @@ public sealed class ChunkRepresentation
             densities, materialIds, 0, 0);
     }
 
-    internal static ChunkRepresentation CompressGenerated(Func<int, int, int, VoxelCell> generator, int samples,
-        bool enabled, double tolerance, CancellationToken cancellationToken)
-    {
-        if (!enabled) return GenerateFull(generator, samples, cancellationToken);
-        var first = generator(-1, -1, -1);
-        var constant = true;
-        for (var x = -1; x <= samples && constant; x++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            for (var y = -1; y <= samples && constant; y++)
-            for (var z = -1; z <= samples; z++)
-            {
-                var cell = generator(x, y, z);
-                if (cell.Density == first.Density && cell.MaterialId == first.MaterialId) continue;
-                constant = false;
-                break;
-            }
-        }
-        if (constant)
-            return new ChunkRepresentation(samples, 1, ChunkRepresentationKind.Constant,
-                [first.Density], [first.MaterialId], 0, 0);
-
-        var largestFactor = 1;
-        while (largestFactor <= samples / 2 && samples % (largestFactor * 2) == 0)
-            largestFactor *= 2;
-        for (var factor = largestFactor; factor >= 2; factor /= 2)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (samples % factor != 0) continue;
-            var outputSamples = samples / factor;
-            var candidate = BuildCandidateGenerated(generator, samples, outputSamples);
-            var maximumError = ValidateCandidateGenerated(candidate.Densities, candidate.MaterialIds, generator,
-                samples, outputSamples, tolerance, cancellationToken);
-            if (maximumError.HasValue)
-                return new ChunkRepresentation(samples, outputSamples, ChunkRepresentationKind.Downsampled,
-                    candidate.Densities, candidate.MaterialIds, maximumError.Value, 0);
-        }
-        return GenerateFull(generator, samples, cancellationToken);
-    }
-
-    private static (double[] Densities, ushort[] MaterialIds) BuildCandidateGenerated(
-        Func<int, int, int, VoxelCell> generator, int sourceSamples, int outputSamples)
-    {
-        var outputSize = outputSamples + 2;
-        var factor = sourceSamples / outputSamples;
-        var densities = new double[outputSize * outputSize * outputSize];
-        var materials = new ushort[densities.Length];
-        void BuildColumn(int x)
-        {
-            var sourceX = x < 0 ? -1 : x == outputSamples ? sourceSamples : x * factor;
-            for (var y = -1; y <= outputSamples; y++)
-            {
-                var sourceY = y < 0 ? -1 : y == outputSamples ? sourceSamples : y * factor;
-                for (var z = -1; z <= outputSamples; z++)
-                {
-                    var sourceZ = z < 0 ? -1 : z == outputSamples ? sourceSamples : z * factor;
-                    var cell = generator(sourceX, sourceY, sourceZ);
-                    var outputIndex = x + 1 + outputSize * (y + 1 + outputSize * (z + 1));
-                    densities[outputIndex] = cell.Density;
-                    materials[outputIndex] = cell.MaterialId;
-                }
-            }
-        }
-
-        if (outputSamples < 32)
-        {
-            for (var x = -1; x <= outputSamples; x++) BuildColumn(x);
-        }
-        else
-        {
-            Parallel.For(-1, outputSamples + 1, x => BuildColumn(x));
-        }
-        return (densities, materials);
-    }
-
-    private static double? ValidateCandidateGenerated(double[] candidateDensities, ushort[] candidateMaterials,
-        Func<int, int, int, VoxelCell> generator, int sourceSamples, int outputSamples, double tolerance,
-        CancellationToken cancellationToken)
-    {
-        if (sourceSamples < 32)
-        {
-            var maximumError = 0.0;
-            for (var x = -1; x <= sourceSamples; x++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                for (var y = -1; y <= sourceSamples; y++)
-                for (var z = -1; z <= sourceSamples; z++)
-                {
-                    var source = generator(x, y, z);
-                    var cell = SampleFromArrays(candidateDensities, candidateMaterials, sourceSamples, outputSamples, x, y, z);
-                    var error = Math.Abs(cell.Density - source.Density);
-                    if (error > tolerance || cell.MaterialId != source.MaterialId) return null;
-                    maximumError = Math.Max(maximumError, error);
-                }
-            }
-            return maximumError;
-        }
-
-        var maxErrors = new double[sourceSamples + 2];
-        var failed = 0;
-        try
-        {
-            Parallel.For(-1, sourceSamples + 1, new ParallelOptions { CancellationToken = cancellationToken },
-                (x, state) =>
-                {
-                    var localMax = 0.0;
-                    for (var y = -1; y <= sourceSamples; y++)
-                    for (var z = -1; z <= sourceSamples; z++)
-                    {
-                        if (Volatile.Read(ref failed) != 0)
-                        {
-                            state.Stop();
-                            return;
-                        }
-                        var source = generator(x, y, z);
-                        var cell = SampleFromArrays(candidateDensities, candidateMaterials, sourceSamples, outputSamples, x, y, z);
-                        var error = Math.Abs(cell.Density - source.Density);
-                        if (error > tolerance || cell.MaterialId != source.MaterialId)
-                        {
-                            Interlocked.Exchange(ref failed, 1);
-                            state.Stop();
-                            return;
-                        }
-                        localMax = Math.Max(localMax, error);
-                    }
-                    maxErrors[x + 1] = localMax;
-                });
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        if (Volatile.Read(ref failed) != 0) return null;
-        var maximum = 0.0;
-        foreach (var value in maxErrors) maximum = Math.Max(maximum, value);
-        return maximum;
-    }
-
-    private static ChunkRepresentation GenerateFull(Func<int, int, int, VoxelCell> generator, int samples,
-        CancellationToken cancellationToken)
-    {
-        var size = samples + 2;
-        var densities = new double[size * size * size];
-        var materials = new ushort[densities.Length];
-        if (samples < 32)
-        {
-            for (var x = -1; x <= samples; x++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                for (var y = -1; y <= samples; y++)
-                for (var z = -1; z <= samples; z++)
-                {
-                    var cell = generator(x, y, z);
-                    var index = x + 1 + size * (y + 1 + size * (z + 1));
-                    densities[index] = cell.Density;
-                    materials[index] = cell.MaterialId;
-                }
-            }
-        }
-        else
-        {
-            Parallel.For(-1, samples + 1, new ParallelOptions { CancellationToken = cancellationToken }, x =>
-            {
-                for (var y = -1; y <= samples; y++)
-                for (var z = -1; z <= samples; z++)
-                {
-                    var cell = generator(x, y, z);
-                    var index = x + 1 + size * (y + 1 + size * (z + 1));
-                    densities[index] = cell.Density;
-                    materials[index] = cell.MaterialId;
-                }
-            });
-        }
-        return new ChunkRepresentation(samples, samples, ChunkRepresentationKind.Full, densities, materials, 0, 0);
-    }
-
     internal (double[] Densities, ushort[] MaterialIds) GetFullStorage()
     {
         if (Kind == ChunkRepresentationKind.Full) return (_densities, _materialIds);
@@ -409,21 +233,100 @@ public sealed class ChunkRepresentation
         int sourceSamples, int outputSamples, double tolerance, CancellationToken cancellationToken)
     {
         var sourceSize = sourceSamples + 2;
-        var maximumError = 0.0;
-        for (var z = -1; z <= sourceSamples; z++)
+        var outputSize = outputSamples + 2;
+        var outputPlane = outputSize * outputSize;
+        // 预计算每轴源采样到候选样本的下标与插值权重，避免逐样本重复坐标映射。
+        var lower = new int[sourceSize];
+        var upper = new int[sourceSize];
+        var nearest = new int[sourceSize];
+        var fraction = new double[sourceSize];
+        for (var source = -1; source <= sourceSamples; source++)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            for (var y = -1; y <= sourceSamples; y++)
-            for (var x = -1; x <= sourceSamples; x++)
-            {
-                var cell = SampleFromArrays(candidateDensities, candidateMaterials, sourceSamples, outputSamples, x, y, z);
-                var sourceIndex = x + 1 + sourceSize * (y + 1 + sourceSize * (z + 1));
-                var error = Math.Abs(cell.Density - sourceDensities[sourceIndex]);
-                if (error > tolerance || cell.MaterialId != sourceMaterials[sourceIndex]) return null;
-                maximumError = Math.Max(maximumError, error);
-            }
+            MapAxis(source, sourceSamples, outputSamples, out var lo, out var hi, out var t);
+            var index = source + 1;
+            lower[index] = lo;
+            upper[index] = hi;
+            nearest[index] = t < 0.5 ? lo : hi;
+            fraction[index] = t;
         }
-        return (maximumError, 0);
+
+        // 返回该 z 切片的最大误差；-1 表示超过容差或材料不一致。
+        double ValidateSlice(int zIndex)
+        {
+            var zLo = lower[zIndex] * outputPlane;
+            var zHi = upper[zIndex] * outputPlane;
+            var tz = fraction[zIndex];
+            var zNear = nearest[zIndex] * outputPlane;
+            var row = zIndex * sourceSize * sourceSize;
+            var localMax = 0.0;
+            for (var yIndex = 0; yIndex < sourceSize; yIndex++)
+            {
+                var yLo = lower[yIndex] * outputSize;
+                var yHi = upper[yIndex] * outputSize;
+                var ty = fraction[yIndex];
+                var yNear = nearest[yIndex] * outputSize;
+                for (var xIndex = 0; xIndex < sourceSize; xIndex++)
+                {
+                    var xLo = lower[xIndex];
+                    var xHi = upper[xIndex];
+                    var tx = fraction[xIndex];
+                    var d000 = candidateDensities[xLo + yLo + zLo];
+                    var d100 = candidateDensities[xHi + yLo + zLo];
+                    var d010 = candidateDensities[xLo + yHi + zLo];
+                    var d110 = candidateDensities[xHi + yHi + zLo];
+                    var d001 = candidateDensities[xLo + yLo + zHi];
+                    var d101 = candidateDensities[xHi + yLo + zHi];
+                    var d011 = candidateDensities[xLo + yHi + zHi];
+                    var d111 = candidateDensities[xHi + yHi + zHi];
+                    var density = Lerp(Lerp(Lerp(d000, d100, tx), Lerp(d010, d110, tx), ty),
+                        Lerp(Lerp(d001, d101, tx), Lerp(d011, d111, tx), ty), tz);
+                    var sourceIndex = row + xIndex;
+                    var error = Math.Abs(density - sourceDensities[sourceIndex]);
+                    if (error > tolerance ||
+                        candidateMaterials[nearest[xIndex] + yNear + zNear] != sourceMaterials[sourceIndex])
+                        return -1;
+                    if (error > localMax) localMax = error;
+                }
+                row += sourceSize;
+            }
+            return localMax;
+        }
+
+        var maximum = 0.0;
+        if (sourceSamples < 32)
+        {
+            for (var z = 0; z < sourceSize; z++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var slice = ValidateSlice(z);
+                if (slice < 0) return null;
+                if (slice > maximum) maximum = slice;
+            }
+            return (maximum, 0);
+        }
+
+        var failed = 0;
+        var sliceMax = new double[sourceSize];
+        Parallel.For(0, sourceSize, new ParallelOptions { CancellationToken = cancellationToken }, (z, state) =>
+        {
+            if (Volatile.Read(ref failed) != 0)
+            {
+                state.Stop();
+                return;
+            }
+            var slice = ValidateSlice(z);
+            if (slice < 0)
+            {
+                Volatile.Write(ref failed, 1);
+                state.Stop();
+                return;
+            }
+            sliceMax[z] = slice;
+        });
+        if (Volatile.Read(ref failed) != 0) return null;
+        foreach (var value in sliceMax)
+            if (value > maximum) maximum = value;
+        return (maximum, 0);
     }
 
     private static VoxelCell SampleFromArrays(double[] densities, ushort[] materials, int sourceSamples,
@@ -471,6 +374,22 @@ public sealed class ChunkRepresentation
     }
 
     private static double Lerp(double a, double b, double t) => a + (b - a) * t;
+
+    private static ushort[] CollectLocalMaterials(ushort[] materialIds)
+    {
+        if (materialIds.Length <= 64) return materialIds.Distinct().OrderBy(id => id).ToArray();
+        // 大数组用位图去重并排序，避免对千万级体素做 LINQ 哈希分组。
+        var seen = new bool[ushort.MaxValue + 1];
+        var distinct = new List<ushort>(16);
+        foreach (var id in materialIds)
+        {
+            if (seen[id]) continue;
+            seen[id] = true;
+            distinct.Add(id);
+        }
+        distinct.Sort();
+        return distinct.ToArray();
+    }
 
     private string ComputeFingerprint()
     {
