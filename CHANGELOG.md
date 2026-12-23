@@ -1,5 +1,14 @@
 ﻿# 变更日志
 
+## 0.12.2 - 2026-12-23
+
+### 变更
+
+- 重构 Phase 3（L0 粗层水文）：`WorldTileSolver` 在粗层瓦片上求解产流、填洼、封闭洼地湖泊（4 连通 ≥ 4 粗格，按连通湖统一水位与收支）、D-∞ 汇流与河槽刻蚀；非局部细节在 1024 m 边界带归零，相邻瓦片共享边界值严格一致。
+- `RegionSampler` 的水位/水深/流量改读 L0，区域高程只保留相对解析基底、在 384 m 边界带内收敛到 L0 的局部细节；删除区域边界交叉淡入与按需构建邻区逻辑。
+- 实测：区域边界高程/水面/流量跳变比 1.29/3.59/18.87 → 1.07/1.04/1.54；L0 湖泊碎片块 0/6；瓦片水量收支相对残差 1.8e-15；黄金快照同步更新。
+- 新增公共 API：`CoarseHydrologySample`（含 `IsLake`）、`CoarseTileBalance`、`TerrainWorld.SampleCoarseHydrology`、`GetCoarseTileBalance`；同步更新 `PipelineTests.CustomRegionProcessExecutes` 与河流 Hack 测试（改为采样 L0 输出场）；105 项测试通过。
+
 ## 0.12.1 - 2026-12-23
 
 ### 变更

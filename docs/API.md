@@ -90,6 +90,8 @@ public static TerrainWorld Create(
 | `SampleMacroTerrain(x, y)` | `MacroTerrainSample` |
 | `SampleMacroWithGradient(x, y)` | `MacroGradient`（高程 + 解析梯度 `GradX/GradY`） |
 | `SampleCoarseBaseline(x, y)` | `MacroGradient`（L0 解析基线瓦片，粗格双线性插值；任意坐标可按需查询） |
+| `SampleCoarseHydrology(x, y)` | `CoarseHydrologySample`（L0 填洼/D-∞ 汇流/湖泊/河槽刻蚀后的高程、水面、水深、流量；含 `IsLake`、`Slope`） |
+| `GetCoarseTileBalance(tileX, tileY)` | `CoarseTileBalance`（L0 瓦片水量收支，用于守恒校验） |
 | `CachedCoarseTileCount` / `CachedCoarseTileBytes` | 内存瓦片缓存诊断计数 |
 | `SampleTectonics(x, y)` | `TectonicSample` |
 | `SampleClimate(x, y)` | `ClimateSample`（按宏观初始高程） |
@@ -100,6 +102,7 @@ public static TerrainWorld Create(
 
 - `MacroGradient(double Elevation, double GradX, double GradY)`：宏观高程与解析梯度，提供 `Slope`、`DownhillX/Y`。
 - `TileKey(int Level, int TileX, int TileY)`：分层瓦片纯函数键。
+- `CoarseHydrologySample`、`CoarseTileBalance`：L0 粗层采样与瓦片水量收支。
 - `TerrainNoise.Simplex2WithGradient / Fbm2WithGradient / Ridged2WithGradient`：噪声值及其解析梯度。
 
 ### RegionSampler

@@ -1,4 +1,4 @@
-namespace EcoNext.Tests;
+﻿namespace EcoNext.Tests;
 
 [TestClass]
 public sealed class PipelineTests
@@ -62,8 +62,11 @@ public sealed class PipelineTests
             for (var i = 0; i < context.Grid.Elevation.Length; i++) context.Grid.Elevation[i] += 10;
         });
         var pipeline = new TerrainPipelineBuilder().AddRegionScaleProcess(process).Build();
-        using var world = TerrainWorld.Create(TestWorld.FastSettings(), pipeline);
-        Assert.AreEqual(10, world.Sampler.Sample(-3, 7).ElevationMeters);
+        // 取足够大的区域并在核心内部采样：对外高程 = L0 基线 + 区域细节（权重 1），细节为过程写入值相对基底 0 的增量。
+        var settings = TestWorld.FastSettings() with { RegionSizeMeters = 512, RegionHaloMeters = 64 };
+        using var world = TerrainWorld.Create(settings, pipeline);
+        var expected = world.SampleCoarseHydrology(256, 256).ElevationMeters + 10;
+        Assert.AreEqual(expected, world.Sampler.Sample(16, 16).ElevationMeters, 1e-9);
     }
 
     [TestMethod]

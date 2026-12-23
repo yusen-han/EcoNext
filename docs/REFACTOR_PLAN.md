@@ -1,6 +1,6 @@
 ﻿# EcoNext 世界求解架构重构计划（无限世界 · 惰性分层瓦片）
 
-> 状态：实施中 —— Phase 0（度量护栏）、Phase 1（解析层梯度）、Phase 2（惰性瓦片框架 + 解析基线瓦片）已完成；下一步 Phase 3（L0 粗层水文与侵蚀）
+> 状态：实施中 —— Phase 0/1/2 已完成；Phase 3 完成 L0 粗层水文（填洼/D-∞ 汇流/湖泊/河槽刻蚀、采样切换与区域细节收敛）；L0 侵蚀与均衡待做
 > 约束确认：必须同时满足 **无限世界、确定性、物理真实、无缝**；缓存**只允许内存**（允许操作系统虚拟内存换页，代码内不调用磁盘）。
 > 本文档自包含，可跨对话直接作为实施依据。
 
@@ -126,10 +126,12 @@ internal sealed class TileCache<TKey, TValue>
 - 验收：无限坐标查询（含负坐标与远坐标）通过；并发/乱序/清缓存逐位一致。
 - **产出**：`TileKey`、仅内存 LRU `TileCache<TKey,TValue>`、`WorldTileSolver`（L0 解析基线瓦片：粗格双线性插值宏观高程与解析梯度，纯函数、不读同层邻居）、`WorldSettings.TileCacheBudgetBytes/CoarseTileSizeMeters/CoarseCellSizeMeters`（校验并进入配置指纹）、`TerrainWorld.SampleCoarseBaseline` 与缓存诊断属性。测试覆盖无限坐标、跨瓦片/跨格连续、缓存淘汰/清空/并行逐位一致。
 
-### Phase 3 — L0 粗层水文与侵蚀
+### Phase 3 — L0 粗层水文与侵蚀（水文部分 ✅ 已完成；侵蚀/均衡待做）
 - 实现 L0 粗层求解：填洼（块边界 = 解析基线）、D-∞ 汇流、湖泊（封闭洼地 + 连通面积过滤 + 溢流 + 蒸发水位）、迭代侵蚀与泥沙收支、均衡。
 - 移除 `PhysicalSurfaceHydrology` 区域级全局部分与边界单点入流；`RegionSampler` 的水位/水深/流量改读 L0 插值。
 - 验收：L0 瓦片内水量/泥沙收支闭合；跨 L0 块边界场连续；湖泊连通性统计改善（碎片化小湖基本消失）；无贴边巨型湖。
+- **已完成**：`WorldTileSolver.SolveTile` 在粗层求解产流、填洼、湖泊（按连通湖统一水位与收支）、D-∞ 汇流、河槽刻蚀；非局部细节在 1024 m 边界带归零，共享边界值由解析基线唯一确定；`RegionSampler` 改为读取 L0 高程/水位/水深/流量，区域解只保留在边界带内收敛到 L0 的局部细节；`TerrainWorld.SampleCoarseHydrology/GetCoarseTileBalance` 与 `CoarseHydrologySample/CoarseTileBalance`。实测边界跳变比 1.07/1.04/1.54、湖泊碎片 0/6、收支相对残差 1.8e-15。
+- **待做**：L0 迭代河流侵蚀与均衡；区域级 `PhysicalSurfaceHydrology` 全局部分仍保留（供区域侵蚀/土壤等使用），Phase 4 再删除。
 
 ### Phase 4 — L1 区域细化与采样切换
 - L1 区域以 L0 边界条件运行局部细化过程；删除 `RegionSampler` 跨区淡入、`TerrainRegionData` halo 保留与相关邻区触发逻辑。

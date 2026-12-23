@@ -130,6 +130,7 @@ internal sealed class TerrainRegionData
         Boundaries = context.Boundaries;
         MassBalance = context.MassBalance;
         var length = checked(Size * Size);
+        BaseElevation = Copy(context.Grid.BaseElevation, context.Grid);
         Elevation = Copy(context.Grid.Elevation, context.Grid);
         WaterSurface = Copy(context.Grid.WaterSurface, context.Grid);
         WaterDepth = Copy(context.Grid.WaterDepth, context.Grid);
@@ -199,6 +200,7 @@ internal sealed class TerrainRegionData
     public int Halo { get; }
     public RegionBoundaryState Boundaries { get; }
     public RegionMassBalance MassBalance { get; }
+    public double[] BaseElevation { get; }
     public double[] Elevation { get; }
     public double[] WaterSurface { get; }
     public double[] WaterDepth { get; }

@@ -21,6 +21,41 @@ public readonly record struct MacroTerrainSample(
     double SedimentSupply,
     double InitialElevationMeters);
 
+/// <summary>L0 粗层瓦片采样：解析宏观地形上求解填洼、D-∞ 汇流、湖泊与河槽刻蚀后的连续场（双线性插值）。</summary>
+/// <param name="ElevationMeters">刻蚀后的地表高程，单位米。</param>
+/// <param name="WaterSurfaceElevationMeters">水面高程，单位米（无地表水时等于高程）。</param>
+/// <param name="WaterDepthMeters">水深，单位米。</param>
+/// <param name="Flow">等效地表径流深度，单位米/年。</param>
+/// <param name="GradX">解析宏观高程对世界 X 的偏导。</param>
+/// <param name="GradY">解析宏观高程对世界 Y 的偏导。</param>
+public readonly record struct CoarseHydrologySample(
+    double ElevationMeters,
+    double WaterSurfaceElevationMeters,
+    double WaterDepthMeters,
+    double Flow,
+    double GradX,
+    double GradY)
+{
+    /// <summary>最近粗格是否为湖泊（封闭洼地蓄水，区别于河槽水体）。</summary>
+    public bool IsLake { get; init; }
+
+    /// <summary>解析宏观坡度（梯度模长）。</summary>
+    public double Slope => Math.Sqrt(GradX * GradX + GradY * GradY);
+}
+
+/// <summary>L0 粗层单个瓦片的陆面水量收支（体积，m³/yr）。</summary>
+/// <param name="PrecipitationCubicMetersPerYear">陆面降水体积。</param>
+/// <param name="EvaporationCubicMetersPerYear">陆面与湖泊实际蒸发体积。</param>
+/// <param name="InfiltrationCubicMetersPerYear">深层入渗体积（粗层当前为 0）。</param>
+/// <param name="StorageChangeCubicMetersPerYear">湖泊蓄水变化体积。</param>
+/// <param name="OutflowCubicMetersPerYear">经汇流离开瓦片的出流体积。</param>
+public readonly record struct CoarseTileBalance(
+    double PrecipitationCubicMetersPerYear,
+    double EvaporationCubicMetersPerYear,
+    double InfiltrationCubicMetersPerYear,
+    double StorageChangeCubicMetersPerYear,
+    double OutflowCubicMetersPerYear);
+
 /// <summary>宏观地形的连续采样值及其对世界 (X, Y) 的解析梯度。</summary>
 /// <param name="Elevation">宏观初始高程，单位米。</param>
 /// <param name="GradX">高程对世界 X 的偏导（无量纲，m/m）。</param>

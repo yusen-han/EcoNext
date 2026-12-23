@@ -121,6 +121,14 @@ public sealed class TerrainWorld : IDisposable
     public MacroGradient SampleCoarseBaseline(double worldX, double worldY) =>
         _tileSolver.SampleBaseline(worldX, worldY);
 
+    /// <summary>采样指定世界坐标处的 L0 粗层水文与高程（填洼、D-∞ 汇流、湖泊与河槽刻蚀后的连续场）。</summary>
+    public CoarseHydrologySample SampleCoarseHydrology(double worldX, double worldY) =>
+        _tileSolver.SampleHydrology(worldX, worldY);
+
+    /// <summary>读取指定 L0 瓦片（列号、行号）的陆面水量收支，用于守恒校验与诊断。</summary>
+    public CoarseTileBalance GetCoarseTileBalance(int tileX, int tileY) =>
+        _tileSolver.GetBalance(tileX, tileY);
+
     /// <summary>当前内存中 L0 瓦片缓存项数量（诊断用）。</summary>
     public int CachedCoarseTileCount => _tileSolver.CachedTileCount;
 

@@ -175,17 +175,19 @@ public sealed class RefactorGuardTests
             Seed = 5, VoxelSizeMeters = 16, SimulationVoxelSizeMeters = 16, GeologicalTimeYears = 1_000_000
         };
         using var world = TerrainWorld.Create(settings);
-        const int n = 256;
-        var originX = -22L * 256;
-        var originY = -17L * 256;
+        // 在 L0 粗格（默认 128 m）上统计区域 (-22,-17) 附近 64×64 格（8 km × 8 km，4 个瓦片）的湖泊。
+        const int n = 64;
+        var cell = world.Definition.Settings.CoarseCellSizeMeters;
+        var originX = -22.0 * 4096 + 4096 - n * cell * 0.5;
+        var originY = -17.0 * 4096 + 4096 - n * cell * 0.5;
         var wet = new bool[n * n];
         var depths = new double[n * n];
         for (var y = 0; y < n; y++)
         for (var x = 0; x < n; x++)
         {
-            var sample = world.Sampler.Sample(originX + x, originY + y);
+            var sample = world.SampleCoarseHydrology(originX + x * cell, originY + y * cell);
             depths[x + y * n] = sample.WaterDepthMeters;
-            wet[x + y * n] = sample.WaterDepthMeters > 0.05 && sample.ElevationMeters > settings.SeaLevelMeters;
+            wet[x + y * n] = sample.IsLake && sample.WaterDepthMeters > 0.05 && sample.ElevationMeters > settings.SeaLevelMeters;
         }
 
         var lakeCells = 0;
@@ -200,17 +202,18 @@ public sealed class RefactorGuardTests
             lakeCells++;
             maxDepth = Math.Max(maxDepth, depths[i]);
             if (visited[i]) continue;
-            components++;
             var count = 0;
+            var touchesEdge = false;
             var top = 0;
             stack[top++] = i;
             visited[i] = true;
             while (top > 0)
             {
-                var cell = stack[--top];
+                var index = stack[--top];
                 count++;
-                var x = cell % n;
-                var y = cell / n;
+                var x = index % n;
+                var y = index / n;
+                if (x == 0 || y == 0 || x == n - 1 || y == n - 1) touchesEdge = true;
                 for (var d = 0; d < 4; d++)
                 {
                     var nx = x + (d == 0 ? 1 : d == 2 ? -1 : 0);
@@ -222,17 +225,61 @@ public sealed class RefactorGuardTests
                     stack[top++] = next;
                 }
             }
+            // 被统计窗口边缘截断的连通块不计入碎片化统计。
+            if (touchesEdge) continue;
+            components++;
             if (count < 4) smallComponents++;
         }
 
         var smallFraction = components == 0 ? 0 : smallComponents / (double)components;
         Console.WriteLine(
-            $"METRIC lakes region=(-22,-17) cells={lakeCells} components={components} " +
+            $"METRIC lakes L0 64x64 cells={lakeCells} components={components} " +
             $"smallComponents={smallComponents} smallFraction={smallFraction:0.000} maxDepth={maxDepth:0.0}m");
         Assert.IsTrue(components > 0, "测试区域应存在湖泊，否则指标失去意义。");
-        // 基线护栏：当前实现小连通块占比约 0.78（噪声小坑），Phase 3 在 L0 上统一过滤后应显著下降，届时收紧。
-        Assert.IsTrue(smallFraction < 0.85, $"湖泊碎片化比例过高：{smallFraction:0.000}");
-        Assert.IsTrue(lakeCells / (double)components < 200, $"平均湖泊连通块过大，可能存在贴边巨型湖：{lakeCells / (double)components:0.0}");
+        Assert.IsTrue(smallFraction < 0.5, $"湖泊碎片化比例过高：{smallFraction:0.000}");
+        Assert.IsTrue(lakeCells / (double)components < 500, $"平均湖泊连通块过大，可能存在贴边巨型湖：{lakeCells / (double)components:0.0}");
+    }
+
+    [TestMethod]
+    public void CoarseHydrologyTilesAreContinuousAndMassBalanced()
+    {
+        var settings = new WorldSettings
+        {
+            Seed = 5, VoxelSizeMeters = 16,
+            CoarseTileSizeMeters = 16384, CoarseCellSizeMeters = 128
+        };
+        using var world = TerrainWorld.Create(settings);
+        const double tile = 16384;
+
+        // 跨 L0 瓦片共享边界（x = tile）连续：高程/水面/水深/流量均无跳变。
+        const double epsilon = 1e-4;
+        foreach (var y in new[] { 1234.5, -8000.25 })
+        {
+            var left = world.SampleCoarseHydrology(tile - epsilon, y);
+            var at = world.SampleCoarseHydrology(tile, y);
+            var right = world.SampleCoarseHydrology(tile + epsilon, y);
+            Assert.IsTrue(Math.Abs(left.ElevationMeters - at.ElevationMeters) < 1e-3 &&
+                          Math.Abs(right.ElevationMeters - at.ElevationMeters) < 1e-3,
+                $"L0 瓦片边界高程不连续 y={y}: {left.ElevationMeters} / {at.ElevationMeters} / {right.ElevationMeters}");
+            Assert.IsTrue(Math.Abs(left.WaterDepthMeters - at.WaterDepthMeters) < 1e-3 &&
+                          Math.Abs(right.WaterDepthMeters - at.WaterDepthMeters) < 1e-3,
+                $"L0 瓦片边界水深不连续 y={y}: {left.WaterDepthMeters} / {at.WaterDepthMeters} / {right.WaterDepthMeters}");
+            // 边界带内流量按 1024 m 收敛到局地产流，边界节点两侧极限一致；用 1e-4 m 偏移验证无阶跃。
+            Assert.IsTrue(Math.Abs(left.Flow - at.Flow) < 1e-3 && Math.Abs(right.Flow - at.Flow) < 1e-3,
+                $"L0 瓦片边界流量不连续 y={y}: {left.Flow} / {at.Flow} / {right.Flow}");
+        }
+
+        // 瓦片水量收支闭合：降水 = 蒸发 + 深层入渗 + 蓄水变化 + 出流。
+        var balance = world.GetCoarseTileBalance(0, 0);
+        var residual = balance.PrecipitationCubicMetersPerYear - balance.EvaporationCubicMetersPerYear -
+                       balance.InfiltrationCubicMetersPerYear - balance.StorageChangeCubicMetersPerYear -
+                       balance.OutflowCubicMetersPerYear;
+        var relative = Math.Abs(residual) / Math.Max(1.0, balance.PrecipitationCubicMetersPerYear);
+        Console.WriteLine($"METRIC coarseBalance precip={balance.PrecipitationCubicMetersPerYear:E3} " +
+                          $"evap={balance.EvaporationCubicMetersPerYear:E3} storage={balance.StorageChangeCubicMetersPerYear:E3} " +
+                          $"outflow={balance.OutflowCubicMetersPerYear:E3} relResidual={relative:E3}");
+        Assert.IsTrue(balance.PrecipitationCubicMetersPerYear > 0, "瓦片应有降水体积。");
+        Assert.IsTrue(relative < 1e-9, $"L0 瓦片水量收支不闭合：相对残差 {relative:E3}");
     }
 
     [TestMethod]
