@@ -126,36 +126,28 @@ public sealed class RegionSampler
 
         var detail = sample.ElevationMeters - region.BaseElevation[localX + localY * size];
         var elevation = coarse.ElevationMeters + detail * weight;
-        double surface;
-        double depth;
-        if (coarse.WaterDepthMeters > 0)
-        {
-            surface = Math.Max(coarse.WaterSurfaceElevationMeters, elevation);
-            depth = Math.Max(0.0, surface - elevation);
-        }
-        else
-        {
-            surface = elevation;
-            depth = 0.0;
-        }
-        // 区域细节把地表抬到水面附近时，清除亚体素薄膜水深，避免陆地上出现碎片化浅水。
+        // 局地河网/湖泊细节在区域内部保留，在边界带内与 L0 基线平滑融合。
+        var surface = coarse.WaterSurfaceElevationMeters +
+                      (sample.WaterSurfaceElevationMeters - coarse.WaterSurfaceElevationMeters) * weight;
+        surface = Math.Max(surface, elevation);
+        var depth = Math.Max(0.0, surface - elevation);
         var minimumDepth = Math.Min(0.5, definition.VoxelSizeMeters * 0.5);
         if (depth > 0 && depth < minimumDepth)
         {
             depth = 0.0;
             surface = elevation;
         }
-
-        var slope = sample.Slope * weight + coarse.Slope * (1 - weight);
-        sample = sample with
+        var flow = coarse.Flow + (sample.Flow - coarse.Flow) * weight;
+        var regionSlope = sample.Slope / definition.SimulationVoxelSizeMeters;
+        var slope = regionSlope * weight + coarse.Slope * (1 - weight);
+        return sample with
         {
             ElevationMeters = elevation,
             WaterSurfaceElevationMeters = surface,
             WaterDepthMeters = depth,
-            Flow = coarse.Flow,
+            Flow = flow,
             Slope = slope
         };
-        return sample with { Slope = sample.Slope / definition.SimulationVoxelSizeMeters };
     }
 
     private static double Bilerp(double a, double b, double c, double d, double tx, double ty) =>

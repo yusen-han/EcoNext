@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>0.14.0</Version>
+    <Version>0.14.1</Version>
     <PackageId>EcoNext</PackageId>
     <Description>Deterministic procedural 3D terrain generation with voxel densities, materials and geological processes.</Description>
     <Authors>EcoNext contributors</Authors>

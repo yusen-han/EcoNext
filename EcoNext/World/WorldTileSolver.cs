@@ -12,8 +12,7 @@ internal sealed class WorldTileSolver : IDisposable
 {
     // 与区域水文一致的无量纲参数（粗格上按格距重新标定）。
     private const double FillEpsilon = 0.0005;
-    private const double LakeThresholdMeters = 2.0;
-    private const double MinimumRiverDepthMeters = 1.0;
+    private const double MinimumRiverDepthMeters = 0.5;
     private const double RiverDischargeThreshold = 700000.0;
     private const int MinimumLakeCells = 4;
     private const double QuarterTurn = Math.PI / 4;
@@ -201,10 +200,13 @@ internal sealed class WorldTileSolver : IDisposable
 
         // 3. 湖泊：仅保留溢流口在瓦片内部、连通面积足够的封闭洼地；域边界截断的洼地直接流出。
         var lakeCandidate = new bool[length];
+        // 粗格上封闭洼地的填平深度随格距放大：过小的阈值会把广域浅盆地填成连片浅湖（淹没河网），
+        // 按 8% 格距（默认 128 m 格距下约 10 m）作为最小成湖深度，只保留真正的深洼地湖泊。
+        var lakeThreshold = Math.Max(2.0, spacing * 0.08);
         for (var i = 0; i < length; i++)
         {
             if (elevation[i] >= seaLevel && !openToBoundary[i] &&
-                filled[i] - elevation[i] > LakeThresholdMeters && runoff[i] > 0.05)
+                filled[i] - elevation[i] > lakeThreshold && runoff[i] > 0.05)
                 lakeCandidate[i] = true;
         }
         var lakeLabels = LabelLakeComponents(lakeCandidate, stride, out var lakeCount);
@@ -316,20 +318,21 @@ internal sealed class WorldTileSolver : IDisposable
             double width;
             if (q >= RiverDischargeThreshold)
             {
-                depth = Math.Max(physicalDepth, 2.0);
-                width = Math.Max(Math.Clamp(physicalWidth, 0.5, spacing * 6), spacing);
+                // 粗格河道：以 1 m 代表河槽深度刻蚀在通道格本身（不向邻格大幅扩散），避免密网把整片区域刻成连片浅水。
+                depth = Math.Max(physicalDepth, 1.0);
+                width = spacing;
             }
             else if (physicalWidth >= 0.3 * spacing)
             {
                 depth = physicalDepth;
-                width = Math.Clamp(physicalWidth, 0.5, spacing * 6);
+                width = Math.Clamp(physicalWidth, 0.5, spacing * 2);
             }
             else
             {
                 continue;
             }
 
-            var radiusCells = Math.Max(1.0, width * 0.5 / spacing + 0.75);
+            var radiusCells = Math.Max(0.6, width * 0.5 / spacing + 0.1);
             var reach = (int)Math.Ceiling(radiusCells) + 1;
             for (var dy = -reach; dy <= reach; dy++)
             for (var dx = -reach; dx <= reach; dx++)
@@ -338,7 +341,7 @@ internal sealed class WorldTileSolver : IDisposable
                 var ny = y + dy;
                 if ((uint)nx >= (uint)stride || (uint)ny >= (uint)stride) continue;
                 var distanceCells = Math.Sqrt(dx * dx + dy * dy);
-                var weight = Noise.SmoothStep(radiusCells + 0.6, radiusCells - 0.6, distanceCells);
+                var weight = Noise.SmoothStep(radiusCells + 0.35, radiusCells - 0.35, distanceCells);
                 if (weight <= 0.001) continue;
                 var index = nx + ny * stride;
                 var amount = depth * weight;
