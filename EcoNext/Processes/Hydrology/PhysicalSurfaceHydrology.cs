@@ -17,7 +17,6 @@ internal static class PhysicalSurfaceHydrology
     private static readonly int[] NeighborY = [0, 1, 0, -1];
 
     private const double FillEpsilon = 0.0005;
-    private const double LakeThresholdMeters = 2.0;
     private const double MinimumSeaDepthMeters = 1.0;
     private const double BaseflowReturnFraction = 0.6;
     private const double DiagonalLength = 1.4142135623730951;
@@ -35,6 +34,8 @@ internal static class PhysicalSurfaceHydrology
         var seaLevel = (double)settings.SeaLevelMeters;
         var spacing = (double)definition.SimulationVoxelSizeMeters;
         var minimumRiverDepth = settings.VoxelSizeMeters;
+        // 成湖最小水深取一个输出体素：更浅的洼地积水在体素化后会变成断续的蓝色斑点，按干地/土壤处理。
+        var lakeThreshold = Math.Max(2.0, settings.VoxelSizeMeters);
         var cellArea = spacing * spacing;
         var rounds = Math.Max(1, context.CouplingRounds);
         var carveScale = 1.0;
@@ -44,7 +45,7 @@ internal static class PhysicalSurfaceHydrology
         var filled = new double[length];
         var parent = new int[length];
         var openToBoundary = new bool[length];
-        // L0 边界条件：区域求解域外圈以 L0 粗层水面/高程为开放出口，使局地河网与跨区流向一致。
+        // L0 边界条件：区域求解域外圈以 L0 粗层高程为开放出口（不取 L0 湖面，避免粗格湖面抬高整个区域形成伪湖泊）。
         var boundaryLevel = new double[length];
         for (var y = 0; y < size; y++)
         for (var x = 0; x < size; x++)
@@ -53,7 +54,7 @@ internal static class PhysicalSurfaceHydrology
             var worldX = grid.GlobalSampleX(x) * spacing;
             var worldY = grid.GlobalSampleY(y) * spacing;
             var coarse = context.World.SampleCoarseHydrology(worldX, worldY);
-            boundaryLevel[x + y * size] = Math.Max(seaLevel, coarse.WaterSurfaceElevationMeters);
+            boundaryLevel[x + y * size] = Math.Max(seaLevel, coarse.ElevationMeters);
         }
         FillDepressions(elevation, filled, parent, openToBoundary, boundaryLevel, size, seaLevel, cancellationToken);
 
@@ -120,7 +121,7 @@ internal static class PhysicalSurfaceHydrology
         for (var i = 0; i < length; i++)
         {
             discharge[i] = runoff[i] * cellArea;
-            if (IsDomainCell(elevation[i], filled[i], seaLevel, runoff[i]))
+            if (IsDomainCell(elevation[i], filled[i], seaLevel, runoff[i], lakeThreshold))
             {
                 precipVolume += grid.Precipitation[i] * 0.001 * cellArea;
                 meltVolume += Math.Max(0.0, grid.GlacierMelt[i]) * cellArea;
@@ -133,7 +134,7 @@ internal static class PhysicalSurfaceHydrology
         for (var i = 0; i < length; i++)
         {
             if (elevation[i] >= seaLevel && !openToBoundary[i] &&
-                filled[i] - elevation[i] > LakeThresholdMeters && runoff[i] > 0.05)
+                filled[i] - elevation[i] > lakeThreshold && runoff[i] > 0.05)
                 lakeCandidate[i] = true;
         }
 
@@ -274,7 +275,8 @@ internal static class PhysicalSurfaceHydrology
             {
                 // 河道（达到河道流量阈值）：按临界剪应力—Manning 物理宽深，并在网格分辨率下
                 // 以不小于一个模拟格宽/深的代表河槽刻蚀，使河流在粗精度世界中仍以水体呈现。
-                depth = Math.Max(physicalDepth, spacing);
+                // 河槽至少 2.5 倍体素深，保证体素化后河道水体连续可辨（避免插值后断续成点）。
+                depth = Math.Max(physicalDepth, spacing * 2.5);
                 width = (double)Math.Max(Math.Clamp(physicalWidth, 0.5, spacing * 6), spacing);
             }
             else if (physicalWidth >= 0.3 * spacing)
@@ -318,7 +320,7 @@ internal static class PhysicalSurfaceHydrology
         {
             var sink = steepestSlope[cell] <= 0 && parent[cell] < 0;
             if (sink) routedOutflow += discharge[cell];
-            if (IsDomainCell(elevation[cell], filled[cell], seaLevel, runoff[cell]))
+            if (IsDomainCell(elevation[cell], filled[cell], seaLevel, runoff[cell], lakeThreshold))
             {
                 evapVolume += evapLand[cell] * cellArea;
                 rechargeVolume += deepRecharge[cell] * cellArea;
@@ -385,6 +387,9 @@ internal static class PhysicalSurfaceHydrology
                 if (levelChange < 0) surface = Math.Max(newElevation, surface + (double)levelChange);
             }
 
+            // 湖泊蒸发后若水深不足一个输出体素，则按干地处理，避免体素化后形成断续的蓝色浅水斑点。
+            if (newElevation >= seaLevel && surface - newElevation < minimumRiverDepth)
+                surface = newElevation;
             var localX = x - halo;
             var localY = y - halo;
             var weight = 1.0;
@@ -429,9 +434,10 @@ internal static class PhysicalSurfaceHydrology
         context.Grid.HydrologyOutflowCubicMetersPerYear = Math.Max(0, routedOutflow - retained);
     }
 
-    private static bool IsDomainCell(double elevation, double filled, double seaLevel, double runoffMeters) =>
+    private static bool IsDomainCell(double elevation, double filled, double seaLevel, double runoffMeters,
+        double lakeThreshold) =>
         elevation > seaLevel ||
-        (elevation >= seaLevel && filled - elevation > LakeThresholdMeters && runoffMeters > 0.05);
+        (elevation >= seaLevel && filled - elevation > lakeThreshold && runoffMeters > 0.05);
 
     /// <summary>标记封闭洼地候选并剔除连通面积过小的噪声坑。</summary>
     private static bool[] FilterLakeComponents(bool[] candidate, int size)

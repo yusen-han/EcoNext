@@ -126,18 +126,14 @@ public sealed class RegionSampler
 
         var detail = sample.ElevationMeters - region.BaseElevation[localX + localY * size];
         var elevation = coarse.ElevationMeters + detail * weight;
-        // 局地河网/湖泊细节在区域内部保留，在边界带内与 L0 基线平滑融合。
-        var surface = coarse.WaterSurfaceElevationMeters +
-                      (sample.WaterSurfaceElevationMeters - coarse.WaterSurfaceElevationMeters) * weight;
-        surface = Math.Max(surface, elevation);
-        var depth = Math.Max(0.0, surface - elevation);
+        // 水深取区域水文结果（已在边界带与 L0 融合），水面按融合后的高程平移，保持水深不变；
+        // 避免用区域原水面减 L0 融合高程时把基准差异误当成浅水（产生碎片化蓝色水膜）。
+        var depth = Math.Max(0.0, sample.WaterDepthMeters);
         var minimumDepth = Math.Min(0.5, definition.VoxelSizeMeters * 0.5);
-        if (depth > 0 && depth < minimumDepth)
-        {
-            depth = 0.0;
-            surface = elevation;
-        }
-        var flow = coarse.Flow + (sample.Flow - coarse.Flow) * weight;
+        if (depth > 0 && depth < minimumDepth) depth = 0;
+        var surface = elevation + depth;
+        depth = Math.Max(0.0, surface - elevation);
+        var flow = sample.Flow;
         var regionSlope = sample.Slope / definition.SimulationVoxelSizeMeters;
         var slope = regionSlope * weight + coarse.Slope * (1 - weight);
         return sample with

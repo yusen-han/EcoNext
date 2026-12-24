@@ -3,11 +3,11 @@
   "WorldFingerprint": "0A1BA8C2A27151E1413F26C1A2734428B5C0EA4C7E9F54D67A3E1FA7A50ADA35:32440D364E6C1397F470EB11375DB8710CE2F5D2592A1A317E783D496AA881B7",
   "Region": {
     "SampleCount": 65536,
-    "LandCount": 45552,
-    "RiverCount": 57,
+    "LandCount": 45553,
+    "RiverCount": 120,
     "MaximumElevationMeters": 990.2514567422148,
-    "MeanElevationMeters": 147.22076432507762,
-    "MeanPrecipitationMillimetersPerYear": 1214.6071163457111
+    "MeanElevationMeters": 147.22028615440385,
+    "MeanPrecipitationMillimetersPerYear": 1214.6071036462897
   },
   "Chunks": [
     {

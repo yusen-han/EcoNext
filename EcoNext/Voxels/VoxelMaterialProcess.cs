@@ -83,7 +83,7 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess, IVoxelSamplePr
         else if (depth <= context.Column.SoilDepth)
         {
             material = SelectSurfaceMaterial(context.Scratch, context.Column, settings.SeaLevelMeters, bedrock,
-                settings.Seed);
+                settings.Seed, settings.VoxelSizeMeters);
         }
         if (!context.Palette.Contains(material))
             throw new InvalidOperationException($"Material ID {material} is not in the configured palette.");
@@ -136,7 +136,7 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess, IVoxelSamplePr
     }
 
     private static ushort SelectSurfaceMaterial(VoxelColumnScratch scratch, VoxelColumnData column,
-        double seaLevel, ushort bedrockMaterialId, int seed)
+        double seaLevel, ushort bedrockMaterialId, int seed, double voxelSize)
     {
         var region = column.Region;
         // 地表覆盖判据只依赖列级量（区域场、坐标），每列只计算一次并在该列所有体素间复用。
@@ -160,7 +160,8 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess, IVoxelSamplePr
         var aridity = scratch.SurfaceAridity;
         if (scratch.SurfaceShore > 0.5 + wobble * 0.4 || aridity > 0.62 + wobble) return VoxelMaterials.Sand;
         if (region.WindDepositMeters > 0.35 && aridity > 0.2) return VoxelMaterials.Sand;
-        if (column.Deposition > 0.62 + wobble * 0.3 || region.WaterDepthMeters > 0)
+        // 只有达到至少一个体素深度的地表水才把表层判为水下沉积；亚体素浅坑不改变地表材料。
+        if (column.Deposition > 0.62 + wobble * 0.3 || region.WaterDepthMeters >= voxelSize)
         {
             if (region.SedimentGrainSizeMeters < 0.0006) return VoxelMaterials.Clay;
             return VoxelMaterials.Sand;
