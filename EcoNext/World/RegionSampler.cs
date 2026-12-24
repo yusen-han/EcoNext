@@ -138,6 +138,13 @@ public sealed class RegionSampler
             surface = elevation;
             depth = 0.0;
         }
+        // 区域细节把地表抬到水面附近时，清除亚体素薄膜水深，避免陆地上出现碎片化浅水。
+        var minimumDepth = Math.Min(0.5, definition.VoxelSizeMeters * 0.5);
+        if (depth > 0 && depth < minimumDepth)
+        {
+            depth = 0.0;
+            surface = elevation;
+        }
 
         var slope = sample.Slope * weight + coarse.Slope * (1 - weight);
         sample = sample with

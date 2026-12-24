@@ -1,6 +1,6 @@
 ﻿# EcoNext 世界求解架构重构计划（无限世界 · 惰性分层瓦片）
 
-> 状态：核心重构已完成 —— Phase 0/1/2/3/4/5 均已落地：L0 粗层统一求解水文（填洼/D-∞ 汇流/湖泊/河槽刻蚀）、单步弱河流侵蚀与 Airy 均衡；L1 仅保留在边界带内收敛到 L0 的局部细节；旧路径与旧模型已删除。说明：L0 侵蚀采用与区域同一组系数、按粗格标定的单次弱侵蚀，均衡为逐格 Airy（未在 L0 上做 FFT 挠曲），区域级 `PhysicalSurfaceHydrology` 仍作为局部细化保留。
+> 状态：已完成 —— Phase 0–5 全部落地：L0 粗层统一求解水文（填洼/D-∞ 汇流/湖泊/河槽刻蚀）、多步 D-∞ 河流侵蚀与 FFT 岩石圈挠曲均衡；区域级 `SurfaceHydrologyProcess` 改为读取 L0 连续场（不再做区域填洼/汇流/湖泊/刻蚀），旧 `PhysicalSurfaceHydrology` 已删除；L1 仅保留在边界带内收敛到 L0 的局部细节。
 > 约束确认：必须同时满足 **无限世界、确定性、物理真实、无缝**；缓存**只允许内存**（允许操作系统虚拟内存换页，代码内不调用磁盘）。
 > 本文档自包含，可跨对话直接作为实施依据。
 
@@ -131,7 +131,7 @@ internal sealed class TileCache<TKey, TValue>
 - 移除 `PhysicalSurfaceHydrology` 区域级全局部分与边界单点入流；`RegionSampler` 的水位/水深/流量改读 L0 插值。
 - 验收：L0 瓦片内水量/泥沙收支闭合；跨 L0 块边界场连续；湖泊连通性统计改善（碎片化小湖基本消失）；无贴边巨型湖。
 - **已完成**：`WorldTileSolver.SolveTile` 在粗层求解产流、填洼、湖泊（按连通湖统一水位与收支）、D-∞ 汇流、河槽刻蚀；非局部细节在 1024 m 边界带归零，共享边界值由解析基线唯一确定；`RegionSampler` 改为读取 L0 高程/水位/水深/流量，区域解只保留在边界带内收敛到 L0 的局部细节；`TerrainWorld.SampleCoarseHydrology/GetCoarseTileBalance` 与 `CoarseHydrologySample/CoarseTileBalance`。实测边界跳变比 1.07/1.04/1.54、湖泊碎片 0/6、收支相对残差 1.8e-15。
-- **侵蚀与均衡**：L0 瓦片在产流后执行按粗格标定的单步弱流功率侵蚀 + 输沙能力淤积（Exner 守恒），并在输出高程上叠加相对解析基底的 Airy 均衡挠曲；侵蚀增量与均衡量同样在边界带归零，共享边界保持解析基线。区域级过程仍作为局部细化保留。
+- **侵蚀与均衡**：L0 瓦片在产流后执行 3 步 D-∞ 汇流驱动的流功率侵蚀 + 输沙能力淤积（Exner 守恒，与水文共用同一连续流向扇区），并在输出高程上叠加整块瓦片 FFT 岩石圈挠曲均衡（`IsostasyPhysics.SolveFlexural`，挠曲特征长度小于瓦片尺度时产生真实挠曲扩散，否则退化为 Airy）；侵蚀增量与均衡量在边界带归零。区域级 `SurfaceHydrologyProcess` 改为采样 L0 水位/水深/流量并输出局部水量诊断，旧 `PhysicalSurfaceHydrology.cs` 已删除（过程版本 v16）。
 
 ### Phase 4 — L1 区域细化与采样切换 ✅ 已完成
 - L1 区域以 L0 边界条件运行局部细化过程；删除 `RegionSampler` 跨区淡入、`TerrainRegionData` halo 保留与相关邻区触发逻辑。

@@ -31,6 +31,7 @@ public sealed class TerrainWorld : IDisposable
         WorldContext = new WorldScaleContext(definition, pipeline.MacroTerrain, pipeline.Geology, pipeline.Climate,
             pipeline.Atmosphere, pipeline.OceanCirculation, pipeline.Groundwater, pipeline.Tectonics);
         _tileSolver = new WorldTileSolver(WorldContext);
+        WorldContext.SetCoarseHydrologyProvider((x, y) => _tileSolver.SampleHydrology(x, y));
         Sampler = new RegionSampler(this);
         EcoCells = new EcoNext.Environment.EcoCellGrid(definition.Settings.EcoCellSizeMeters);
         foreach (var process in pipeline.WorldScaleProcesses)

@@ -3,6 +3,8 @@
 /// <summary>世界级模型、不可变定义与共享边界服务的聚合上下文。</summary>
 public sealed class WorldScaleContext
 {
+    private Func<double, double, CoarseHydrologySample>? _coarseHydrologyProvider;
+
     internal WorldScaleContext(
         WorldDefinition definition,
         IMacroTerrainModel macroTerrain,
@@ -47,6 +49,14 @@ public sealed class WorldScaleContext
     /// <summary>采样指定世界坐标的宏观地形高程及解析梯度。</summary>
     public MacroGradient SampleMacroGradient(double worldX, double worldY) =>
         MacroTerrain.SampleGradient(new WorldPosition(worldX, worldY, 0), Definition);
+
+    /// <summary>采样指定世界坐标的 L0 粗层水文与高程（全局一致的非局部场）。</summary>
+    public CoarseHydrologySample SampleCoarseHydrology(double worldX, double worldY) =>
+        (_coarseHydrologyProvider ?? throw new InvalidOperationException("The coarse tile solver is not initialized."))(
+            worldX, worldY);
+
+    internal void SetCoarseHydrologyProvider(Func<double, double, CoarseHydrologySample> provider) =>
+        _coarseHydrologyProvider = provider;
 
     /// <summary>采样指定世界坐标的板块构造；未配置模型时返回默认值。</summary>
     public TectonicSample SampleTectonics(double worldX, double worldY) =>

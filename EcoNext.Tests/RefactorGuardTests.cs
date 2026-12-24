@@ -326,6 +326,37 @@ public sealed class RefactorGuardTests
             AssertSameHydrology(sequential[index], sample, $"并行 {points[index]}");
     }
 
+    [TestMethod]
+    public void FlexuralIsostasyOnCoarseTilesKeepsBoundariesContinuous()
+    {
+        var settings = new WorldSettings
+        {
+            Seed = 5, VoxelSizeMeters = 16,
+            CoarseTileSizeMeters = 16384, CoarseCellSizeMeters = 128,
+            IsostasyEnabled = true, IsostasyElasticThicknessMeters = 5000
+        };
+        using var flexural = TerrainWorld.Create(settings);
+        using var rigid = TerrainWorld.Create(settings with { IsostasyEnabled = false });
+        const double tile = 16384;
+        var differs = false;
+        foreach (var (x, y) in new[] { (1000.0, 2000.0), (8000.5, 4000.25), (-6000.0, 9000.0), (tile, 1234.5) })
+        {
+            var a = flexural.SampleCoarseHydrology(x, y);
+            var b = rigid.SampleCoarseHydrology(x, y);
+            Assert.IsTrue(double.IsFinite(a.ElevationMeters) && double.IsFinite(a.WaterDepthMeters));
+            if (Math.Abs(a.ElevationMeters - b.ElevationMeters) > 1e-6) differs = true;
+        }
+        Assert.IsTrue(differs, "启用岩石圈挠曲均衡后瓦片高程应发生变化。");
+        // 挠曲均衡量同样在边界带归零，共享边界保持连续。
+        const double epsilon = 1e-4;
+        var left = flexural.SampleCoarseHydrology(tile - epsilon, 1234.5);
+        var at = flexural.SampleCoarseHydrology(tile, 1234.5);
+        var right = flexural.SampleCoarseHydrology(tile + epsilon, 1234.5);
+        Assert.IsTrue(Math.Abs(left.ElevationMeters - at.ElevationMeters) < 1e-3 &&
+                      Math.Abs(right.ElevationMeters - at.ElevationMeters) < 1e-3,
+            $"挠曲均衡后 L0 瓦片边界高程不连续：{left.ElevationMeters} / {at.ElevationMeters} / {right.ElevationMeters}");
+    }
+
     private static void AssertSameHydrology(CoarseHydrologySample expected, CoarseHydrologySample actual, string context)
     {
         Assert.AreEqual(BitConverter.DoubleToInt64Bits(expected.ElevationMeters),

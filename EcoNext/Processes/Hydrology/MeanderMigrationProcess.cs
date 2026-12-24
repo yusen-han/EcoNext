@@ -1,4 +1,4 @@
-namespace EcoNext.Processes;
+﻿namespace EcoNext.Processes;
 
 /// <summary>
 /// 河曲迁移过程：在物理水文得到河网与流量后，对河道单元由流向转向估算局部曲率，
@@ -39,6 +39,7 @@ public sealed class MeanderMigrationProcess : IRegionScaleProcess
         var cellArea = spacing * spacing;
         var seaLevel = (double)settings.SeaLevelMeters;
         var durationYears = 500.0 * Math.Sqrt(GeologicalTime.Scale(settings));
+        var minimumDepth = Math.Min(0.5, settings.VoxelSizeMeters * 0.5);
 
         var channel = new bool[length];
         for (var i = 0; i < length; i++)
@@ -175,15 +176,25 @@ public sealed class MeanderMigrationProcess : IRegionScaleProcess
             if (cut[index] > 0)
             {
                 grid.Elevation[index] -= cut[index];
-                grid.WaterDepth[index] += cut[index];
                 eroded += cut[index] * cellArea;
             }
 
             if (fill[index] > 0)
             {
                 grid.Elevation[index] += fill[index];
-                grid.WaterDepth[index] = Math.Max(0, grid.WaterSurface[index] - grid.Elevation[index]);
                 deposited += fill[index] * cellArea;
+            }
+
+            if (cut[index] > 0 || fill[index] > 0)
+            {
+                var depth = Math.Max(0.0, grid.WaterSurface[index] - grid.Elevation[index]);
+                // 侧蚀/点坝后清除亚体素薄膜水深，避免陆地上残留碎片化浅水。
+                if (depth < minimumDepth)
+                {
+                    depth = 0;
+                    grid.WaterSurface[index] = grid.Elevation[index];
+                }
+                grid.WaterDepth[index] = depth;
             }
         }
 

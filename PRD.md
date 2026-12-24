@@ -88,7 +88,7 @@ EcoNext 是一个独立的 C# 地形生成库，目标框架为 `.NET 11`。它�
 ### 4.3.2 物理化气候、水文与地表过程（v0.5）
 
 - 地表能量平衡 `EnergyBalancePhysics`（`AnalyticClimateModel` v5、`AnalyticAtmosphereModel` v3）：纬度年平均太阳短波辐射 `S0/4·(1 − 0.48·P2(sinφ))`；反照率由海面/陆面、积雪与海冰覆盖连续给出；云量由相对湿度、地形抬升与海洋性连续确定；地表温度由 `(1−α)S + L↓ − εσTs⁴ − H − LE = 0`（整体空气动力学显热/潜热、Clausius-Clapeyron 饱和比湿）二分求解；净辐射限制潜在蒸发（`W/m² × 12.87 → mm/yr`）；云量提高降水效率，温度驱动对流增强；`ClimateSample` 输出反照率、地表温度、云量、海冰与净辐射。风场叠加地形加速因子与粗糙度长度（海面/冰雪/植被），输出摩擦速度与风速。
-- 物理化水文（`HydrologyPhysics`、`PhysicalSurfaceHydrology`，`SurfaceHydrologyProcess` v10、`GroundwaterProcess` v4）：Green-Ampt 累积入渗隐式方程 `F = Ks·t + ψ·Δθ·ln(1 + F/(ψ·Δθ))`（牛顿迭代）计算入渗补给；超渗产流与蓄满产流（地下水位接近地表时不再入渗）；河槽水深由临界起动剪应力 `τc = 5 + 50·hardness`（Pa）给出 `d = τc/(ρgS)`，河宽由 Manning 宽断面关系 `w = Q·n/(d^(5/3)·S^(1/2))` 给出，在整块求解域（含 halo）刻蚀；湖泊仅保留封闭洼地（连通面积 ≥ 4 格）并按 `Δh = (Q_in − E·A)/A` 演化水位、计入蒸发；输出可闭合的陆面水量收支（降水+融雪 = 蒸散发+净入渗+出流+蓄水变化）。
+- 物理化水文（`HydrologyPhysics`，`SurfaceHydrologyProcess` v16、`GroundwaterProcess` v4）：Green-Ampt 累积入渗隐式方程 `F = Ks·t + ψ·Δθ·ln(1 + F/(ψ·Δθ))`（牛顿迭代）计算入渗补给；超渗产流与蓄满产流（地下水位接近地表时不再入渗）；河槽水深由临界起动剪应力 `τc = 5 + 50·hardness`（Pa）给出 `d = τc/(ρgS)`，河宽由 Manning 宽断面关系 `w = Q·n/(d^(5/3)·S^(1/2))` 给出，在整块求解域（含 halo）刻蚀；湖泊仅保留封闭洼地（连通面积 ≥ 4 格）并按 `Δh = (Q_in − E·A)/A` 演化水位、计入蒸发；输出可闭合的陆面水量收支（降水+融雪 = 蒸散发+净入渗+出流+蓄水变化）。
 - 分级泥沙输运（`PhysicalFluvialErosion`，`FluvialErosionProcess` v8）：按当地产流与汇流面积估算流量，由 Manning 正常水深求边界剪应力 `τ = ρg·d·S`，与 Shields 临界剪应力 `τc = 0.047·(ρs−ρw)·g·d_i` 比较得到细粒（悬移，0.5 mm）与粗粒（推移质，20 mm）的起动与输沙能力；侵蚀按床沙组成分配，淤积按各类来沙超出能力计算，保持 Exner 质量守恒并分类输出。
 - 边坡力学与重力地貌（`SlopeStabilityPhysics`、`PhysicalMassWasting`，`MassWastingProcess` v5）：无限边坡安全系数 `FS = [c′ + (γz·cos²β − u)·tanφ]/(γz·sinβ·cosβ)`，黏聚力由硬度给出、φ 为安息角、孔隙水压力由地下水位高出滑面水头给出；FS<1 时失稳，失稳体积沿最陡下降路径搬运至坡度小于残余摩擦（0.6φ）并沉积为松散堆积；坡面蠕移扩散系数随冻融循环与土壤含水率增大。
 - 海岸物理（`CoastalPhysics`、`PhysicalCoastalErosion`，`CoastalErosionProcess` v5）：SMB 风浪、CERC 沿岸输沙率 `Q = K·P_ls/((ρs−ρw)g(1−p))`，`P_ls = E·Cg·sinα·cosα`；沿岸输沙通量梯度驱动侵蚀（发散）与沉积（收敛），记录侵蚀/沉积/输出体积收支。
@@ -130,7 +130,7 @@ EcoNext 是一个独立的 C# 地形生成库，目标框架为 `.NET 11`。它�
 
 ### 4.4.3 核心算法 SIMD 优化（v0.7.1）
 
-- 批量噪声 `TerrainNoise.*Batch`（2D AVX2 哈希 + 梯度 gather，逐位一致）；批量正常水深 `HydrologyPhysics.NormalDepthMetersBatch`（四路并行二分 + 向量 Halley 立方根）；`IsostasyPhysics` FFT/频域/残差/Airy 向量化；`PhysicalSurfaceHydrology` 产流 8 路向量化；`PhysicalMassWasting`/`PhysicalFluvialErosion` 数组累加与回写向量化/块拷贝。
+- 批量噪声 `TerrainNoise.*Batch`（2D AVX2 哈希 + 梯度 gather，逐位一致）；批量正常水深 `HydrologyPhysics.NormalDepthMetersBatch`（四路并行二分 + 向量 Halley 立方根）；`IsostasyPhysics` FFT/频域/残差/Airy 向量化；`PhysicalMassWasting`/`PhysicalFluvialErosion` 数组累加与回写向量化/块拷贝。
 - 非 AVX2 平台自动回退跨平台 `Vector<T>` 或标量路径；`SimdTests` 校验批量与标量一致性，黄金快照不变。
 
 ### 4.4.4 生态位模拟与植被（v0.8）

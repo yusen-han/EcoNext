@@ -188,7 +188,7 @@ internal sealed class WorldTileSolver : IDisposable
         var baselineElevation = (double[])elevation.Clone();
 
         // 1b. L0 粗层河流侵蚀：流功率侵蚀 + 输沙能力约束的淤积（Exner 守恒），在瓦片内部迭代固定次数。
-        var erosionIterations = 1;
+        var erosionIterations = 3;
         var erosionStepYears = (double)(settings.GeologicalTimeYears / erosionIterations);
         var erosionBalance = ApplyCoarseErosion(elevation, runoff, hardness, stride, spacing, seaLevel,
             erosionIterations, erosionStepYears, cancellationToken);
@@ -388,6 +388,35 @@ internal sealed class WorldTileSolver : IDisposable
         var lakeEvapVolume = 0.0;
         var storageChangeVolume = 0.0;
         var bandCells = Math.Max(1, Math.Min(_cellsPerTile / 4, (int)Math.Round(_taperBandMeters / spacing)));
+
+        // 岩石圈挠曲均衡：在整块 L0 瓦片上组装载荷与回复刚度，调用 FFT 挠曲求解（挠曲特征长度小于瓦片尺度时
+        // 产生真实挠曲扩散，否则退化为局部 Airy 均衡），再在边界带内随细节一起收敛到 0。
+        var deflectionArray = new double[length];
+        if (settings.IsostasyEnabled)
+        {
+            var load = new double[length];
+            var restoring = new double[length];
+            var crustDensity = settings.CrustDensityKgPerCubicMeter;
+            var mantleDensity = settings.MantleDensityKgPerCubicMeter;
+            for (var y = 0; y < stride; y++)
+            for (var x = 0; x < stride; x++)
+            {
+                var local = x + y * stride;
+                var distance = Math.Min(Math.Min(x, stride - 1 - x), Math.Min(y, stride - 1 - y));
+                var t = Math.Clamp(distance / (double)bandCells, 0, 1);
+                var taper = t * t * (3 - 2 * t);
+                var baseElevation = baselineElevation[local] + (elevation[local] - baselineElevation[local]) * taper;
+                var carved = baseElevation - carve[local] * taper;
+                var surfaceChange = carved - baselineElevation[local];
+                load[local] = crustDensity * IsostasyPhysics.Gravity * surfaceChange;
+                var infill = carved < seaLevel ? IsostasyPhysics.WaterDensity : 0;
+                restoring[local] = (mantleDensity - infill) * IsostasyPhysics.Gravity;
+            }
+            var rigidity = IsostasyPhysics.FlexuralRigidity(IsostasyPhysics.YoungsModulusPascals,
+                IsostasyPhysics.PoissonRatio, settings.IsostasyElasticThicknessMeters);
+            deflectionArray = IsostasyPhysics.SolveFlexural(load, stride, spacing, rigidity, restoring, 2);
+        }
+
         for (var y = 0; y < stride; y++)
         for (var x = 0; x < stride; x++)
         {
@@ -405,17 +434,9 @@ internal sealed class WorldTileSolver : IDisposable
             if (sink) routedOutflow += discharge[local];
 
             var carved = baseElevation - carve[local] * taper;
-            // 均衡：相对解析基底的载荷变化做 Airy 挠曲，边界带内随细节一起归零。
-            var deflection = 0.0;
-            if (settings.IsostasyEnabled)
-            {
-                var surfaceLoad = settings.CrustDensityKgPerCubicMeter * IsostasyPhysics.Gravity *
-                                  (carved - baselineElevation[local]);
-                var infill = carved < seaLevel ? IsostasyPhysics.WaterDensity : 0;
-                deflection = IsostasyPhysics.AiryDeflectionMeters(surfaceLoad,
-                    settings.MantleDensityKgPerCubicMeter, infill) * taper;
-                carved -= deflection;
-            }
+            // 均衡挠曲在边界带内随细节一起归零。
+            var deflection = deflectionArray[local] * taper;
+            carved -= deflection;
             var surface = baseElevation;
             var depth = 0.0;
             if (standing)
@@ -508,63 +529,123 @@ internal sealed class WorldTileSolver : IDisposable
         var filled = new double[length];
         var parent = new int[length];
         var open = new bool[length];
-        var receiver = new int[length];
+        var bestA = new int[length];
+        var bestB = new int[length];
+        var bestWeightB = new double[length];
+        var steepestSlope = new double[length];
+        var discharge = new double[length];
         var order = new int[length];
-        var accumulation = new double[length];
         var flux = new double[length];
-        var sortScratch = new int[length];
         double eroded = 0, deposited = 0, exported = 0, suspended = 0;
         for (var iteration = 0; iteration < iterations; iteration++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             FillDepressions(elevation, filled, parent, open, size, seaLevel, cancellationToken);
-            // D8 最陡下降接收点（与区域侵蚀一致；平局取索引小者）。
-            for (var y = 0; y < size; y++)
-            for (var x = 0; x < size; x++)
+            for (var i = 0; i < length; i++)
             {
-                var cell = x + y * size;
-                var best = -1;
-                var lowest = filled[cell] - 1e-6;
-                for (var d = 0; d < 8; d++)
-                {
-                    var nx = x + DirectionX[d];
-                    var ny = y + DirectionY[d];
-                    if ((uint)nx >= (uint)size || (uint)ny >= (uint)size) continue;
-                    var next = nx + ny * size;
-                    if (filled[next] < lowest)
-                    {
-                        lowest = filled[next];
-                        best = next;
-                    }
-                }
-                receiver[cell] = best;
+                order[i] = i;
+                discharge[i] = runoff[i] * cellArea;
+                bestA[i] = -1;
+                bestB[i] = -1;
+                steepestSlope[i] = 0;
             }
-            for (var i = 0; i < length; i++) order[i] = i;
             Array.Sort(order, (a, b) =>
             {
                 var comparison = filled[b].CompareTo(filled[a]);
                 return comparison != 0 ? comparison : a.CompareTo(b);
             });
-            for (var i = 0; i < length; i++) accumulation[i] = runoff[i] * cellArea;
+
+            // 与 L0 水文一致的 D-∞ 汇流：按填充高程降序把流量分配到最陡下降扇区两侧。
             for (var i = 0; i < length; i++)
             {
                 var cell = order[i];
-                var target = receiver[cell];
-                if (target >= 0) accumulation[target] += accumulation[cell];
+                var x = cell % size;
+                var y = cell / size;
+                if (elevation[cell] < seaLevel && parent[cell] >= 0)
+                {
+                    discharge[parent[cell]] += discharge[cell];
+                    continue;
+                }
+                var z0 = filled[cell];
+                var slopeBest = 0.0;
+                var aBest = -1;
+                var bBest = -1;
+                var weightBest = 0.0;
+                for (var k = 0; k < 8; k++)
+                {
+                    var aDir = k;
+                    var bDir = (k + 1) & 7;
+                    var ax = x + DirectionX[aDir];
+                    var ay = y + DirectionY[aDir];
+                    var bx = x + DirectionX[bDir];
+                    var by = y + DirectionY[bDir];
+                    if ((uint)ax >= (uint)size || (uint)ay >= (uint)size ||
+                        (uint)bx >= (uint)size || (uint)by >= (uint)size)
+                        continue;
+                    var za = filled[ax + ay * size];
+                    var zb = filled[bx + by * size];
+                    double slope;
+                    double weightB;
+                    if ((k & 1) == 0)
+                    {
+                        var s1 = (z0 - za) / spacing;
+                        var s2 = (za - zb) / spacing;
+                        var angle = Math.Atan2(s2, s1);
+                        if (angle < 0) { slope = s1; weightB = 0; }
+                        else if (angle > QuarterTurn) { slope = (z0 - zb) / (spacing * DiagonalLength); weightB = 1; }
+                        else { slope = Math.Sqrt(s1 * s1 + s2 * s2); weightB = angle / QuarterTurn; }
+                    }
+                    else
+                    {
+                        var s1 = (z0 - zb) / spacing;
+                        var s2 = (zb - za) / spacing;
+                        var angle = Math.Atan2(s2, s1);
+                        if (angle < 0) { slope = s1; weightB = 1; }
+                        else if (angle > QuarterTurn) { slope = (z0 - za) / (spacing * DiagonalLength); weightB = 0; }
+                        else { slope = Math.Sqrt(s1 * s1 + s2 * s2); weightB = 1 - angle / QuarterTurn; }
+                    }
+                    if (slope > slopeBest)
+                    {
+                        slopeBest = slope;
+                        aBest = ax + ay * size;
+                        bBest = bx + by * size;
+                        weightBest = weightB;
+                    }
+                }
+                if (aBest >= 0 && slopeBest > 0)
+                {
+                    bestA[cell] = aBest;
+                    bestB[cell] = bBest;
+                    bestWeightB[cell] = weightBest;
+                    steepestSlope[cell] = slopeBest;
+                    var water = discharge[cell];
+                    discharge[aBest] += water * (1 - weightBest);
+                    discharge[bBest] += water * weightBest;
+                }
+                else if (parent[cell] >= 0)
+                {
+                    discharge[parent[cell]] += discharge[cell];
+                }
             }
+
             Array.Clear(flux);
             for (var i = 0; i < length; i++)
             {
                 var cell = order[i];
-                var target = receiver[cell];
-                var slope = target >= 0 ? Math.Max(0, filled[cell] - filled[target]) / spacing : 0;
-                var actualDrop = target >= 0 ? elevation[cell] - elevation[target] : 0;
-                if (target >= 0 && slope > 1e-5 && elevation[cell] > seaLevel && accumulation[cell] > 0)
+                var target = bestA[cell];
+                var slope = steepestSlope[cell];
+                if (target >= 0 && slope > 1e-5 && elevation[cell] > seaLevel && discharge[cell] > 0)
                 {
+                    var targetB = bestB[cell];
+                    var weightB = bestWeightB[cell];
+                    var targetElevation = targetB >= 0
+                        ? elevation[target] * (1 - weightB) + elevation[targetB] * weightB
+                        : elevation[target];
+                    var actualDrop = elevation[cell] - targetElevation;
                     var h = hardness[cell];
                     var erodibility = 0.1 * BaseErodibility * (1 - 0.78 * h);
-                    var sqrtAccumulation = Math.Pow(accumulation[cell], 0.5);
-                    var capacity = 0.1 * TransportCoefficient * (1 - 0.7 * h) * sqrtAccumulation * slope;
+                    var sqrtDischarge = Math.Pow(discharge[cell], 0.5);
+                    var capacity = 0.1 * TransportCoefficient * (1 - 0.7 * h) * sqrtDischarge * slope;
                     var incoming = flux[cell];
                     if (incoming > capacity)
                     {
@@ -579,7 +660,7 @@ internal sealed class WorldTileSolver : IDisposable
                     }
                     else if (actualDrop > 0.01)
                     {
-                        var power = erodibility * sqrtAccumulation * slope;
+                        var power = erodibility * sqrtDischarge * slope;
                         var depth = Math.Min(power * stepYears, CourantLimit * actualDrop);
                         var deficit = (capacity - flux[cell]) * stepYears / cellArea;
                         depth = Math.Min(depth, deficit);
@@ -593,8 +674,20 @@ internal sealed class WorldTileSolver : IDisposable
                 }
                 if (target >= 0)
                 {
-                    suspended += flux[cell] * SuspendedFraction * stepYears;
-                    flux[target] += flux[cell] * (1 - SuspendedFraction);
+                    var targetB = bestB[cell];
+                    var weightB = bestWeightB[cell];
+                    var suspendedFlux = flux[cell] * SuspendedFraction;
+                    suspended += suspendedFlux * stepYears;
+                    var outgoing = flux[cell] - suspendedFlux;
+                    if (targetB >= 0 && weightB > 0)
+                    {
+                        flux[target] += outgoing * (1 - weightB);
+                        flux[targetB] += outgoing * weightB;
+                    }
+                    else
+                    {
+                        flux[target] += outgoing;
+                    }
                 }
                 else
                 {
