@@ -280,6 +280,63 @@ public sealed class RefactorGuardTests
                           $"outflow={balance.OutflowCubicMetersPerYear:E3} relResidual={relative:E3}");
         Assert.IsTrue(balance.PrecipitationCubicMetersPerYear > 0, "瓦片应有降水体积。");
         Assert.IsTrue(relative < 1e-9, $"L0 瓦片水量收支不闭合：相对残差 {relative:E3}");
+
+        // 泥沙收支闭合：侵蚀 = 淤积 + 输出 + 悬移输出。
+        var sedimentTotal = Math.Max(1.0, balance.ErodedCubicMeters);
+        var sedimentRelative = Math.Abs(balance.SedimentBalanceResidual) / sedimentTotal;
+        Console.WriteLine($"METRIC coarseSediment eroded={balance.ErodedCubicMeters:E3} " +
+                          $"deposited={balance.DepositedCubicMeters:E3} exported={balance.ExportedSedimentCubicMeters:E3} " +
+                          $"suspended={balance.SuspendedSedimentCubicMeters:E3} relResidual={sedimentRelative:E3}");
+        Assert.IsTrue(balance.ErodedCubicMeters > 0, "L0 瓦片应发生河流侵蚀。");
+        Assert.IsTrue(sedimentRelative < 1e-9, $"L0 瓦片泥沙收支不闭合：相对残差 {sedimentRelative:E3}");
+    }
+
+    [TestMethod]
+    public void CoarseHydrologySamplingIsIndependentOfCachesAndParallelism()
+    {
+        var settings = new WorldSettings
+        {
+            Seed = 5, VoxelSizeMeters = 16,
+            CoarseTileSizeMeters = 16384, CoarseCellSizeMeters = 128
+        };
+        var points = new List<(double X, double Y)>();
+        var random = new Random(4242);
+        for (var i = 0; i < 24; i++)
+            points.Add((random.NextDouble() * 40000 - 20000, random.NextDouble() * 40000 - 20000));
+        points.Add((16384, 1234.5));
+        points.Add((-16384 + 1e-4, -8000.25));
+
+        using var cached = TerrainWorld.Create(settings);
+        var sequential = points.Select(p => cached.SampleCoarseHydrology(p.X, p.Y)).ToArray();
+        cached.ClearVolatileCaches();
+        for (var i = points.Count - 1; i >= 0; i--)
+            AssertSameHydrology(sequential[i], cached.SampleCoarseHydrology(points[i].X, points[i].Y), $"清缓存逆序 {points[i]}");
+
+        using var uncached = TerrainWorld.Create(settings with { TileCacheBudgetBytes = 0 });
+        for (var i = 0; i < points.Count; i++)
+            AssertSameHydrology(sequential[i], uncached.SampleCoarseHydrology(points[i].X, points[i].Y), $"禁用缓存 {points[i]}");
+
+        using var parallelWorld = TerrainWorld.Create(settings);
+        var parallel = new ConcurrentBag<(int Index, CoarseHydrologySample Sample)>();
+        Parallel.For(0, points.Count, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
+        {
+            parallel.Add((i, parallelWorld.SampleCoarseHydrology(points[i].X, points[i].Y)));
+        });
+        foreach (var (index, sample) in parallel)
+            AssertSameHydrology(sequential[index], sample, $"并行 {points[index]}");
+    }
+
+    private static void AssertSameHydrology(CoarseHydrologySample expected, CoarseHydrologySample actual, string context)
+    {
+        Assert.AreEqual(BitConverter.DoubleToInt64Bits(expected.ElevationMeters),
+            BitConverter.DoubleToInt64Bits(actual.ElevationMeters), $"{context} Elevation");
+        Assert.AreEqual(BitConverter.DoubleToInt64Bits(expected.WaterSurfaceElevationMeters),
+            BitConverter.DoubleToInt64Bits(actual.WaterSurfaceElevationMeters), $"{context} WaterSurface");
+        Assert.AreEqual(BitConverter.DoubleToInt64Bits(expected.WaterDepthMeters),
+            BitConverter.DoubleToInt64Bits(actual.WaterDepthMeters), $"{context} WaterDepth");
+        Assert.AreEqual(BitConverter.DoubleToInt64Bits(expected.Flow),
+            BitConverter.DoubleToInt64Bits(actual.Flow), $"{context} Flow");
+        Assert.AreEqual(expected.IsLake, actual.IsLake, $"{context} IsLake");
     }
 
     [TestMethod]

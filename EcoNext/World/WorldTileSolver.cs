@@ -487,7 +487,13 @@ internal sealed class WorldTileSolver : IDisposable
         }
         var retained = lakeEvapVolume + storageChangeVolume;
         var balance = new CoarseTileBalance(precipVolume, evapLandVolume + lakeEvapVolume, 0.0,
-            storageChangeVolume, Math.Max(0.0, routedOutflow - retained));
+            storageChangeVolume, Math.Max(0.0, routedOutflow - retained))
+        {
+            ErodedCubicMeters = erosionBalance.Eroded,
+            DepositedCubicMeters = erosionBalance.Deposited,
+            ExportedSedimentCubicMeters = erosionBalance.Exported,
+            SuspendedSedimentCubicMeters = erosionBalance.Suspended
+        };
         var isLakeMask = new byte[length];
         for (var i = 0; i < length; i++) isLakeMask[i] = lakeLabels[i] > 0 ? (byte)1 : (byte)0;
         return new CoarseTile(key, baseline, elevation, waterSurface, waterDepth, flow, isLakeMask, balance, length);

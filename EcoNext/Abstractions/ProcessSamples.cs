@@ -54,7 +54,20 @@ public readonly record struct CoarseTileBalance(
     double EvaporationCubicMetersPerYear,
     double InfiltrationCubicMetersPerYear,
     double StorageChangeCubicMetersPerYear,
-    double OutflowCubicMetersPerYear);
+    double OutflowCubicMetersPerYear)
+{
+    /// <summary>瓦片内侵蚀的泥沙体积（m³）。</summary>
+    public double ErodedCubicMeters { get; init; }
+    /// <summary>瓦片内淤积的泥沙体积（m³）。</summary>
+    public double DepositedCubicMeters { get; init; }
+    /// <summary>随水流输出瓦片边界的泥沙体积（m³）。</summary>
+    public double ExportedSedimentCubicMeters { get; init; }
+    /// <summary>以悬移质形式输出瓦片边界的泥沙体积（m³）。</summary>
+    public double SuspendedSedimentCubicMeters { get; init; }
+    /// <summary>泥沙质量收支残差：侵蚀 − 淤积 − 输出 − 悬移输出。</summary>
+    public double SedimentBalanceResidual => ErodedCubicMeters - DepositedCubicMeters -
+                                             ExportedSedimentCubicMeters - SuspendedSedimentCubicMeters;
+}
 
 /// <summary>宏观地形的连续采样值及其对世界 (X, Y) 的解析梯度。</summary>
 /// <param name="Elevation">宏观初始高程，单位米。</param>

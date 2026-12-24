@@ -100,7 +100,7 @@ public static TerrainWorld Create(
 
 - `MacroGradient(double Elevation, double GradX, double GradY)`：宏观高程与解析梯度，提供 `Slope`、`DownhillX/Y`。
 - `TileKey(int Level, int TileX, int TileY)`：分层瓦片纯函数键。
-- `CoarseHydrologySample`、`CoarseTileBalance`：L0 粗层采样与瓦片水量收支。
+- `CoarseHydrologySample`、`CoarseTileBalance`：L0 粗层采样与瓦片收支；`CoarseTileBalance` 含水量收支及 `Eroded/Deposited/ExportedSediment/SuspendedSedimentCubicMeters`、`SedimentBalanceResidual`。
 - `TerrainNoise.Simplex2WithGradient / Fbm2WithGradient / Ridged2WithGradient`：噪声值及其解析梯度。
 
 ### RegionSampler
