@@ -21,7 +21,7 @@
 ┌───────────────────────────────▼──────────────────────────────────────┐
 │ 世界层 WorldScaleContext / WorldDefinition                            │
 │  不可变世界定义、全局坐标换算、宏观地形、板块构造、气候、大气、洋流、  │
-│  地下水解析模型、粗尺度排水边界                                       │
+│  地下水解析模型、L0 惰性粗层瓦片（WorldTileSolver）                   │
 └───────────────────────────────┬──────────────────────────────────────┘
                                 │ RegionSampler / WorldTileSolver
 ┌───────────────────────────────▼──────────────────────────────────────┐
@@ -161,9 +161,9 @@
 
 ## 7. 模拟区边界一致性
 
-- 每个模拟区带 `RegionHaloSize`（默认 24）格 halo，区域过程在完整网格（核心 + halo）上计算，但只写回核心区。
-- 粗尺度排水 `CoarseDrainageModel` 为每条共享边计算一次通量：`(a→b)` 与 `(b→a)` 的大小相等、方向相反，保证相邻模拟区的边界入流/出流守恒。
-- `SurfaceHydrologyProcess` 只对核心区河道刻蚀，避免邻区 halo 河段单侧切割核心边界造成接缝。
+- 每个模拟区带 `RegionHaloSize`（默认 24）格 halo，区域过程在完整网格（核心 + halo）上计算；`TerrainRegionData` 输出核心区。
+- 非局部场（填洼、汇流、湖泊、侵蚀、挠曲均衡）由 L0 惰性粗层瓦片 `WorldTileSolver` 求解（16 km 瓦片、1024 m 边界带细节归零、仅内存 LRU 缓存）；`WorldScaleContext.SampleCoarseHydrology` 对外提供 L0 连续场。
+- 区域水文 `SurfaceHydrologyProcess`（v17）以 L0 高程为外圈边界执行局地物理填洼/汇流/湖泊/河槽刻蚀，并在核心边界 384 m 带内与 L0 融合；`RegionSampler` 取区域水深并按融合高程平移水面。当前双套水文与二次混合问题（边界直缝、悬空河面、点阵湖泊、128 m 块状晕渲）在 v0.15–v0.18 修复，见 `docs/ROADMAP.md §5.1`。
 - `MassWastingProcess` 在最后对核心区做边界混合：边缘 `transition` 格内将高程向 `BaseElevation` 平滑拉回，使侵蚀位移在模拟区边缘连续归零，并把调整量记入 `MassBalance.BoundaryAdjustment`。
 - 区域过程从 `TerrainRegionData` 输出时只保留核心区，`RegionSampler` 对任意全局采样坐标映射到对应模拟区的核心区，因此负坐标与跨区采样一致。
 
