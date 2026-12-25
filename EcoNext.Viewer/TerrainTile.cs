@@ -125,6 +125,8 @@ public static class TerrainTileBuilder
         Array.Fill(groundZ, float.NaN);
         var waterVoxels = new float[length];
         var topIds = new ushort[length];
+        var groundTopIds = new ushort[length];
+        var landColors = new int[length];
 
         // 自顶向下扫描每个采样列：最上方非空气体素决定外观，其下连续流体体素决定水深。
         for (var y = 0; y < size; y++)
@@ -134,6 +136,7 @@ public static class TerrainTileBuilder
             var topFound = false;
             var groundFound = false;
             ushort topId = 0;
+            ushort groundId = 0;
             var fluidCount = 0;
             var groundIndex = 0;
 
@@ -166,9 +169,24 @@ public static class TerrainTileBuilder
                     }
 
                     groundFound = true;
+                    groundId = id;
                     groundIndex = zc * size + z;
                     break;
                 }
+            }
+
+            groundTopIds[column] = groundId;
+            // 地表水以连续的水深/水面场为准（而非体素流体计数）：粗精度世界水深不足一个体素时，
+            // 体素列里可能没有水层格心，直接用连续场着色可避免湖泊/河流呈现点阵或斜线斑。
+            var surfaceSample = columnSamples[column];
+            if (surfaceSample.WaterDepthMeters > 0.05)
+            {
+                topIds[column] = surfaceSample.ElevationMeters > settings.SeaLevelMeters
+                    ? VoxelMaterials.FreshWater
+                    : VoxelMaterials.SaltWater;
+                waterVoxels[column] = (float)(surfaceSample.WaterDepthMeters / definition.VoxelSizeMeters);
+                groundZ[column] = (float)((surfaceSample.ElevationMeters - minElevation) / definition.VoxelSizeMeters);
+                continue;
             }
 
             if (!topFound) continue;
@@ -194,6 +212,37 @@ public static class TerrainTileBuilder
 
         var horizontalSpacing = (float)definition.VoxelSizeMeters;
 
+        // 陆地表色：材料色叠加由气候（气温/降水/坡度）与噪声驱动的自然植被着色（仅预览视觉层，不改变体素材料与生态场），
+        // 采用连续解析场，避免区域级生态模拟的边界效应在预览图中形成直线色带。
+        for (var y = 0; y < size; y++)
+        for (var x = 0; x < size; x++)
+        {
+            var column = x + y * size;
+            if (columnSamples[column].WaterDepthMeters > 0.05) continue;
+            var groundId = groundTopIds[column] != 0 ? groundTopIds[column] : topIds[column];
+            if (groundId == 0) continue;
+            var materialColor = MaterialColor(groundId);
+            var sample = columnSamples[column];
+            var worldX = definition.GetWorldX((long)chunkX * size + x);
+            var worldY = definition.GetWorldY((long)chunkY * size + y);
+            var temperature = sample.TemperatureCelsius;
+            var precipitation = sample.PrecipitationMillimetersPerYear;
+            var tempFactor = Smooth01((temperature + 4) / 12.0);
+            var moistureFactor = Smooth01((precipitation - 120) / 380.0);
+            var slopeFactor = 1.0 - Smooth01((sample.Slope - 0.7) / 0.9);
+            var noise = TerrainNoise.Fbm2(worldX / 900, worldY / 900, 907, 3) * 0.18;
+            var cover = Math.Clamp(tempFactor * moistureFactor * slopeFactor + noise * moistureFactor, 0.0, 1.0);
+            var tree = Smooth01((precipitation - 450) / 500.0) * tempFactor;
+            var vegR = 126 + (52 - 126) * tree;
+            var vegG = 148 + (84 - 148) * tree;
+            var vegB = 88 + (50 - 88) * tree;
+            var blend = cover * 0.86;
+            var r = (byte)Math.Clamp(materialColor.R + (vegR - materialColor.R) * blend, 0, 255);
+            var g = (byte)Math.Clamp(materialColor.G + (vegG - materialColor.G) * blend, 0, 255);
+            var b = (byte)Math.Clamp(materialColor.B + (vegB - materialColor.B) * blend, 0, 255);
+            landColors[column] = r << 16 | g << 8 | b;
+        }
+
         // 超采样渲染：每列记录地表颜色（陆地）或水体深度，逐子像素做平滑高程晕渲与水色渐变。
         var columnColor = new int[length];
         for (var column = 0; column < length; column++)
@@ -210,7 +259,7 @@ public static class TerrainTileBuilder
                 var fresh = topId == VoxelMaterials.FreshWater;
                 var shallow = fresh ? (r: 104, g: 160, b: 198) : (r: 78, g: 130, b: 174);
                 var deep = fresh ? (r: 28, g: 76, b: 136) : (r: 16, g: 48, b: 100);
-                var t = Math.Clamp(waterVoxels[column] / 10f, 0f, 1f);
+                var t = Math.Clamp(waterVoxels[column] * (float)definition.VoxelSizeMeters / 40f, 0f, 1f);
                 columnColor[column] = Pack(
                     (byte)(shallow.r + (deep.r - shallow.r) * t),
                     (byte)(shallow.g + (deep.g - shallow.g) * t),
@@ -272,27 +321,27 @@ public static class TerrainTileBuilder
                 continue;
             }
 
-            if ((color & unchecked((int)0xFF000000)) != 0)
+            // 水体按连续水深场做亚像素双线性采样并平滑着色，消除河道/湖岸的锯齿与点阵。
+            var fx = sx - 0.5f;
+            var fy = sy - 0.5f;
+            var wx0 = (int)MathF.Floor(fx);
+            var wy0 = (int)MathF.Floor(fy);
+            var wtx = fx - wx0;
+            var wty = fy - wy0;
+            if (wx0 < 0) { wx0 = 0; wtx = 0f; }
+            else if (wx0 > size - 2) { wx0 = size - 2; wtx = 1f; }
+            if (wy0 < 0) { wy0 = 0; wty = 0f; }
+            else if (wy0 > size - 2) { wy0 = size - 2; wty = 1f; }
+            var wx1 = wx0 + 1;
+            var wy1 = wy0 + 1;
+            var d = (waterVoxels[wx0 + wy0 * size] * (1 - wtx) + waterVoxels[wx1 + wy0 * size] * wtx) * (1 - wty) +
+                    (waterVoxels[wx0 + wy1 * size] * (1 - wtx) + waterVoxels[wx1 + wy1 * size] * wtx) * wty;
+            if (d > 0.02f)
             {
-                // 水面：对水深做双线性插值得到平滑的深浅过渡。
-                var fx = sx - 0.5f;
-                var fy = sy - 0.5f;
-                var x0 = (int)MathF.Floor(fx);
-                var y0 = (int)MathF.Floor(fy);
-                var tx = fx - x0;
-                var ty = fy - y0;
-                if (x0 < 0) { x0 = 0; tx = 0f; }
-                else if (x0 > size - 2) { x0 = size - 2; tx = 1f; }
-                if (y0 < 0) { y0 = 0; ty = 0f; }
-                else if (y0 > size - 2) { y0 = size - 2; ty = 1f; }
-                var x1 = x0 + 1;
-                var y1 = y0 + 1;
-                var d = (waterVoxels[x0 + y0 * size] * (1 - tx) + waterVoxels[x1 + y0 * size] * tx) * (1 - ty) +
-                        (waterVoxels[x0 + y1 * size] * (1 - tx) + waterVoxels[x1 + y1 * size] * tx) * ty;
-                var fresh = topIds[cx + cy * size] == VoxelMaterials.FreshWater;
+                var fresh = columnSamples[cx + cy * size].ElevationMeters > settings.SeaLevelMeters;
                 var shallow = fresh ? (r: 104, g: 160, b: 198) : (r: 78, g: 130, b: 174);
                 var deep = fresh ? (r: 28, g: 76, b: 136) : (r: 16, g: 48, b: 100);
-                var t = Math.Clamp(d / 10f, 0f, 1f);
+                var t = Math.Clamp(d * (float)definition.VoxelSizeMeters / 40f, 0f, 1f);
                 pixels[px + py * pixelSize] = Pack(
                     (byte)(shallow.r + (deep.r - shallow.r) * t),
                     (byte)(shallow.g + (deep.g - shallow.g) * t),
@@ -300,6 +349,10 @@ public static class TerrainTileBuilder
                     1f);
                 continue;
             }
+
+            // 陆地：以地面材料色（叠加植被着色）并叠加连续高程晕渲。
+            var tinted = landColors[cx + cy * size];
+            if (tinted != 0) color = tinted;
 
             var hL = SampleHeight(sx - 0.5f, sy);
             var hR = SampleHeight(sx + 0.5f, sy);
@@ -675,10 +728,16 @@ public static class TerrainTileBuilder
         return rr << 16 | gg << 8 | bb;
     }
 
+    private static double Smooth01(double t)
+    {
+        t = Math.Clamp(t, 0.0, 1.0);
+        return t * t * (3 - 2 * t);
+    }
+
     internal static Color MaterialColor(ushort materialId) => materialId switch
     {
         VoxelMaterials.Granite => Color.FromArgb(152, 143, 136),
-        VoxelMaterials.Basalt => Color.FromArgb(84, 84, 94),
+        VoxelMaterials.Basalt => Color.FromArgb(104, 100, 108),
         VoxelMaterials.Sandstone => Color.FromArgb(203, 172, 118),
         VoxelMaterials.Limestone => Color.FromArgb(196, 190, 170),
         VoxelMaterials.Shale => Color.FromArgb(112, 116, 122),
@@ -695,6 +754,12 @@ public static class TerrainTileBuilder
         VoxelMaterials.Tuff => Color.FromArgb(182, 164, 136),
         VoxelMaterials.Marble => Color.FromArgb(222, 214, 206),
         VoxelMaterials.Gneiss => Color.FromArgb(124, 114, 132),
+        VoxelMaterials.RockSalt => Color.FromArgb(226, 214, 210),
+        VoxelMaterials.Gypsum => Color.FromArgb(212, 202, 178),
+        VoxelMaterials.OrganicMudstone => Color.FromArgb(86, 78, 70),
+        VoxelMaterials.Alluvium => Color.FromArgb(186, 168, 132),
+        VoxelMaterials.Proluvium => Color.FromArgb(168, 148, 118),
+        VoxelMaterials.Calcite => Color.FromArgb(222, 218, 208),
         _ => Color.FromArgb(255, 0, 255)
     };
 }

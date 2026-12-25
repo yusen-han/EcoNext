@@ -39,6 +39,14 @@ public readonly record struct CoarseHydrologySample(
     /// <summary>最近粗格是否为湖泊（封闭洼地蓄水，区别于河槽水体）。</summary>
     public bool IsLake { get; init; }
 
+    /// <summary>湖泊覆盖比例（粗格双线性插值，0..1），用于在细层按地形与湖面求交生成自然湖岸。</summary>
+    public double LakeFraction { get; init; }
+
+    /// <summary>L0 汇流方向（单位向量，指向下游）；无流动时为 0。</summary>
+    public double FlowDirectionX { get; init; }
+    /// <summary>L0 汇流方向（单位向量，指向下游）；无流动时为 0。</summary>
+    public double FlowDirectionY { get; init; }
+
     /// <summary>解析宏观坡度（梯度模长）。</summary>
     public double Slope => Math.Sqrt(GradX * GradX + GradY * GradY);
 }

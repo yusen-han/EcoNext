@@ -170,7 +170,7 @@ public sealed record WorldSettings
     /// <summary>L0 粗层瓦片边长（米）；必须为 <see cref="CoarseCellSizeMeters"/> 的整数倍。</summary>
     public double CoarseTileSizeMeters { get; init; } = 16384;
     /// <summary>L0 粗层格距（米）。</summary>
-    public double CoarseCellSizeMeters { get; init; } = 128;
+    public double CoarseCellSizeMeters { get; init; } = 32;
 
     /// <summary>验证全部配置范围及数组尺寸是否可安全计算。</summary>
     public void Validate()

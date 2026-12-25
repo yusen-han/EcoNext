@@ -26,6 +26,7 @@ public sealed class RegionGrid
         Evaporation = new double[length];
         WaterDepth = new double[length];
         WaterSurface = new double[length];
+        ChannelDepth = new double[length];
         Flow = new double[length];
         GlacierThickness = new double[length];
         GlacierMelt = new double[length];
@@ -106,6 +107,8 @@ public sealed class RegionGrid
     public double[] WaterDepth { get; }
     /// <summary>获取水面高程（米）。</summary>
     public double[] WaterSurface { get; }
+    /// <summary>获取由 L0 流量与局部坡度驱动的河道刻蚀深度（米，仅河槽水体，不含湖泊与海洋）。</summary>
+    public double[] ChannelDepth { get; }
     /// <summary>获取地表径流强度。</summary>
     public double[] Flow { get; }
     /// <summary>冰川冰厚度（米），0 表示无冰川。</summary>

@@ -28,7 +28,7 @@ public static TerrainWorld Create(
 | `MaxCacheSizeBytes` | `long` | `1e9` | 默认内存缓存的压缩字节上限；0 禁用 |
 | `TileCacheBudgetBytes` | `long` | `512 MB` | L0 粗层瓦片内存缓存预算（仅内存、LRU 淘汰）；0 禁用 |
 | `CoarseTileSizeMeters` | `double` | `16384` | L0 粗层瓦片边长（米），须为 `CoarseCellSizeMeters` 的 2–1024 整数倍 |
-| `CoarseCellSizeMeters` | `double` | `128` | L0 粗层格距（米） |
+| `CoarseCellSizeMeters` | `double` | `32` | L0 粗层格距（米） |
 | `MinimumElevationMeters` | `double` | `-2048` | 垂直范围下限 |
 | `MaximumElevationMeters` | `double` | `4096` | 垂直范围上限 |
 | `SeaLevelMeters` | `double` | `0` | 海平面 |

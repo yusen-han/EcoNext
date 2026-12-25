@@ -127,6 +127,7 @@ internal sealed class TerrainRegionData
         Elevation = Copy(context.Grid.Elevation, context.Grid);
         WaterSurface = Copy(context.Grid.WaterSurface, context.Grid);
         WaterDepth = Copy(context.Grid.WaterDepth, context.Grid);
+        ChannelDepth = Copy(context.Grid.ChannelDepth, context.Grid);
         Flow = Copy(context.Grid.Flow, context.Grid);
         GlacierThickness = Copy(context.Grid.GlacierThickness, context.Grid);
         VolcanicThickness = Copy(context.Grid.VolcanicThickness, context.Grid);
@@ -190,6 +191,7 @@ internal sealed class TerrainRegionData
     public double[] Elevation { get; }
     public double[] WaterSurface { get; }
     public double[] WaterDepth { get; }
+    public double[] ChannelDepth { get; }
     public double[] Flow { get; }
     public double[] GlacierThickness { get; }
     public double[] VolcanicThickness { get; }

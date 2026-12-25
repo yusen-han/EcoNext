@@ -175,11 +175,11 @@ public sealed class RefactorGuardTests
             Seed = 5, VoxelSizeMeters = 16, SimulationVoxelSizeMeters = 16, GeologicalTimeYears = 1_000_000
         };
         using var world = TerrainWorld.Create(settings);
-        // 在 L0 粗格（默认 128 m）上统计区域 (-22,-17) 附近 64×64 格（8 km × 8 km，4 个瓦片）的湖泊。
+        // 在 L0 粗格上统计湖泊较多区域（区域 (-2,-1) 附近 64×64 粗格）的湖泊连通性与碎片化。
         const int n = 64;
         var cell = world.Definition.Settings.CoarseCellSizeMeters;
-        var originX = -22.0 * 4096 + 4096 - n * cell * 0.5;
-        var originY = -17.0 * 4096 + 4096 - n * cell * 0.5;
+        var originX = -2.0 * 4096;
+        var originY = -1.0 * 4096;
         var wet = new bool[n * n];
         var depths = new double[n * n];
         for (var y = 0; y < n; y++)
@@ -446,7 +446,7 @@ public sealed class RefactorGuardTests
             AssertSameGradient(sequential[index], value, $"并行 {points[index]}");
 
         // 缓存淘汰不影响结果：预算仅够 2 个瓦片时，跨多个瓦片查询后缓存项受限且结果逐位一致。
-        var perTileBytes = (long)(129 * 129) * 24 + 128;
+        var perTileBytes = (long)(129 * 129) * (7 * 8 + 24) + 512;
         using var small = TerrainWorld.Create(settings with { TileCacheBudgetBytes = perTileBytes * 2 });
         var wide = new List<(double X, double Y)>();
         for (var i = 0; i < 12; i++) wide.Add((i * tile + 100.5, (i % 3 - 1) * tile + 200.25));

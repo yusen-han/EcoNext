@@ -162,8 +162,8 @@
 ## 7. 模拟区边界一致性
 
 - 每个模拟区带 `RegionHaloSize`（默认 24）格 halo，区域过程在完整网格（核心 + halo）上计算；`TerrainRegionData` 输出核心区。
-- 非局部场（填洼、汇流、湖泊、侵蚀、挠曲均衡）由 L0 惰性粗层瓦片 `WorldTileSolver` 求解（16 km 瓦片、1024 m 边界带细节归零、仅内存 LRU 缓存）；`WorldScaleContext.SampleCoarseHydrology` 对外提供 L0 连续场。
-- 区域水文 `SurfaceHydrologyProcess`（v17）以 L0 高程为外圈边界执行局地物理填洼/汇流/湖泊/河槽刻蚀，并在核心边界 384 m 带内与 L0 融合；`RegionSampler` 取区域水深并按融合高程平移水面。当前双套水文与二次混合问题（边界直缝、悬空河面、点阵湖泊、128 m 块状晕渲）在 v0.15–v0.18 修复，见 `docs/ROADMAP.md §5.1`。
+- 非局部场（填洼、D-∞ 汇流、湖泊、河槽刻蚀、侵蚀、挠曲均衡）由 L0 惰性粗层瓦片 `WorldTileSolver` 唯一求解（默认 32 m 格距 / 16 km 瓦片、1024 m 边界带细节归零、仅内存 LRU 缓存）；`WorldScaleContext.SampleCoarseHydrology` 对外提供 L0 连续场（高程双三次插值、湖面/水深/流量/流向双线性）。
+- 区域水文 `SurfaceHydrologyProcess`（v18）只读取 L0 水位/水深/流量并同步到区域网格（供河曲/土壤/环境使用）；`RegionSampler` 以 L0 高程为基底叠加在区域边界带内收敛到 0 的局部细节，湖泊按 L0 湖面与地形求交生成自然湖岸、河道按 L0 河道水深叠加于局部地形；不再有区域级填洼/汇流或结果混合。
 - `MassWastingProcess` 在最后对核心区做边界混合：边缘 `transition` 格内将高程向 `BaseElevation` 平滑拉回，使侵蚀位移在模拟区边缘连续归零，并把调整量记入 `MassBalance.BoundaryAdjustment`。
 - 区域过程从 `TerrainRegionData` 输出时只保留核心区，`RegionSampler` 对任意全局采样坐标映射到对应模拟区的核心区，因此负坐标与跨区采样一致。
 

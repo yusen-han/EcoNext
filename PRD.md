@@ -72,7 +72,7 @@ EcoNext 是一个独立的 C# 地形生成库，目标框架为 `.NET 11`。它�
 - 冰川过程 `GlacialErosionProcess`：度日模型计算积累/消融；冰流采用 Glen 流变定律（n=3）深度平均流速 `u = (2A/(n+2))(ρg)^n H^(n+1) S^n` 沿最陡表面坡向输运（入海崩解）；磨蚀量与滑动速度成正比，冰缘与消融区沉积冰碛。
 - 风成过程 `AeolianErosionProcess`：Bagnold 跃移理论计算临界摩擦速度 `u*t = A√((ρs-ρa)/ρa·g·d)`、摩擦速度 `u* = √Cd·U` 与输沙率 `Q = C(ρa/g)u*³(1-(u*t/u*)²)`，沿风向输运并在风速降低处沉积，风选粒径并记录风积厚度。
 - 地下水 `GroundwaterProcess` 与 `AnalyticGroundwaterModel`：按降水/蒸发、渗透性与冻结条件计算入渗；以达西稳态方程 `∇·(T∇h) + R = 0`（T = K·饱和厚度，K 由渗透性对数映射 10⁻⁸..10⁻² m/s）求解地下水位，输出达西比流量；地表水文扣除入渗并以基流回归河道。
-- 地表水文 `SurfaceHydrologyProcess`（v17）：区域以 L0 粗层高程为外圈边界执行局地物理填洼、D-∞ 汇流、湖泊与河槽刻蚀，结果在 384 m 边界带内与 L0 融合；`RegionSampler` 取区域水文水深并按融合高程平移水面。L0 粗层瓦片（`WorldTileSolver`，默认 16 km / 128 m）统一求解填洼、D-∞ 汇流、湖泊、河槽刻蚀、3 步河流侵蚀与 FFT 挠曲均衡，作为全局连续场与边界条件。当前双套水文/二次混合造成的边界直缝、悬空河面、点阵湖泊与粗格面片在 v0.15–v0.18 修复（见 `docs/ROADMAP.md §5.1`）。
+- 地表水文 `SurfaceHydrologyProcess`（v18）：全局填洼、D-∞ 汇流、湖泊与河槽刻蚀由 L0 惰性粗层瓦片（`WorldTileSolver`，默认 16 km 瓦片 / 32 m 格距）统一求解：产流 → 3 步 D-∞ 河流侵蚀 → FFT 挠曲均衡 → 优先队列填洼 → 封闭洼地湖泊（4 连通 ≥ 4 粗格，统一水位/收支）→ D-∞ 汇流 → 滞回掩码河槽刻蚀（流量 ≥ 1.5×10⁶ 为种子、≥ 3.5×10⁵ 连通扩展，3×3 平滑）。区域水文过程只读取 L0 水位/湖面/流量；`RegionSampler` 以 L0 为唯一全局场来源，叠加在区域边界带内收敛到 0 的局部细节（不再混合两套水文结果）。水体渲染由连续水深场驱动（亚像素平滑），16 m 默认世界河流/湖泊连续、无点阵。
 - 化学溶蚀 `KarstChemicalWeatheringProcess`：按灰岩溶蚀速率常数、可溶性、入渗补给与潜流带分布计算累计溶蚀深度，沿三维裂隙网络（叠加断层节理密度）扩展溶洞；顶板厚度小于梁弯曲临界厚度 `t_crit = ρga²/σ_t` 时塌陷并被角砾回填，因此洞穴随地质时间自然经历形成、成熟与塌陷消失。
 - 土壤形成：体素材料过程按 Heimsath 稳态成土厚度函数 `h = (1/k)·ln(1 + k·P0/(ρs·E))` 计算土层厚度，成土速率随湿度与渗透性增大、随侵蚀速率与坡度减小。
 
@@ -87,7 +87,7 @@ EcoNext 是一个独立的 C# 地形生成库，目标框架为 `.NET 11`。它�
 ### 4.3.2 物理化气候、水文与地表过程（v0.5）
 
 - 地表能量平衡 `EnergyBalancePhysics`（`AnalyticClimateModel` v5、`AnalyticAtmosphereModel` v3）：纬度年平均太阳短波辐射 `S0/4·(1 − 0.48·P2(sinφ))`；反照率由海面/陆面、积雪与海冰覆盖连续给出；云量由相对湿度、地形抬升与海洋性连续确定；地表温度由 `(1−α)S + L↓ − εσTs⁴ − H − LE = 0`（整体空气动力学显热/潜热、Clausius-Clapeyron 饱和比湿）二分求解；净辐射限制潜在蒸发（`W/m² × 12.87 → mm/yr`）；云量提高降水效率，温度驱动对流增强；`ClimateSample` 输出反照率、地表温度、云量、海冰与净辐射。风场叠加地形加速因子与粗糙度长度（海面/冰雪/植被），输出摩擦速度与风速。
-- 物理化水文（`HydrologyPhysics`，`SurfaceHydrologyProcess` v17、`GroundwaterProcess` v4）：Green-Ampt 累积入渗隐式方程 `F = Ks·t + ψ·Δθ·ln(1 + F/(ψ·Δθ))`（牛顿迭代）计算入渗补给；超渗产流与蓄满产流（地下水位接近地表时不再入渗）；河槽水深由临界起动剪应力 `τc = 5 + 50·hardness`（Pa）给出 `d = τc/(ρgS)`，河宽由 Manning 宽断面关系 `w = Q·n/(d^(5/3)·S^(1/2))` 给出，在整块求解域（含 halo）刻蚀；湖泊仅保留封闭洼地（连通面积 ≥ 4 格）并按 `Δh = (Q_in − E·A)/A` 演化水位、计入蒸发；输出可闭合的陆面水量收支（降水+融雪 = 蒸散发+净入渗+出流+蓄水变化）。
+- 物理化水文（`HydrologyPhysics`，`SurfaceHydrologyProcess` v18、`GroundwaterProcess` v4）：Green-Ampt 累积入渗隐式方程 `F = Ks·t + ψ·Δθ·ln(1 + F/(ψ·Δθ))`（牛顿迭代）计算入渗补给；超渗产流与蓄满产流（地下水位接近地表时不再入渗）；河槽水深由临界起动剪应力 `τc = 5 + 50·hardness`（Pa）给出 `d = τc/(ρgS)`，河宽由 Manning 宽断面关系 `w = Q·n/(d^(5/3)·S^(1/2))` 给出，在整块求解域（含 halo）刻蚀；湖泊仅保留封闭洼地（连通面积 ≥ 4 格）并按 `Δh = (Q_in − E·A)/A` 演化水位、计入蒸发；输出可闭合的陆面水量收支（降水+融雪 = 蒸散发+净入渗+出流+蓄水变化）。
 - 分级泥沙输运（`PhysicalFluvialErosion`，`FluvialErosionProcess` v8）：按当地产流与汇流面积估算流量，由 Manning 正常水深求边界剪应力 `τ = ρg·d·S`，与 Shields 临界剪应力 `τc = 0.047·(ρs−ρw)·g·d_i` 比较得到细粒（悬移，0.5 mm）与粗粒（推移质，20 mm）的起动与输沙能力；侵蚀按床沙组成分配，淤积按各类来沙超出能力计算，保持 Exner 质量守恒并分类输出。
 - 边坡力学与重力地貌（`SlopeStabilityPhysics`、`PhysicalMassWasting`，`MassWastingProcess` v5）：无限边坡安全系数 `FS = [c′ + (γz·cos²β − u)·tanφ]/(γz·sinβ·cosβ)`，黏聚力由硬度给出、φ 为安息角、孔隙水压力由地下水位高出滑面水头给出；FS<1 时失稳，失稳体积沿最陡下降路径搬运至坡度小于残余摩擦（0.6φ）并沉积为松散堆积；坡面蠕移扩散系数随冻融循环与土壤含水率增大。
 - 海岸物理（`CoastalPhysics`、`PhysicalCoastalErosion`，`CoastalErosionProcess` v5）：SMB 风浪、CERC 沿岸输沙率 `Q = K·P_ls/((ρs−ρw)g(1−p))`，`P_ls = E·Cg·sinα·cosα`；沿岸输沙通量梯度驱动侵蚀（发散）与沉积（收敛），记录侵蚀/沉积/输出体积收支。

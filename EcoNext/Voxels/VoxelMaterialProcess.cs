@@ -144,30 +144,36 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess, IVoxelSamplePr
         {
             var worldX = column.WorldX;
             var worldY = column.WorldY;
-            scratch.SurfaceSnow = Noise.SmoothStep(2, -7, region.TemperatureCelsius);
+            scratch.SurfaceSnow = Noise.SmoothStep(3, -6, region.TemperatureCelsius +
+                                                   Noise.Fbm2(worldX / 1800, worldY / 1800, seed + 719, 3) * 7);
             scratch.SurfaceWobble = Noise.Fbm2(worldX / 1400, worldY / 1400, seed + 701, 4) * 0.20 +
                                     Noise.Fbm2(worldX / 260, worldY / 260, seed + 709, 3) * 0.07;
             scratch.SurfaceShore = (1 - Noise.SmoothStep(1.5, 9, Math.Abs(region.ElevationMeters - seaLevel))) *
                                    (1 - Noise.SmoothStep(0.15, 0.45, region.Slope));
             scratch.SurfaceAridity = Noise.SmoothStep(550, 120, region.PrecipitationMillimetersPerYear) *
                                      Noise.SmoothStep(8, 28, region.TemperatureCelsius);
-            scratch.SurfaceExposed = Noise.SmoothStep(0.85, 2.3, region.Slope);
+            scratch.SurfaceExposed = Noise.SmoothStep(0.32, 0.90, region.Slope);
             scratch.SurfaceCoverComputed = true;
         }
-        if (scratch.SurfaceSnow > 0.55)
-            return region.TemperatureCelsius < -22 ? VoxelMaterials.Ice : VoxelMaterials.Snow;
         var wobble = scratch.SurfaceWobble;
         var aridity = scratch.SurfaceAridity;
+        if (scratch.SurfaceSnow > 0.55)
+            return region.TemperatureCelsius < -18 ? VoxelMaterials.Ice : VoxelMaterials.Snow;
         if (scratch.SurfaceShore > 0.5 + wobble * 0.4 || aridity > 0.62 + wobble) return VoxelMaterials.Sand;
         if (region.WindDepositMeters > 0.35 && aridity > 0.2) return VoxelMaterials.Sand;
-        // 只有达到至少一个体素深度的地表水才把表层判为水下沉积；亚体素浅坑不改变地表材料。
-        if (column.Deposition > 0.62 + wobble * 0.3 || region.WaterDepthMeters >= voxelSize)
+        // 河谷/河漫滩冲积：流量较大的低坡度谷底按沉积物粒径给出沙/黏土。
+        if (region.Flow > 120 && region.Slope < 0.07 && region.WaterDepthMeters <= 0.1)
         {
             if (region.SedimentGrainSizeMeters < 0.0006) return VoxelMaterials.Clay;
             return VoxelMaterials.Sand;
         }
-        if (scratch.SurfaceExposed > 0.62 + wobble * 0.10) return bedrockMaterialId;
-        // 地表植被由 v0.8 生态位模拟作为独立场输出；体素表面不再以草皮材料拼贴（避免碎片化斑点），统一为土壤。
+        if (column.Deposition > 0.62 + wobble * 0.3 || region.WaterDepthMeters > 0.1)
+        {
+            if (region.SedimentGrainSizeMeters < 0.0006) return VoxelMaterials.Clay;
+            return VoxelMaterials.Sand;
+        }
+        // 陡坡基岩裸露：坡度越大越易出露，按地质岩性着色，形成山体岩石与土壤的自然分带。
+        if (scratch.SurfaceExposed > 0.48 + wobble * 0.16) return bedrockMaterialId;
         return VoxelMaterials.Soil;
     }
 }

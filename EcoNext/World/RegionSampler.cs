@@ -107,10 +107,11 @@ public sealed class RegionSampler
         var region = _world.GetRegion(regionCoordinate);
         var localX = GridMath.FloorMod(simulationX, size);
         var localY = GridMath.FloorMod(simulationY, size);
+        var index = localX + localY * size;
         var sample = region.SampleLocal(localX, localY);
 
-        // L0 粗层提供全局一致的非局部场（刻蚀后高程、水位、水深、流量），彻底消除各区域独立求解的接缝。
-        // L1 区域解只保留相对解析基底的局部细节，并在区域边界带内平滑收敛到 L0 基线（边界处细节严格为 0）。
+        // L0 粗层是唯一的全局场来源（侵蚀后高程、湖面、流量）。L1 区域只保留相对解析基底的局部细节，
+        // 并在区域边界带内平滑收敛到 0（边界处严格为 0），因此相邻区域天然一致，无需任何结果混合。
         var worldX = simulationX * definition.SimulationVoxelSizeMeters;
         var worldY = simulationY * definition.SimulationVoxelSizeMeters;
         var coarse = _world.SampleCoarseHydrology(worldX, worldY);
@@ -124,16 +125,43 @@ public sealed class RegionSampler
             weight = t * t * (3 - 2 * t);
         }
 
-        var detail = sample.ElevationMeters - region.BaseElevation[localX + localY * size];
+        var detail = sample.ElevationMeters - region.BaseElevation[index];
         var elevation = coarse.ElevationMeters + detail * weight;
-        // 水深取区域水文结果（已在边界带与 L0 融合），水面按融合后的高程平移，保持水深不变；
-        // 避免用区域原水面减 L0 融合高程时把基准差异误当成浅水（产生碎片化蓝色水膜）。
-        var depth = Math.Max(0.0, sample.WaterDepthMeters);
-        var minimumDepth = Math.Min(0.5, definition.VoxelSizeMeters * 0.5);
-        if (depth > 0 && depth < minimumDepth) depth = 0;
+
+        var seaLevel = definition.Settings.SeaLevelMeters;
+        double depth = 0.0;
+        if (elevation < seaLevel)
+        {
+            depth = seaLevel - elevation;
+        }
+        else if (coarse.LakeFraction > 0.01)
+        {
+            // 湖泊：L0 给出湖面高程与湖泊覆盖比例，细层按地形与湖面求交得到自然湖岸；
+            // 湖岸带用平滑权重过渡，避免粗格掩码在细精度下形成阶梯状岸线。
+            var t = Math.Clamp((coarse.LakeFraction - 0.01) / 0.34, 0.0, 1.0);
+            var gate = t * t * (3 - 2 * t);
+            var lakeDepth = Math.Max(0.0, coarse.WaterSurfaceElevationMeters - elevation) * gate;
+            if (lakeDepth > 0.05) depth = lakeDepth;
+        }
+        else if (coarse.WaterDepthMeters > 0.05)
+        {
+            // 河道：L0 给出河道水深，细层水面随局部地形起伏，保证河流在任意精度下连续不断。
+            depth = coarse.WaterDepthMeters;
+        }
+        var minimumDepth = Math.Min(0.25, definition.VoxelSizeMeters * 0.5);
+        if (depth < minimumDepth) depth = 0.0;
         var surface = elevation + depth;
         depth = Math.Max(0.0, surface - elevation);
-        var flow = sample.Flow;
+
+        // 流量只在陆地（含河槽）上有意义：海洋与湖泊静水格输出 0；单位与区域模拟格一致（m/yr 等效径流深度）。
+        double flow = 0.0;
+        if (elevation > seaLevel && coarse.LakeFraction <= 0.01)
+        {
+            var coarseArea = definition.Settings.CoarseCellSizeMeters * definition.Settings.CoarseCellSizeMeters;
+            var simArea = definition.SimulationVoxelSizeMeters * definition.SimulationVoxelSizeMeters;
+            flow = Math.Max(0.0, coarse.Flow) * coarseArea / simArea;
+        }
+
         var regionSlope = sample.Slope / definition.SimulationVoxelSizeMeters;
         var slope = regionSlope * weight + coarse.Slope * (1 - weight);
         return sample with
