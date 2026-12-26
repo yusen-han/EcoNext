@@ -21,7 +21,7 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess, IVoxelSamplePr
     /// <inheritdoc/>
     public string Id => "terrain.voxel.material";
     /// <inheritdoc/>
-    public int Version => 13;
+    public int Version => 14;
     /// <inheritdoc/>
     public IReadOnlyList<string> Dependencies { get; } = ["terrain.voxel.density"];
     /// <inheritdoc/>
@@ -159,12 +159,27 @@ public sealed class VoxelMaterialProcess : ISoilFormationProcess, IVoxelSamplePr
         var aridity = scratch.SurfaceAridity;
         if (scratch.SurfaceSnow > 0.55)
             return region.TemperatureCelsius < -18 ? VoxelMaterials.Ice : VoxelMaterials.Snow;
+        // 河流冲积、冲积扇洪积与三角洲沉积：全部由连续沉积覆盖权重与分选粒径 D50 驱动，叠加噪声抖边避免硬边界。
+        // 粗粒（洪积扇砾/粗砂）→ Proluvium/Gravel；中细砂（心滩/边滩/三角洲分流河口）→ Sand；粉黏土（河漫滩/三角洲平原）→ Alluvium/Clay。
+        var sedimentCover = Noise.SmoothStep(0.2, 0.65, region.SedimentDepositFraction + wobble * 0.35);
+        if (sedimentCover > 0.5 + wobble * 0.5 && region.Slope < 0.28)
+        {
+            var grain = Math.Max(1e-6, region.SedimentGrainSizeMeters * (1.0 + wobble * 1.4));
+            if (region.ProluviumFraction > 0.32 + wobble * 0.8)
+                return grain > 0.004 ? VoxelMaterials.Proluvium : VoxelMaterials.Gravel;
+            if (grain > 0.004) return VoxelMaterials.Gravel;
+            if (grain > 0.00019) return VoxelMaterials.Sand;
+            if (grain > 0.000045) return VoxelMaterials.Alluvium;
+            return VoxelMaterials.Clay;
+        }
+
         if (scratch.SurfaceShore > 0.5 + wobble * 0.4 || aridity > 0.62 + wobble) return VoxelMaterials.Sand;
         if (region.WindDepositMeters > 0.35 && aridity > 0.2) return VoxelMaterials.Sand;
-        // 河谷/河漫滩冲积：流量较大的低坡度谷底按沉积物粒径给出沙/黏土。
-        if (region.Flow > 120 && region.Slope < 0.07 && region.WaterDepthMeters <= 0.1)
+        if (region.ChannelDischargeMetersPerSecond > 0.25 && region.Slope < 0.06 && region.WaterDepthMeters <= 0.1)
         {
-            if (region.SedimentGrainSizeMeters < 0.0006) return VoxelMaterials.Clay;
+            var grain = region.SedimentGrainSizeMeters * (1.0 + wobble);
+            if (grain < 0.00008) return VoxelMaterials.Clay;
+            if (grain < 0.0002) return VoxelMaterials.Alluvium;
             return VoxelMaterials.Sand;
         }
         if (column.Deposition > 0.62 + wobble * 0.3 || region.WaterDepthMeters > 0.1)

@@ -368,6 +368,17 @@ public sealed class RefactorGuardTests
         Assert.AreEqual(BitConverter.DoubleToInt64Bits(expected.Flow),
             BitConverter.DoubleToInt64Bits(actual.Flow), $"{context} Flow");
         Assert.AreEqual(expected.IsLake, actual.IsLake, $"{context} IsLake");
+        Assert.AreEqual(BitConverter.DoubleToInt64Bits(expected.ChannelDischargeMetersPerSecond),
+            BitConverter.DoubleToInt64Bits(actual.ChannelDischargeMetersPerSecond), $"{context} ChannelDischarge");
+        Assert.AreEqual(BitConverter.DoubleToInt64Bits(expected.ChannelWidthMeters),
+            BitConverter.DoubleToInt64Bits(actual.ChannelWidthMeters), $"{context} ChannelWidth");
+        Assert.AreEqual(expected.ChannelOrder, actual.ChannelOrder, $"{context} ChannelOrder");
+        Assert.AreEqual(BitConverter.DoubleToInt64Bits(expected.SedimentDepositFraction),
+            BitConverter.DoubleToInt64Bits(actual.SedimentDepositFraction), $"{context} SedimentDepositFraction");
+        Assert.AreEqual(BitConverter.DoubleToInt64Bits(expected.ProluviumFraction),
+            BitConverter.DoubleToInt64Bits(actual.ProluviumFraction), $"{context} ProluviumFraction");
+        Assert.AreEqual(BitConverter.DoubleToInt64Bits(expected.DepositedGrainSizeMeters),
+            BitConverter.DoubleToInt64Bits(actual.DepositedGrainSizeMeters), $"{context} DepositedGrainSize");
     }
 
     [TestMethod]
@@ -446,7 +457,8 @@ public sealed class RefactorGuardTests
             AssertSameGradient(sequential[index], value, $"并行 {points[index]}");
 
         // 缓存淘汰不影响结果：预算仅够 2 个瓦片时，跨多个瓦片查询后缓存项受限且结果逐位一致。
-        var perTileBytes = (long)(129 * 129) * (7 * 8 + 24) + 512;
+        // 预算按不含解析段索引的基础数组字节数的两倍计；加上段索引开销后单块略超预算一半，最多驻留 1–2 块，覆盖 LRU 淘汰路径。
+        var perTileBytes = (long)(129 * 129) * (5 * 8 + 7 * 4) + 512;
         using var small = TerrainWorld.Create(settings with { TileCacheBudgetBytes = perTileBytes * 2 });
         var wide = new List<(double X, double Y)>();
         for (var i = 0; i < 12; i++) wide.Add((i * tile + 100.5, (i % 3 - 1) * tile + 200.25));

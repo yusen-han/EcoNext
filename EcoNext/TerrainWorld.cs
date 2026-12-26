@@ -120,6 +120,10 @@ public sealed class TerrainWorld : IDisposable
     public CoarseHydrologySample SampleCoarseHydrology(double worldX, double worldY) =>
         _tileSolver.SampleHydrology(worldX, worldY);
 
+    /// <summary>以指定物理像素足迹（米）对解析河槽做断面积守恒的低通展开后采样 L0 场，用于多精度抗锯齿概览。</summary>
+    public CoarseHydrologySample SampleCoarseHydrology(double worldX, double worldY, double footprintMeters) =>
+        _tileSolver.SampleHydrology(worldX, worldY, Math.Max(0.0, footprintMeters));
+
     /// <summary>读取指定 L0 瓦片（列号、行号）的陆面水量收支，用于守恒校验与诊断。</summary>
     public CoarseTileBalance GetCoarseTileBalance(int tileX, int tileY) =>
         _tileSolver.GetBalance(tileX, tileY);

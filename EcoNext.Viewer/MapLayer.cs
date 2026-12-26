@@ -1,4 +1,4 @@
-using System.Drawing;
+﻿using System.Drawing;
 
 namespace EcoNext.Viewer;
 
@@ -76,10 +76,10 @@ public static class MapLayers
 
     public static string Legend(MapLayer layer) => layer switch
     {
-        MapLayer.SurfaceMaterial => "按最上层体素材料着色（放大后显示）",
+        MapLayer.SurfaceMaterial => "放大按最上层材料着色；概览按高程底色叠加 L0 连续河湖水面",
         MapLayer.Elevation => "m（蓝=低，绿=平原，褐=山地，白=高山）",
-        MapLayer.WaterDepth => "m（浅蓝=浅水，深蓝=深水，深灰=无地表水）",
-        MapLayer.Flow => "m³/yr（对数色带，亮蓝=大流量）",
+        MapLayer.WaterDepth => "m（浅蓝=浅水，深蓝=深水，深灰=无地表水；概览直接采样 L0）",
+        MapLayer.Flow => "L0 等效地表径流（对数色带，亮蓝=大流量河道）",
         MapLayer.Precipitation => "mm/yr（棕黄=干旱，蓝=湿润）",
         MapLayer.Temperature => "°C（蓝=寒冷，黄=温和，红=炎热）",
         MapLayer.Evaporation => "mm/yr（深蓝=低，红=高）",
@@ -432,10 +432,63 @@ public static class MapLayers
 public static class OverviewSampler
 {
     public static Color SampleColor(TerrainWorld world, MapLayer layer, double worldX, double worldY,
-        double densityMinZ = -2048, double densityMaxZ = 4096)
+        double densityMinZ = -2048, double densityMaxZ = 4096, double footprintMeters = 32.0)
     {
         switch (layer)
         {
+            case MapLayer.WaterDepth:
+            {
+                // 概览直接读取 L0 解析河道与连续水深（不再退回宏观高程导致看不到河流）。
+                var sample = world.SampleCoarseHydrology(worldX, worldY, Math.Max(0.0, footprintMeters));
+                return MapLayers.Colorize(MapLayer.WaterDepth, (float)sample.WaterDepthMeters);
+            }
+            case MapLayer.Flow:
+            {
+                var sample = world.SampleCoarseHydrology(worldX, worldY, Math.Max(0.0, footprintMeters));
+                return MapLayers.Colorize(MapLayer.Flow, (float)Math.Clamp(sample.Flow, 0.0, 8000.0));
+            }
+            case MapLayer.SurfaceMaterial:
+            {
+                // 概览尺度不构建体素区块：以高程色带为陆地底色，按像素足迹内河道/湖海水面覆盖率叠加连续蓝色水体。
+                var sample = world.SampleCoarseHydrology(worldX, worldY, Math.Max(0.0, footprintMeters));
+                var seaLevel = world.Definition.Settings.SeaLevelMeters;
+                var isStanding = sample.ElevationMeters < seaLevel || sample.IsLake;
+                var waterDepth = sample.WaterDepthMeters;
+                var baseColor = MapLayers.Colorize(MapLayer.Elevation, (float)sample.ElevationMeters);
+                if (sample.ElevationMeters > seaLevel && sample.SedimentDepositFraction > 0.25)
+                {
+                    // 冲积扇/三角洲在概览中以柔和低对比度的冲积土色调提示，避免形成孤立的重色椭圆斑。
+                    var grain = sample.DepositedGrainSizeMeters;
+                    var (sr, sg, sb) = grain > 0.002 ? (154, 142, 114) : (176, 166, 132);
+                    var sedBlend = Math.Clamp((sample.SedimentDepositFraction - 0.25) / 0.65, 0.0, 1.0) * 0.38;
+                    baseColor = Color.FromArgb(
+                        (int)(baseColor.R + (sr - baseColor.R) * sedBlend),
+                        (int)(baseColor.G + (sg - baseColor.G) * sedBlend),
+                        (int)(baseColor.B + (sb - baseColor.B) * sedBlend));
+                }
+
+                var coverage = 0.0;
+                var waterLevelAboveSea = isStanding && sample.ElevationMeters < seaLevel;
+                if (isStanding)
+                    coverage = Math.Clamp(waterDepth / 0.4, 0.0, 1.0);
+                else if (!waterLevelAboveSea)
+                {
+                    // 河道：横断面连续覆盖权重（满槽核心为 1，跨岸坡平滑归零）直接作为制图覆盖率，保证鲜蓝连续水色。
+                    coverage = sample.ChannelInfluence;
+                }
+                if (coverage <= 0.01) return baseColor;
+                if (coverage <= 0.01)
+                    return baseColor;
+                var t = Math.Clamp(waterDepth / 12.0, 0.0, 1.0);
+                var fresh = sample.ElevationMeters >= seaLevel;
+                var wr = fresh ? (int)(62 + (30 - 62) * t) : 44;
+                var wg = fresh ? (int)(138 + (92 - 138) * t) : 110;
+                var wb = fresh ? (int)(210 + (168 - 210) * t) : 176;
+                var r = (int)Math.Round(baseColor.R + (wr - baseColor.R) * coverage);
+                var g = (int)Math.Round(baseColor.G + (wg - baseColor.G) * coverage);
+                var b = (int)Math.Round(baseColor.B + (wb - baseColor.B) * coverage);
+                return Color.FromArgb(r, g, b);
+            }
             case MapLayer.UndergroundDensity:
             {
                 var surface = world.SampleMacroTerrain(worldX, worldY).InitialElevationMeters;

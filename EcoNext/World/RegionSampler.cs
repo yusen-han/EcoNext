@@ -22,11 +22,15 @@ public sealed class RegionSampler
         var y0 = (long)Math.Floor(simulationY);
         var tx = simulationX - x0;
         var ty = simulationY - y0;
-        var a = SampleSimulation(x0, y0);
-        var b = SampleSimulation(x0 + 1, y0);
-        var c = SampleSimulation(x0, y0 + 1);
-        var d = SampleSimulation(x0 + 1, y0 + 1);
-        return new RegionSample(
+        var aNode = SampleSimulation(x0, y0);
+        var bNode = SampleSimulation(x0 + 1, y0);
+        var cNode = SampleSimulation(x0, y0 + 1);
+        var dNode = SampleSimulation(x0 + 1, y0 + 1);
+        var a = aNode.Sample;
+        var b = bNode.Sample;
+        var c = cNode.Sample;
+        var d = dNode.Sample;
+        var regionSample = new RegionSample(
             Bilerp(a.ElevationMeters, b.ElevationMeters, c.ElevationMeters, d.ElevationMeters, tx, ty),
             Bilerp(a.WaterSurfaceElevationMeters, b.WaterSurfaceElevationMeters, c.WaterSurfaceElevationMeters, d.WaterSurfaceElevationMeters, tx, ty),
             Bilerp(a.WaterDepthMeters, b.WaterDepthMeters, c.WaterDepthMeters, d.WaterDepthMeters, tx, ty),
@@ -89,6 +93,49 @@ public sealed class RegionSampler
             SaltLeachingRate = Bilerp(a.SaltLeachingRate, b.SaltLeachingRate, c.SaltLeachingRate, d.SaltLeachingRate, tx, ty),
             SaltStorageChangeRate = Bilerp(a.SaltStorageChangeRate, b.SaltStorageChangeRate, c.SaltStorageChangeRate, d.SaltStorageChangeRate, tx, ty),
         };
+
+        // 在精确世界坐标读取 L0 解析河槽与连续水面：避免先按 16 m 模拟格采样再双线性插值把窄河道抹成断续点线。
+        var worldX = globalSampleX * definition.VoxelSizeMeters;
+        var worldY = globalSampleY * definition.VoxelSizeMeters;
+        var coarse = _world.SampleCoarseHydrology(worldX, worldY, definition.VoxelSizeMeters);
+        var detail = Bilerp(aNode.Detail, bNode.Detail, cNode.Detail, dNode.Detail, tx, ty);
+        var weight = Bilerp(aNode.Weight, bNode.Weight, cNode.Weight, dNode.Weight, tx, ty);
+        var detailFactor = (1.0 - coarse.ChannelValleyInfluence) * (1.0 - Noise.SmoothStep(0.1, 0.5, coarse.LakeFraction));
+        var elevation = coarse.ElevationMeters + detail * weight * detailFactor;
+        var water = ResolveSurfaceWater(coarse, elevation, definition.VoxelSizeMeters, definition.Settings.SeaLevelMeters);
+
+        double flow = 0.0;
+        if (elevation > definition.Settings.SeaLevelMeters && coarse.LakeFraction <= 0.01)
+        {
+            var coarseArea = definition.Settings.CoarseCellSizeMeters * definition.Settings.CoarseCellSizeMeters;
+            var simArea = definition.SimulationVoxelSizeMeters * definition.SimulationVoxelSizeMeters;
+            flow = Math.Max(0.0, coarse.Flow) * coarseArea / simArea;
+        }
+
+        var sedimentWeight = Noise.SmoothStep(0.08, 0.45, coarse.SedimentDepositFraction);
+        var geologyGrain = Bilerp(a.SedimentGrainSizeMeters, b.SedimentGrainSizeMeters, c.SedimentGrainSizeMeters,
+            d.SedimentGrainSizeMeters, tx, ty);
+        var grain = coarse.DepositedGrainSizeMeters > 1e-7 && sedimentWeight > 0
+            ? Math.Max(1e-6, Noise.Lerp(geologyGrain, coarse.DepositedGrainSizeMeters, sedimentWeight))
+            : geologyGrain;
+        var regionSlope = Bilerp(a.Slope, b.Slope, c.Slope, d.Slope, tx, ty) / definition.SimulationVoxelSizeMeters;
+        var slope = regionSlope * weight + coarse.Slope * (1 - weight);
+
+        return regionSample with
+        {
+            ElevationMeters = elevation,
+            WaterSurfaceElevationMeters = water.Surface,
+            WaterDepthMeters = water.Depth,
+            Flow = flow,
+            Slope = slope,
+            SedimentGrainSizeMeters = grain,
+            ChannelDischargeMetersPerSecond = elevation > definition.Settings.SeaLevelMeters && coarse.LakeFraction <= 0.01
+                ? coarse.ChannelDischargeMetersPerSecond : 0.0,
+            ChannelWidthMeters = coarse.ChannelWidthMeters,
+            ChannelOrder = coarse.ChannelOrder,
+            SedimentDepositFraction = coarse.SedimentDepositFraction,
+            ProluviumFraction = coarse.ProluviumFraction
+        };
     }
 
     /// <summary>读取指定世界坐标处的统一环境场采样。</summary>
@@ -99,7 +146,9 @@ public sealed class RegionSampler
     public EcoNext.Ecology.VegetationSample SampleVegetation(double worldX, double worldY) =>
         _world.SampleVegetation(worldX, worldY);
 
-    private RegionSample SampleSimulation(long simulationX, long simulationY)
+    private readonly record struct SimulationNode(RegionSample Sample, double Detail, double Weight);
+
+    private SimulationNode SampleSimulation(long simulationX, long simulationY)
     {
         var definition = _world.Definition;
         var size = definition.RegionSize;
@@ -110,8 +159,6 @@ public sealed class RegionSampler
         var index = localX + localY * size;
         var sample = region.SampleLocal(localX, localY);
 
-        // L0 粗层是唯一的全局场来源（侵蚀后高程、湖面、流量）。L1 区域只保留相对解析基底的局部细节，
-        // 并在区域边界带内平滑收敛到 0（边界处严格为 0），因此相邻区域天然一致，无需任何结果混合。
         var worldX = simulationX * definition.SimulationVoxelSizeMeters;
         var worldY = simulationY * definition.SimulationVoxelSizeMeters;
         var coarse = _world.SampleCoarseHydrology(worldX, worldY);
@@ -126,36 +173,12 @@ public sealed class RegionSampler
         }
 
         var detail = sample.ElevationMeters - region.BaseElevation[index];
-        var elevation = coarse.ElevationMeters + detail * weight;
-
-        var seaLevel = definition.Settings.SeaLevelMeters;
-        double depth = 0.0;
-        if (elevation < seaLevel)
-        {
-            depth = seaLevel - elevation;
-        }
-        else if (coarse.LakeFraction > 0.01)
-        {
-            // 湖泊：L0 给出湖面高程与湖泊覆盖比例，细层按地形与湖面求交得到自然湖岸；
-            // 湖岸带用平滑权重过渡，避免粗格掩码在细精度下形成阶梯状岸线。
-            var t = Math.Clamp((coarse.LakeFraction - 0.01) / 0.34, 0.0, 1.0);
-            var gate = t * t * (3 - 2 * t);
-            var lakeDepth = Math.Max(0.0, coarse.WaterSurfaceElevationMeters - elevation) * gate;
-            if (lakeDepth > 0.05) depth = lakeDepth;
-        }
-        else if (coarse.WaterDepthMeters > 0.05)
-        {
-            // 河道：L0 给出河道水深，细层水面随局部地形起伏，保证河流在任意精度下连续不断。
-            depth = coarse.WaterDepthMeters;
-        }
-        var minimumDepth = Math.Min(0.25, definition.VoxelSizeMeters * 0.5);
-        if (depth < minimumDepth) depth = 0.0;
-        var surface = elevation + depth;
-        depth = Math.Max(0.0, surface - elevation);
-
-        // 流量只在陆地（含河槽）上有意义：海洋与湖泊静水格输出 0；单位与区域模拟格一致（m/yr 等效径流深度）。
+        var detailFactor = (1.0 - coarse.ChannelValleyInfluence) * (1.0 - Noise.SmoothStep(0.1, 0.5, coarse.LakeFraction));
+        var elevation = coarse.ElevationMeters + detail * weight * detailFactor;
+        var water = ResolveSurfaceWater(coarse, elevation, definition.VoxelSizeMeters,
+            definition.Settings.SeaLevelMeters);
         double flow = 0.0;
-        if (elevation > seaLevel && coarse.LakeFraction <= 0.01)
+        if (elevation > definition.Settings.SeaLevelMeters && coarse.LakeFraction <= 0.01)
         {
             var coarseArea = definition.Settings.CoarseCellSizeMeters * definition.Settings.CoarseCellSizeMeters;
             var simArea = definition.SimulationVoxelSizeMeters * definition.SimulationVoxelSizeMeters;
@@ -164,14 +187,41 @@ public sealed class RegionSampler
 
         var regionSlope = sample.Slope / definition.SimulationVoxelSizeMeters;
         var slope = regionSlope * weight + coarse.Slope * (1 - weight);
-        return sample with
+        var result = sample with
         {
             ElevationMeters = elevation,
-            WaterSurfaceElevationMeters = surface,
-            WaterDepthMeters = depth,
+            WaterSurfaceElevationMeters = water.Surface,
+            WaterDepthMeters = water.Depth,
             Flow = flow,
-            Slope = slope
+            Slope = slope,
+            ChannelDischargeMetersPerSecond = flow > 0 ? coarse.ChannelDischargeMetersPerSecond : 0,
+            ChannelWidthMeters = coarse.ChannelWidthMeters,
+            ChannelOrder = coarse.ChannelOrder,
+            SedimentDepositFraction = coarse.SedimentDepositFraction,
+            ProluviumFraction = coarse.ProluviumFraction
         };
+        return new SimulationNode(result, detail, weight);
+    }
+
+    private static (double Surface, double Depth) ResolveSurfaceWater(CoarseHydrologySample coarse,
+        double elevation, double voxelSize, double seaLevel)
+    {
+        if (elevation < seaLevel) return (seaLevel, Math.Max(0.0, seaLevel - elevation));
+        if (coarse.LakeFraction > 0.01)
+        {
+            var t = Math.Clamp((coarse.LakeFraction - 0.01) / 0.34, 0.0, 1.0);
+            var gate = t * t * (3.0 - 2.0 * t);
+            var lakeDepth = Math.Max(0.0, (coarse.WaterSurfaceElevationMeters - elevation) * gate);
+            var surface = elevation + lakeDepth;
+            return (surface, Math.Max(0.0, surface - elevation));
+        }
+
+        // 河道：水深不超过 L0 抛物线横断面水深，也不因局部低洼岸坡外溢成宽片假水；向水边平滑归零。
+        var riverDepth = coarse.ChannelDischargeMetersPerSecond > 1e-6
+            ? Math.Min(coarse.WaterDepthMeters, Math.Max(0.0, coarse.WaterSurfaceElevationMeters - elevation))
+            : 0.0;
+        var riverSurface = elevation + riverDepth;
+        return (riverSurface, Math.Max(0.0, riverSurface - elevation));
     }
 
     private static double Bilerp(double a, double b, double c, double d, double tx, double ty) =>

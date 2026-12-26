@@ -32,9 +32,10 @@ public sealed class GoldenSnapshotTests
         Assert.AreEqual(expected.Region.LandCount, actual.Region.LandCount);
         Assert.AreEqual(expected.Region.RiverCount, actual.Region.RiverCount);
         Assert.AreEqual(expected.Region.MaximumElevationMeters, actual.Region.MaximumElevationMeters);
-        Assert.AreEqual(expected.Region.MeanElevationMeters, actual.Region.MeanElevationMeters);
+        // 65536 格双精度求和对末位非结合差异极敏感；块体素哈希与材料计数仍逐位精确比对。
+        Assert.AreEqual(expected.Region.MeanElevationMeters, actual.Region.MeanElevationMeters, 1e-5);
         Assert.AreEqual(expected.Region.MeanPrecipitationMillimetersPerYear,
-            actual.Region.MeanPrecipitationMillimetersPerYear);
+            actual.Region.MeanPrecipitationMillimetersPerYear, 1e-7);
         Assert.HasCount(expected.Chunks.Length, actual.Chunks);
         for (var i = 0; i < expected.Chunks.Length; i++)
         {

@@ -20,18 +20,7 @@ internal sealed class WorldTileSolver : IDisposable
     private const double SuspendedFraction = 0.12;
     private const double CourantLimit = 0.45;
     private const double DiagonalLength = 1.4142135623730951;
-    // L0 河道：流量超过阈值的通道格刻蚀代表河槽（1 粗格宽），深度由曼宁关系给出。
-    private const double RiverDischargeThreshold = 600000.0;
-    private const double MinimumRiverDepthMeters = 1.0;
-    private const double MaximumRiverDepthMeters = 6.0;
-    private const double MinimumRiverWidthMeters = 4.0;
-    private const double MaximumRiverWidthMeters = 160.0;
-    // 形成河道的最小流量（m³/yr）；河宽/河深由曼宁关系与临界剪切给出，粗格上以 1 格宽代表河槽。
-    private const double MinimumChannelDischarge = 250000.0;
-    private const double MinimumChannelDepthMeters = 1.0;
-    private const double MaximumChannelDepthMeters = 6.0;
-    private const double MinimumChannelWidthMeters = 4.0;
-    private const double MaximumChannelWidthMeters = 160.0;
+    // 河槽中心线与宽深在 ChannelNetwork 中以连续解析横断面求解，查询时精确求值。
     private static readonly int[] DirectionX = [1, 1, 0, -1, -1, -1, 0, 1];
     private static readonly int[] DirectionY = [0, 1, 1, 1, 0, -1, -1, -1];
     private static readonly int[] NeighborX = [1, 0, -1, 0];
@@ -49,8 +38,8 @@ internal sealed class WorldTileSolver : IDisposable
         var settings = context.Definition.Settings;
         _cellSize = settings.CoarseCellSizeMeters;
         _cellsPerTile = (int)Math.Round(settings.CoarseTileSizeMeters / settings.CoarseCellSizeMeters);
-        // 边界带宽度取 1024 m 与瓦片 1/4 边长的较小值，确保细节在共享边界严格归零。
-        _taperBandMeters = Math.Min(1024.0, settings.CoarseTileSizeMeters * 0.25);
+        // 边界带宽度取 512 m（连续二次 C1 收敛），既保证共享边界严格一致，又避免长距离切断河流。
+        _taperBandMeters = Math.Min(512.0, settings.CoarseTileSizeMeters * 0.125);
         _cache = new TileCache<TileKey, CoarseTile>(settings.TileCacheBudgetBytes);
     }
 
@@ -77,9 +66,10 @@ internal sealed class WorldTileSolver : IDisposable
     }
 
     /// <summary>
-    /// 采样指定世界坐标的 L0 粗层水文与高程（填洼、D-∞ 汇流、湖泊与河槽刻蚀后的结果，粗格双线性插值）。
+    /// 采样指定世界坐标的 L0 粗层水文与高程：背景高程用 Catmull-Rom 插值，河道横断面按解析中心线精确求值，
+    /// 水面为独立的沿程单调水面（不再取未刻蚀地面），湖泊/海洋与河道静水/动水分区处理。
     /// </summary>
-    public CoarseHydrologySample SampleHydrology(double worldX, double worldY)
+    public CoarseHydrologySample SampleHydrology(double worldX, double worldY, double? footprintMeters = null)
     {
         var (tile, localX, localY, u, v) = Locate(worldX, worldY);
         var stride = _cellsPerTile + 1;
@@ -87,29 +77,100 @@ internal sealed class WorldTileSolver : IDisposable
         var i10 = index + 1;
         var i01 = index + stride;
         var i11 = i01 + 1;
-        var elevation = Bicubic(tile.Elevation, stride, localX, localY, u, v);
-        var surface = Bilerp(tile.WaterSurface, index, i10, i01, i11, u, v);
-        var depth = Math.Max(0, Bilerp(tile.WaterDepth, index, i10, i01, i11, u, v));
-        var flow = Math.Max(0, Bilerp(tile.Flow, index, i10, i01, i11, u, v));
-        var lakeFraction = Bilerp(tile.LakeMask, index, i10, i01, i11, u, v);
-        var directionX = Bilerp(tile.DirectionX, index, i10, i01, i11, u, v);
-        var directionY = Bilerp(tile.DirectionY, index, i10, i01, i11, u, v);
+        var ground = Bicubic(tile.Elevation, stride, localX, localY, u, v);
+        // 连续 C1 边界收敛权重：与网格节点 taper 在边界处同为 0，保证相邻瓦片共享边界极值一致。
+        var nodeX = localX + u;
+        var nodeY = localY + v;
+        var edgeMeters = Math.Min(Math.Min(nodeX, stride - 1 - nodeX), Math.Min(nodeY, stride - 1 - nodeY)) * _cellSize;
+        var taper = Noise.SmoothStep(0.0, _taperBandMeters, edgeMeters);
+
+        var footprint = footprintMeters ?? _cellSize * 0.5;
+        var channel = SampleChannelsMerged(tile, worldX, worldY, ground, footprint, stride, edgeMeters);
+
+        // 解析河槽不参与瓦片边界 taper：中心线跨边界连续延伸，水深由独立沿程水面与抛物线床面直接给出。
+        var elevation = ground - channel.CarveMeters;
+        var seaLevel = _context.Definition.Settings.SeaLevelMeters;
+        var lakeFraction = BilerpF(tile.LakeMask, index, i10, i01, i11, u, v);
+        var lakeSurface = Bilerp(tile.WaterSurface, index, i10, i01, i11, u, v);
+
+        double depth;
+        double surface;
+        if (elevation < seaLevel)
+        {
+            surface = seaLevel;
+            depth = seaLevel - elevation;
+        }
+        else if (lakeFraction > 0.01 && lakeSurface > elevation)
+        {
+            // 湖岸直接按平滑地形与统一湖面等高线求交，不再乘 32 m 掩码 gate（消除方形阶梯岸线）。
+            depth = lakeSurface - elevation;
+            surface = elevation + depth;
+        }
+        else if (channel.Found && channel.RiverWaterDepthMeters > 0.0)
+        {
+            // 河道水面直接采用平滑水力水面（横断面横向严格水平），水深由水面与刻蚀后平滑床面之差给出，
+            // 既满足 surface = elevation + depth 恒等式，又不在窄河外溢出幻影深水。
+            surface = channel.WaterSurfaceElevationMeters;
+            depth = Math.Max(0.0, surface - elevation);
+        }
+        else
+        {
+            depth = 0.0;
+            surface = elevation;
+        }
+        var isLake = lakeFraction > 0.5 && depth > 0.0 && lakeSurface > elevation;
+
+        var flow = Math.Max(0.0, BilerpF(tile.Flow, index, i10, i01, i11, u, v));
+        var directionX = BilerpF(tile.DirectionX, index, i10, i01, i11, u, v);
+        var directionY = BilerpF(tile.DirectionY, index, i10, i01, i11, u, v);
         var directionLength = Math.Sqrt(directionX * directionX + directionY * directionY);
         if (directionLength > 1e-9) { directionX /= directionLength; directionY /= directionLength; }
+        var channelDirWeight = channel.Influence;
+        if (channelDirWeight > 0.01)
+        {
+            directionX = Noise.Lerp(directionX, channel.DirectionX, channelDirWeight);
+            directionY = Noise.Lerp(directionY, channel.DirectionY, channelDirWeight);
+            directionLength = Math.Sqrt(directionX * directionX + directionY * directionY);
+            if (directionLength > 1e-9) { directionX /= directionLength; directionY /= directionLength; }
+        }
         var n00 = tile.Baseline[index];
         var n10 = tile.Baseline[i10];
         var n01 = tile.Baseline[i01];
         var n11 = tile.Baseline[i11];
         var gradX = Noise.Lerp(Noise.Lerp(n00.GradX, n10.GradX, u), Noise.Lerp(n01.GradX, n11.GradX, u), v);
         var gradY = Noise.Lerp(Noise.Lerp(n00.GradY, n10.GradY, u), Noise.Lerp(n01.GradY, n11.GradY, u), v);
+
+        // 冲积/洪积/三角洲网格沉积与河漫滩越岸沉积合并为连续覆盖权重与分选粒径。
+        var gridDeposit = BilerpF(tile.DepositFraction, index, i10, i01, i11, u, v) * taper;
+        var proluvium = BilerpF(tile.ProluviumFraction, index, i10, i01, i11, u, v) * taper;
+        var gridGrain = BilerpF(tile.DepositGrainMeters, index, i10, i01, i11, u, v);
+        var floodplain = channel.FloodplainWeight * taper * (lakeFraction <= 0.01 ? 1.0 : 0.0);
+        var depositFraction = Math.Clamp(Math.Max(gridDeposit, floodplain), 0.0, 1.0);
+        var channelBarWeight = Noise.SmoothStep(0.4, 0.9, channel.ChannelInfluence) * channel.Influence;
+        const double floodplainFineGrain = 0.00006; // 河漫滩粉砂—黏土
+        var barOrFineGrain = channel.Influence > 0.05
+            ? Noise.Lerp(floodplainFineGrain, channel.GrainSizeMeters, channelBarWeight)
+            : floodplainFineGrain;
+        var gridGrainWeight = Noise.SmoothStep(0.02, 0.35, gridDeposit);
+        var depositedGrain = Noise.Lerp(barOrFineGrain, gridGrain, gridGrainWeight);
+
         return new CoarseHydrologySample(elevation, Math.Max(surface, elevation), depth, flow, gradX, gradY)
         {
-            IsLake = tile.LakeMask[index] > 0.5,
+            IsLake = isLake,
             LakeFraction = lakeFraction,
             FlowDirectionX = directionX,
-            FlowDirectionY = directionY
+            FlowDirectionY = directionY,
+            ChannelInfluence = channel.ChannelInfluence,
+            ChannelValleyInfluence = channel.ValleyInfluence,
+            ChannelDischargeMetersPerSecond = channel.DischargeCubicMetersPerSecond,
+            ChannelWidthMeters = channel.WidthMeters,
+            ChannelOrder = channel.Influence > 0.2 ? channel.Order : 0,
+            SedimentDepositFraction = depositFraction,
+            ProluviumFraction = Math.Clamp(proluvium, 0.0, 1.0),
+            DepositedGrainSizeMeters = depositedGrain
         };
     }
+
 
     /// <summary>读取指定瓦片的 L0 水量收支（用于守恒测试与诊断）。</summary>
     public CoarseTileBalance GetBalance(int tileX, int tileY)
@@ -123,6 +184,37 @@ internal sealed class WorldTileSolver : IDisposable
     public void Clear() => _cache.Clear();
 
     public void Dispose() => _cache.Clear();
+
+    private ChannelSample SampleChannelsMerged(CoarseTile tile, double worldX, double worldY,
+        double ground, double footprint, int stride, double edgeMeters)
+    {
+        if (tile.Channels == null || edgeMeters >= 256.0)
+            return tile.Channels?.Sample(worldX, worldY, ground, footprint) ?? default;
+
+        var fields = new ChannelNetworkField?[4];
+        fields[0] = tile.Channels;
+        var fieldCount = 1;
+        var tileKeyX = tile.Key.TileX;
+        var tileKeyY = tile.Key.TileY;
+        var tileOriginX = ((double)tileKeyX * _cellsPerTile - _cellsPerTile / 2) * _cellSize;
+        var tileOriginY = ((double)tileKeyY * _cellsPerTile - _cellsPerTile / 2) * _cellSize;
+        var spanMeters = (stride - 1) * _cellSize;
+        var nearLeft = worldX - tileOriginX < 256.0;
+        var nearRight = tileOriginX + spanMeters - worldX < 256.0;
+        var nearBottom = worldY - tileOriginY < 256.0;
+        var nearTop = tileOriginY + spanMeters - worldY < 256.0;
+        var xSteps = nearLeft && nearRight ? new[] { -1, 0, 1 } : nearLeft ? new[] { -1, 0 } : nearRight ? new[] { 0, 1 } : new[] { 0 };
+        var ySteps = nearBottom && nearTop ? new[] { -1, 0, 1 } : nearBottom ? new[] { -1, 0 } : nearTop ? new[] { 0, 1 } : new[] { 0 };
+        foreach (var dx in xSteps)
+        foreach (var dy in ySteps)
+        {
+            if (dx == 0 && dy == 0) continue;
+            var neighbor = _cache.GetOrAdd(new TileKey(0, tileKeyX + dx, tileKeyY + dy),
+                key => SolveTile(key, CancellationToken.None), static t => t.SizeBytes);
+            if (neighbor.Channels != null && fieldCount < 4) fields[fieldCount++] = neighbor.Channels;
+        }
+        return ChannelNetworkField.SampleMerged(fields, fieldCount, worldX, worldY, ground, footprint);
+    }
 
     private (CoarseTile Tile, int LocalX, int LocalY, double U, double V) Locate(double worldX, double worldY)
     {
@@ -241,18 +333,22 @@ internal sealed class WorldTileSolver : IDisposable
             baseline[index] = new BaselineNode(elevation[index], gradX, gradY);
         }
 
-        // 1. 产流：降水扣除实际蒸发后形成径流（粗层不区分快速/基流，全部进入汇流）。
+        // 1. 产流：Budyko–Fu 长期水量平衡估算实际蒸散发（受降水与土壤供水限制，而非把潜在蒸发全额扣光），
+        // 剩余水量形成地表/壤中产流进入汇流。否则潜在蒸发略大于降水的湿润区会被错误算成全年零径流。
+        const double budykoOmega = 2.6;
         var precipVolume = 0.0;
         var evapLandVolume = 0.0;
         for (var i = 0; i < length; i++)
         {
             var precipMeters = Math.Max(0.0, precipitation[i]) * 0.001;
-            var evapMeters = Math.Max(0.0, evaporation[i]) * 0.001;
-            var actualEvap = Math.Min(evapMeters, precipMeters);
+            var petMeters = Math.Max(0.0, evaporation[i]) * 0.001;
             // 海洋格不产流：海面为基准水位，降水直接并入海洋，不进入陆面汇流与收支。
-            if (elevation[i] > seaLevel)
+            if (elevation[i] > seaLevel && precipMeters > 1e-6)
             {
-                runoff[i] = precipMeters - actualEvap;
+                var petOverP = petMeters / precipMeters;
+                var evaporativeIndex = 1.0 + petOverP - Math.Pow(1.0 + Math.Pow(petOverP, budykoOmega), 1.0 / budykoOmega);
+                var actualEvap = precipMeters * Math.Clamp(evaporativeIndex, 0.0, 1.0);
+                runoff[i] = Math.Max(0.0, precipMeters - actualEvap);
                 precipVolume += precipMeters * cellArea;
                 evapLandVolume += actualEvap * cellArea;
             }
@@ -297,8 +393,8 @@ internal sealed class WorldTileSolver : IDisposable
         });
 
         var steepestSlope = new double[length];
-        var directionX = new double[length];
-        var directionY = new double[length];
+        var directionX = new float[length];
+        var directionY = new float[length];
         for (var i = 0; i < length; i++)
         {
             if ((i & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
@@ -312,7 +408,7 @@ internal sealed class WorldTileSolver : IDisposable
                 var px = parent[cell] % stride - x;
                 var py = parent[cell] / stride - y;
                 var plen = Math.Sqrt(px * px + py * py);
-                if (plen > 0) { directionX[cell] = px / plen; directionY[cell] = py / plen; }
+                if (plen > 0) { directionX[cell] = (float)(px / plen); directionY[cell] = (float)(py / plen); }
                 continue;
             }
 
@@ -374,7 +470,7 @@ internal sealed class WorldTileSolver : IDisposable
                 var dx = ax * (1 - bestWeightB) + bx * bestWeightB;
                 var dy = ay * (1 - bestWeightB) + by * bestWeightB;
                 var dlen = Math.Sqrt(dx * dx + dy * dy);
-                if (dlen > 0) { directionX[cell] = dx / dlen; directionY[cell] = dy / dlen; }
+                if (dlen > 0) { directionX[cell] = (float)(dx / dlen); directionY[cell] = (float)(dy / dlen); }
                 var water = discharge[cell];
                 discharge[bestA] += water * (1 - bestWeightB);
                 discharge[bestB] += water * bestWeightB;
@@ -385,96 +481,45 @@ internal sealed class WorldTileSolver : IDisposable
                 var px = parent[cell] % stride - x;
                 var py = parent[cell] / stride - y;
                 var plen = Math.Sqrt(px * px + py * py);
-                if (plen > 0) { directionX[cell] = px / plen; directionY[cell] = py / plen; }
+                if (plen > 0) { directionX[cell] = (float)(px / plen); directionY[cell] = (float)(py / plen); }
             }
         }
 
-        // 5. 河槽刻蚀：滞回阈值得到连通河道掩码（高流量为种子，低流量连通扩展，避免 D-∞ 分流造成的断点），
-        // 在河道格刻蚀代表河槽（粗格上 1 格宽，大流量向邻格扩散加宽），深度由曼宁关系给出。
-        var carve = new double[length];
-        var roughness = HydrologyPhysics.DefaultManningRoughness;
-        var channelMask = new bool[length];
+        // 5. 边界收敛权重、岩石圈挠曲均衡与河道前的背景地面（河槽改由解析中心线在查询时精确刻蚀）。
+        var bandCells = Math.Max(1, Math.Min(_cellsPerTile / 4, (int)Math.Round(_taperBandMeters / spacing)));
+        var taper = new double[length];
+        for (var y = 0; y < stride; y++)
+        for (var x = 0; x < stride; x++)
         {
-            var high = 1500000.0;
-            var low = 350000.0;
-            var queue = new Queue<int>();
+            var distance = Math.Min(Math.Min(x, stride - 1 - x), Math.Min(y, stride - 1 - y));
+            taper[x + y * stride] = Noise.SmoothStep(0.0, bandCells, distance);
+        }
+
+        var deflectionArray = new double[length];
+        if (settings.IsostasyEnabled)
+        {
+            var load = new double[length];
+            var restoring = new double[length];
+            var crustDensity = settings.CrustDensityKgPerCubicMeter;
+            var mantleDensity = settings.MantleDensityKgPerCubicMeter;
             for (var i = 0; i < length; i++)
             {
-                if (discharge[i] >= high && elevation[i] >= seaLevel && lakeLabels[i] == 0)
-                {
-                    channelMask[i] = true;
-                    queue.Enqueue(i);
-                }
+                var baseElevation = baselineElevation[i] + (elevation[i] - baselineElevation[i]) * taper[i];
+                var surfaceChange = baseElevation - baselineElevation[i];
+                load[i] = crustDensity * IsostasyPhysics.Gravity * surfaceChange;
+                var infill = baseElevation < seaLevel ? IsostasyPhysics.WaterDensity : 0;
+                restoring[i] = (mantleDensity - infill) * IsostasyPhysics.Gravity;
             }
-            while (queue.Count > 0)
-            {
-                var cell = queue.Dequeue();
-                var cx = cell % stride;
-                var cy = cell / stride;
-                for (var d = 0; d < 8; d++)
-                {
-                    var nx = cx + DirectionX[d];
-                    var ny = cy + DirectionY[d];
-                    if ((uint)nx >= (uint)stride || (uint)ny >= (uint)stride) continue;
-                    var next = nx + ny * stride;
-                    if (channelMask[next] || discharge[next] < low) continue;
-                    if (elevation[next] < seaLevel || lakeLabels[next] > 0) continue;
-                    channelMask[next] = true;
-                    queue.Enqueue(next);
-                }
-            }
-        }
-        for (var cell = 0; cell < length; cell++)
-        {
-            if ((cell & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
-            if (!channelMask[cell]) continue;
-            var q = discharge[cell];
-            var slope = steepestSlope[cell];
-            if (slope <= 1e-5) continue;
-            var qSeconds = q / HydrologyPhysics.SecondsPerYear;
-            var width = Math.Clamp(8.0 * Math.Sqrt(qSeconds), MinimumRiverWidthMeters, MaximumRiverWidthMeters);
-            var manningDepth = Math.Pow(qSeconds * roughness / (Math.Max(width, 1.0) * Math.Sqrt(slope)), 0.6);
-            var depth = Math.Clamp(Math.Max(manningDepth, MinimumRiverDepthMeters), MinimumRiverDepthMeters,
-                MaximumRiverDepthMeters);
-            var radiusCells = Math.Max(0.5, width * 0.5 / spacing + 0.5);
-            var reach = (int)Math.Ceiling(radiusCells) + 1;
-            var x = cell % stride;
-            var y = cell / stride;
-            for (var dy = -reach; dy <= reach; dy++)
-            {
-                var ny = y + dy;
-                if ((uint)ny >= (uint)stride) continue;
-                for (var dx = -reach; dx <= reach; dx++)
-                {
-                    var nx = x + dx;
-                    if ((uint)nx >= (uint)stride) continue;
-                    var distanceCells = Math.Sqrt(dx * dx + dy * dy);
-                    var weight = Noise.SmoothStep(radiusCells + 0.35, radiusCells - 0.35, distanceCells);
-                    if (weight <= 0.001) continue;
-                    var amount = depth * weight;
-                    var target = nx + ny * stride;
-                    if (amount > carve[target]) carve[target] = amount;
-                }
-            }
+            var rigidity = IsostasyPhysics.FlexuralRigidity(IsostasyPhysics.YoungsModulusPascals,
+                IsostasyPhysics.PoissonRatio, settings.IsostasyElasticThicknessMeters);
+            deflectionArray = IsostasyPhysics.SolveFlexural(load, stride, spacing, rigidity, restoring, 2);
         }
 
-        // 河道深度做两遍 3×3 平滑，圆化粗格折角并使河岸过渡自然。
-        for (var pass = 0; pass < 2; pass++)
+        var backgroundGround = new double[length];
+        for (var i = 0; i < length; i++)
         {
-            var smoothed = new double[length];
-            for (var y = 0; y < stride; y++)
-            for (var x = 0; x < stride; x++)
-            {
-                var i = x + y * stride;
-                if (x == 0 || y == 0 || x == stride - 1 || y == stride - 1)
-                {
-                    smoothed[i] = carve[i];
-                    continue;
-                }
-                smoothed[i] = 0.75 * carve[i] + 0.0625 * (carve[i - 1] + carve[i + 1] +
-                                                          carve[i - stride] + carve[i + stride]);
-            }
-            carve = smoothed;
+            var baseElevation = baselineElevation[i] + (elevation[i] - baselineElevation[i]) * taper[i];
+            backgroundGround[i] = baseElevation - deflectionArray[i] * taper[i];
         }
 
         // 6. 湖泊水位按整个湖统一演化：每个连通湖用出口总入流、平均水深与总面积求统一水位变化，
@@ -511,88 +556,69 @@ internal sealed class WorldTileSolver : IDisposable
             }
         }
 
-        // 7. 汇总各格水位、水深、流量与湖泊收支，并在瓦片边界带内把非局部细节收敛到解析基线。
+        // 7. 河网树分级、冲积扇/三角洲泥沙沉积与物理河曲中心线；再汇总湖泊水位、地表流量与收支。
+        var channelResult = ChannelNetworkBuilder.Build(backgroundGround, filled, runoff, hardness, taper,
+            lakeLabels, parent, order, stride, spacing, originX, originY, seaLevel, settings.GeologicalTimeYears,
+            settings.Seed, cancellationToken);
+
         var waterSurface = new double[length];
-        var waterDepth = new double[length];
-        var flow = new double[length];
+        var flow = new float[length];
         var routedOutflow = 0.0;
         var lakeEvapVolume = 0.0;
         var storageChangeVolume = 0.0;
-        var bandCells = Math.Max(1, Math.Min(_cellsPerTile / 4, (int)Math.Round(_taperBandMeters / spacing)));
 
-        // 岩石圈挠曲均衡：在整块 L0 瓦片上组装载荷与回复刚度，调用 FFT 挠曲求解（挠曲特征长度小于瓦片尺度时
-        // 产生真实挠曲扩散，否则退化为局部 Airy 均衡），再在边界带内随细节一起收敛到 0。
-        var deflectionArray = new double[length];
-        if (settings.IsostasyEnabled)
+        var lakeLevels = new double[lakeCount + 1];
+        var lakeLevelFound = new bool[lakeCount + 1];
+        for (var local = 0; local < length; local++)
         {
-            var load = new double[length];
-            var restoring = new double[length];
-            var crustDensity = settings.CrustDensityKgPerCubicMeter;
-            var mantleDensity = settings.MantleDensityKgPerCubicMeter;
-            for (var y = 0; y < stride; y++)
-            for (var x = 0; x < stride; x++)
+            var label = lakeLabels[local];
+            if (label == 0 || lakeLevelFound[label]) continue;
+            lakeLevelFound[label] = true;
+            lakeLevels[label] = filled[local] + Math.Min(0.0, lakeLevelChange[label]);
+        }
+
+        // 湖面高程数组在湖格上取统一湖面，并向外延拓 3 格：双线性插值在湖内部恒为同一湖面，绝不混入岸坡地面高程。
+        var lakeSurfaceNodes = new double[length];
+        var hasLakeLevel = new bool[length];
+        for (var local = 0; local < length; local++)
+        {
+            var label = lakeLabels[local];
+            if (label > 0)
+            {
+                lakeSurfaceNodes[local] = lakeLevels[label];
+                hasLakeLevel[local] = true;
+            }
+        }
+        for (var ring = 0; ring < 3; ring++)
+        {
+            var added = new List<(int Index, double Level)>();
+            for (var y = 1; y < stride - 1; y++)
+            for (var x = 1; x < stride - 1; x++)
             {
                 var local = x + y * stride;
-                var distance = Math.Min(Math.Min(x, stride - 1 - x), Math.Min(y, stride - 1 - y));
-                var t = Math.Clamp(distance / (double)bandCells, 0, 1);
-                var taper = t * t * (3 - 2 * t);
-                var baseElevation = baselineElevation[local] + (elevation[local] - baselineElevation[local]) * taper;
-                var carved = baseElevation - carve[local] * taper;
-                var surfaceChange = carved - baselineElevation[local];
-                load[local] = crustDensity * IsostasyPhysics.Gravity * surfaceChange;
-                var infill = carved < seaLevel ? IsostasyPhysics.WaterDensity : 0;
-                restoring[local] = (mantleDensity - infill) * IsostasyPhysics.Gravity;
+                if (hasLakeLevel[local]) continue;
+                if (hasLakeLevel[local - 1]) added.Add((local, lakeSurfaceNodes[local - 1]));
+                else if (hasLakeLevel[local + 1]) added.Add((local, lakeSurfaceNodes[local + 1]));
+                else if (hasLakeLevel[local - stride]) added.Add((local, lakeSurfaceNodes[local - stride]));
+                else if (hasLakeLevel[local + stride]) added.Add((local, lakeSurfaceNodes[local + stride]));
             }
-            var rigidity = IsostasyPhysics.FlexuralRigidity(IsostasyPhysics.YoungsModulusPascals,
-                IsostasyPhysics.PoissonRatio, settings.IsostasyElasticThicknessMeters);
-            deflectionArray = IsostasyPhysics.SolveFlexural(load, stride, spacing, rigidity, restoring, 2);
+            foreach (var (index, level) in added)
+            {
+                lakeSurfaceNodes[index] = level;
+                hasLakeLevel[index] = true;
+            }
         }
 
         for (var y = 0; y < stride; y++)
         for (var x = 0; x < stride; x++)
         {
             var local = x + y * stride;
-            var distance = Math.Min(Math.Min(x, stride - 1 - x), Math.Min(y, stride - 1 - y));
-            var t = Math.Clamp(distance / (double)bandCells, 0, 1);
-            var taper = t * t * (3 - 2 * t);
-            // 侵蚀增量同样在边界带内收敛到解析基线，保证相邻瓦片共享边界节点高程一致。
-            var baseElevation = baselineElevation[local] + (elevation[local] - baselineElevation[local]) * taper;
-
-            var sink = steepestSlope[local] <= 0 && parent[local] < 0;
-            if (sink) routedOutflow += discharge[local];
-
-            // 均衡挠曲与河槽刻蚀在边界带内随细节一起归零。
-            var riverDepth = carve[local] * taper;
-            var carved = baseElevation - riverDepth - deflectionArray[local] * taper;
-            var lakeLabel = lakeLabels[local];
-            var isLake = lakeLabel > 0;
-            var surface = carved;
-            var depth = 0.0;
-            if (baseElevation < seaLevel)
-            {
-                surface = Math.Max(carved, seaLevel);
-                depth = Math.Max(0.0, surface - carved);
-            }
-            else if (isLake)
-            {
-                // 湖泊水位按连通湖统一演化，不参与边界带淡出（瓦片边界节点为开放出口不会成为湖格）。
-                var lakeDepth = Math.Max(0.0, filled[local] - carved);
-                if (lakeLevelChange[lakeLabel] < 0)
-                    lakeDepth = Math.Max(0.0, lakeDepth + lakeLevelChange[lakeLabel]);
-                surface = carved + lakeDepth;
-                depth = lakeDepth;
-            }
-            else if (riverDepth > 0.05)
-            {
-                depth = riverDepth;
-                surface = carved + riverDepth;
-            }
-
-            var localFlow = runoff[local] + (discharge[local] / cellArea - runoff[local]) * taper;
-            elevation[local] = carved;
-            waterSurface[local] = Math.Max(surface, carved);
-            waterDepth[local] = depth;
-            flow[local] = Math.Max(0.0, localFlow);
+            if (steepestSlope[local] <= 0 && parent[local] < 0) routedOutflow += discharge[local];
+            var ground = channelResult.GroundElevation[local];
+            var localFlow = runoff[local] + (channelResult.StreamDischargeCubicMetersPerYear[local] / cellArea - runoff[local]) * taper[local];
+            elevation[local] = ground;
+            waterSurface[local] = hasLakeLevel[local] ? lakeSurfaceNodes[local] : ground;
+            flow[local] = (float)Math.Max(0.0, localFlow);
         }
 
         if (lakeCount > 0)
@@ -632,9 +658,11 @@ internal sealed class WorldTileSolver : IDisposable
             ExportedSedimentCubicMeters = erosionBalance.Exported,
             SuspendedSedimentCubicMeters = erosionBalance.Suspended
         };
-        var lakeMask = new double[length];
-        for (var i = 0; i < length; i++) lakeMask[i] = lakeLabels[i] > 0 ? 1.0 : 0.0;
-        return new CoarseTile(key, baseline, elevation, waterSurface, waterDepth, flow, lakeMask, directionX, directionY, balance, length);
+        var lakeMask = new float[length];
+        for (var i = 0; i < length; i++) lakeMask[i] = lakeLabels[i] > 0 ? 1f : 0f;
+        return new CoarseTile(key, baseline, elevation, waterSurface, flow, lakeMask, directionX, directionY,
+            channelResult.DepositFraction, channelResult.ProluviumFraction, channelResult.DepositGrainMeters,
+            channelResult.Channels, balance, length);
     }
 
     private static (double Eroded, double Deposited, double Exported, double Suspended) ApplyCoarseErosion(
@@ -896,6 +924,9 @@ internal sealed class WorldTileSolver : IDisposable
         return (-0.5 * t3 + t2 - 0.5 * t, 1.5 * t3 - 2.5 * t2 + 1, -1.5 * t3 + 2 * t2 + 0.5 * t, 0.5 * t3 - 0.5 * t2);
     }
 
+    private static double BilerpF(float[] values, int i00, int i10, int i01, int i11, double u, double v) =>
+        Noise.Lerp(Noise.Lerp(values[i00], values[i10], u), Noise.Lerp(values[i01], values[i11], u), v);
+
     private static double Bilerp(double[] values, int i00, int i10, int i01, int i11, double u, double v) =>
         Noise.Lerp(Noise.Lerp(values[i00], values[i10], u), Noise.Lerp(values[i01], values[i11], u), v);
 
@@ -985,32 +1016,39 @@ internal sealed class WorldTileSolver : IDisposable
     private sealed class CoarseTile
     {
         public CoarseTile(TileKey key, BaselineNode[] baseline, double[] elevation, double[] waterSurface,
-            double[] waterDepth, double[] flow, double[] lakeMask, double[] directionX, double[] directionY,
+            float[] flow, float[] lakeMask, float[] directionX, float[] directionY,
+            float[] depositFraction, float[] proluviumFraction, float[] depositGrain, ChannelNetworkField? channels,
             CoarseTileBalance balance, int length)
         {
             Key = key;
             Baseline = baseline;
             Elevation = elevation;
             WaterSurface = waterSurface;
-            WaterDepth = waterDepth;
             Flow = flow;
             LakeMask = lakeMask;
             DirectionX = directionX;
             DirectionY = directionY;
+            DepositFraction = depositFraction;
+            ProluviumFraction = proluviumFraction;
+            DepositGrainMeters = depositGrain;
+            Channels = channels;
             Balance = balance;
-            // 7 个 double 数组（高程/水面/水深/流量/湖泊掩码/流向 X/Y）+ 基线节点（3 double）+ 控制字段的保守估算。
-            SizeBytes = (long)length * (7 * 8 + 24) + 512;
+            // 7 个 double 数组 + 基线节点（3 double）+ 3 个 float 沉积数组 + 解析河道段索引。
+            SizeBytes = (long)length * (5 * 8 + 7 * 4) + (channels?.SizeBytes ?? 0) + 512;
         }
 
         public TileKey Key { get; }
         public BaselineNode[] Baseline { get; }
         public double[] Elevation { get; }
         public double[] WaterSurface { get; }
-        public double[] WaterDepth { get; }
-        public double[] Flow { get; }
-        public double[] LakeMask { get; }
-        public double[] DirectionX { get; }
-        public double[] DirectionY { get; }
+        public float[] Flow { get; }
+        public float[] LakeMask { get; }
+        public float[] DirectionX { get; }
+        public float[] DirectionY { get; }
+        public float[] DepositFraction { get; }
+        public float[] ProluviumFraction { get; }
+        public float[] DepositGrainMeters { get; }
+        public ChannelNetworkField? Channels { get; }
         public CoarseTileBalance Balance { get; }
         public long SizeBytes { get; }
     }

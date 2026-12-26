@@ -47,6 +47,30 @@ public readonly record struct CoarseHydrologySample(
     /// <summary>L0 汇流方向（单位向量，指向下游）；无流动时为 0。</summary>
     public double FlowDirectionY { get; init; }
 
+    /// <summary>河道横断面内的河道影响权重（0..1），在河槽内为 1、向河岸平滑收敛到 0。</summary>
+    public double ChannelInfluence { get; init; }
+
+    /// <summary>宽谷过渡带的河道影响权重（0..1，30–60 m 尺度平滑衰减），用于区域地形增量的自然谷坡过渡。</summary>
+    public double ChannelValleyInfluence { get; init; }
+
+    /// <summary>河道满槽断面流量（m³/s），非河道格为 0；随流域汇流与 Strahler 分级向下游增长。</summary>
+    public double ChannelDischargeMetersPerSecond { get; init; }
+
+    /// <summary>满槽河宽（米），非河道格为 0。</summary>
+    public double ChannelWidthMeters { get; init; }
+
+    /// <summary>Strahler 河道分级（河源为 1，同等级汇合升一级），非河道格为 0。</summary>
+    public int ChannelOrder { get; init; }
+
+    /// <summary>冲积、洪积或三角洲沉积物覆盖权重（0..1），由沉积厚度与超河漫滩高度连续给出。</summary>
+    public double SedimentDepositFraction { get; init; }
+
+    /// <summary>洪积粗粒组分占比（0..1），在冲积扇近端等高能量沉积区较大。</summary>
+    public double ProluviumFraction { get; init; }
+
+    /// <summary>分选后沉积物中值粒径 D50（米），用于河漫滩、冲积扇与三角洲材料区分。</summary>
+    public double DepositedGrainSizeMeters { get; init; }
+
     /// <summary>解析宏观坡度（梯度模长）。</summary>
     public double Slope => Math.Sqrt(GradX * GradX + GradY * GradY);
 }

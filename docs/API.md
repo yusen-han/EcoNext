@@ -88,7 +88,7 @@ public static TerrainWorld Create(
 | `SampleMacroTerrain(x, y)` | `MacroTerrainSample` |
 | `SampleMacroWithGradient(x, y)` | `MacroGradient`（高程 + 解析梯度 `GradX/GradY`） |
 | `SampleCoarseBaseline(x, y)` | `MacroGradient`（L0 解析基线瓦片，粗格双线性插值；任意坐标可按需查询） |
-| `SampleCoarseHydrology(x, y)` | `CoarseHydrologySample`（L0 填洼/D-∞ 汇流/湖泊/河槽刻蚀后的高程、水面、水深、流量；含 `IsLake`、`Slope`） |
+| `SampleCoarseHydrology(x, y)` / `SampleCoarseHydrology(x, y, footprintMeters)` | `CoarseHydrologySample`（L0 解析河槽/湖泊/海洋连续高程、水面、水深、流量；含 `IsLake`、`LakeFraction`、`ChannelInfluence`、`ChannelDischargeMetersPerSecond`（满槽 Q m³/s）、`ChannelWidthMeters`（满槽河宽 m）、`ChannelOrder`（Strahler 级，非河道 0）、`SedimentDepositFraction`、`ProluviumFraction`、`DepositedGrainSizeMeters`；`footprintMeters` 为像素低通足迹宽度） |
 | `GetCoarseTileBalance(tileX, tileY)` | `CoarseTileBalance`（L0 瓦片水量收支，用于守恒校验） |
 | `CachedCoarseTileCount` / `CachedCoarseTileBytes` | 内存瓦片缓存诊断计数 |
 | `SampleTectonics(x, y)` | `TectonicSample` |
@@ -100,19 +100,19 @@ public static TerrainWorld Create(
 
 - `MacroGradient(double Elevation, double GradX, double GradY)`：宏观高程与解析梯度，提供 `Slope`、`DownhillX/Y`。
 - `TileKey(int Level, int TileX, int TileY)`：分层瓦片纯函数键。
-- `CoarseHydrologySample`、`CoarseTileBalance`：L0 粗层采样与瓦片收支；`CoarseTileBalance` 含水量收支及 `Eroded/Deposited/ExportedSediment/SuspendedSedimentCubicMeters`、`SedimentBalanceResidual`。
+- `CoarseHydrologySample` 的 `Flow` 为 L0 单向下游树汇流比径流（m/yr），沿 `receiver` 单调不减；海洋/湖泊静水区对外 `RegionSample.Flow = 0`。`CoarseTileBalance`：L0 粗层瓦片收支；`CoarseTileBalance` 含水量收支及 `Eroded/Deposited/ExportedSediment/SuspendedSedimentCubicMeters`、`SedimentBalanceResidual`。
 - `TerrainNoise.Simplex2WithGradient / Fbm2WithGradient / Ridged2WithGradient`：噪声值及其解析梯度。
 
 ### RegionSampler
 
 - `RegionSample Sample(long globalSampleX, long globalSampleY)`：按原始输出采样坐标读取，并映射到独立模拟网格。
-- `RegionSample Sample(double globalSampleX, double globalSampleY)`：换算到模拟网格后双线性插值，`Slope` 为无量纲坡度。
+- `RegionSample Sample(double globalSampleX, double globalSampleY)`：区域场按模拟网格双线性插值，同时在精确世界坐标（`globalSample * VoxelSizeMeters`）应用 L0 解析河槽与像素足迹（取输出体素尺寸）平滑水面，恒等 `WaterDepth = WaterSurface − Elevation`。
 
 ### RegionSample 字段
 
 `ElevationMeters`、`WaterSurfaceElevationMeters`、`WaterDepthMeters`、`Flow`、`Slope`、`RockHardness`、`RockSolubility`、`TalusAngleDegrees`、`StratigraphicCoordinate`、`BedrockMaterialId`、`SedimentGrainSizeMeters`、`PrecipitationMillimetersPerYear`、`TemperatureCelsius`；以及 init 属性 `GlacierIceThicknessMeters`、`VolcanicThicknessMeters`、`EvaporationMillimetersPerYear`、`Permeability`、`WaterTableElevationMeters`、`InfiltrationMillimetersPerYear`（mm/yr 水当量）、`WindDepositMeters`、`FractureDensity`、`BurialTemperatureCelsius`、`ThermalMaturity`、`CrustalRootThicknessMeters`、`IsostaticAdjustmentMeters`（向下为正的挠曲量）。
 
-`RegionSample` 的 init 属性另含：`FractureDensity`、`BurialTemperatureCelsius`、`ThermalMaturity`、`CrustalRootThicknessMeters`、`IsostaticAdjustmentMeters`、`SoilMoisture`、`SoilOrganicMatterKgPerSquareMeter`、`SoilSalinityDecisiemensPerMeter`、`WeatheringIndex`，以及环境场字段：`SoilDepthMeters`、`SandFraction`、`SiltFraction`、`ClayFraction`、`BulkDensityKgPerCubicMeter`、`SoilPh`、`CationExchangeCapacityCmolPerKilogram`、`TotalNitrogenGramsPerKilogram`、`AvailablePhosphorusMilligramsPerKilogram`、`AvailablePotassiumMilligramsPerKilogram`、`WiltingPoint`、`FieldCapacity`、`SaturationMoisture`、`WaterTableDepthMeters`、`DrainageIndex`、`NearSurfaceTemperatureCelsius`、`GrowingDegreeDays`、`FrostFreeDays`、`MinimumTemperatureCelsius`、`SolarIllumination`、`WindSpeedMetersPerSecond`、`WindExposure`、`SurfaceStability`、`SaltInputRate`、`SaltLeachingRate`、`SaltStorageChangeRate`。
+`RegionSample` 的 init 属性另含：`FractureDensity`、`BurialTemperatureCelsius`、`ThermalMaturity`、`CrustalRootThicknessMeters`、`IsostaticAdjustmentMeters`、`SoilMoisture`、`SoilOrganicMatterKgPerSquareMeter`、`SoilSalinityDecisiemensPerMeter`、`WeatheringIndex`，以及环境场字段：`SoilDepthMeters`、`SandFraction`、`SiltFraction`、`ClayFraction`、`BulkDensityKgPerCubicMeter`、`SoilPh`、`CationExchangeCapacityCmolPerKilogram`、`TotalNitrogenGramsPerKilogram`、`AvailablePhosphorusMilligramsPerKilogram`、`AvailablePotassiumMilligramsPerKilogram`、`WiltingPoint`、`FieldCapacity`、`SaturationMoisture`、`WaterTableDepthMeters`、`DrainageIndex`、`NearSurfaceTemperatureCelsius`、`GrowingDegreeDays`、`FrostFreeDays`、`MinimumTemperatureCelsius`、`SolarIllumination`、`WindSpeedMetersPerSecond`、`WindExposure`、`SurfaceStability`、`SaltInputRate`、`SaltLeachingRate`、`SaltStorageChangeRate`，以及河道与沉积字段 `ChannelDischargeMetersPerSecond`（满槽流量 m³/s）、`ChannelWidthMeters`（满槽河宽 m）、`ChannelOrder`（Strahler 级）、`SedimentDepositFraction`（0..1）、`ProluviumFraction`（0..1）。
 
 `RegionGrid` 另暴露诊断标量：火山质量收支（`MagmaSuppliedCubicMeters` 等 6 项）；滑坡 `LandslideErodedCubicMeters` / `LandslideDepositedCubicMeters`；海岸 `CoastalErodedCubicMeters` / `CoastalDepositedCubicMeters` / `CoastalExportedCubicMeters`；冰川 `GlacierAccumulationCubicMeters` / `GlacierAblationCubicMeters` / `GlacierCalvedCubicMeters` / `GlacierIceVolumeCubicMeters`；沙尘 `DustEmittedKilograms` / `DustDepositedKilograms`；水量收支 `HydrologyPrecipitationCubicMetersPerYear`、`HydrologyMeltCubicMetersPerYear`、`HydrologyBoundaryInflowCubicMetersPerYear`、`HydrologyEvaporationCubicMetersPerYear`、`HydrologyInfiltrationCubicMetersPerYear`、`HydrologyOutflowCubicMetersPerYear`、`HydrologyStorageChangeCubicMetersPerYear`；河曲 `MeanderErodedCubicMeters`、`MeanderDepositedCubicMeters`、`MeanderCutoffCount`。`RegionScaleContext` 另含 `CouplingRound` / `CouplingRounds`。
 
@@ -294,6 +294,7 @@ var pipeline = TerrainPipelineBuilder.CreateDefault()
 - `Build()` 校验重复 ID、字段冲突、缺失依赖与循环依赖；错误以 `InvalidOperationException`/`ArgumentException` 抛出。
 - `TerrainPipeline` 属性：各模型引用、`MaterialPalette`、`WorldScaleProcesses`、`RegionScaleProcesses`、`VoxelScaleProcesses`、`Contracts`、`Fingerprint`。
 - `TerrainNoise`：公开确定性噪声入口（`Simplex2/3`、`Fbm2/3`、`Ridged2`）及 SIMD 批量入口（`Simplex2Batch`、`Simplex3Batch`、`Fbm2Batch`、`Fbm3Batch`、`Ridged2Batch`，结果与标量逐位一致）。
+- `HydrologyPhysics.SettlingVelocityMetersPerSecond(grainDiameterMeters)`：颗粒在水中沉降速度（m/s，Schiller–Naumann 阻力修正 Stokes 律）；`HydrologyPhysics.MeanderDominantWavelengthMeters(channelWidthMeters)`：河曲主导波长 λ* ≈ 10.88·W。
 - `HydrologyPhysics.NormalDepthMetersBatch(discharges, widthMeters, roughness, slopes, maximumDepthMeters, results)`：批量正常水深（AVX2 四路并行二分法，非 AVX2 回退标量）。
 - `EcoNext.Environment`：`EnvironmentSample`（统一环境因子向量）、`EnvironmentPhysics`（连续公式：`SoilTexture`、`BulkDensityKgPerCubicMeter`、`Porosity`、`WaterRetention`、`SoilPh`、`CationExchangeCapacity`、`TotalNitrogen`、`AvailablePhosphorus`、`AvailablePotassium`、`SoilDepthMeters`、`DrainageIndex`、`SaltBudget`、`SalinityFromBudget`、`NitrogenBudget`、`NearSurfaceTemperature`、`GrowingDegreeDays`、`SeasonalAmplitude`、`MinimumTemperature`、`FrostFreeDays`、`SolarIllumination`、`WindExposure`、`SurfaceStability`）、`EcoCellGrid`（`CellSizeMeters`、`WorldToCellX/Y`、`CellCenterWorldX/Y`、`SampleCell`）。
 - `EcoNext.Serialization`：`TerrainSnapshot`（`Write`/`Read`/`ImportInto`）与 `CaptureSnapshotAsync` 版本化区块快照二进制。

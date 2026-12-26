@@ -269,6 +269,36 @@ public static class HydrologyPhysics
     }
 
     /// <summary>
+    /// 颗粒在水中（20°C 清水，μ≈1.002×10⁻³ Pa·s）的沉降速度（m/s）：
+    /// 细颗粒用 Stokes 定律 w = (ρs−ρw)g·d²/(18μ)，粗颗粒按雷诺数修正湍流阻力 w = √(4gd(ρs−ρw)/(3C_dρ))，
+    /// 使粒径与沉降速度保持单调物理关系，用于三角洲/湖相泥沙分选。
+    /// </summary>
+    public static double SettlingVelocityMetersPerSecond(double grainDiameterMeters)
+    {
+        var d = Math.Max(1e-7, grainDiameterMeters);
+        const double rhoS = 2650.0;
+        const double rhoW = 1000.0;
+        const double viscosity = 1.002e-3;
+        var stokes = (rhoS - rhoW) * Gravity * d * d / (18.0 * viscosity);
+        // Schiller-Naumann 阻力系数关联式：C_d = 24/Re·(1 + 0.15·Re^0.687)，先由 Stokes 估算 Re 并迭代修正。
+        var reynolds = rhoW * stokes * d / viscosity;
+        for (var iteration = 0; iteration < 6; iteration++)
+        {
+            var r = Math.Max(1e-6, reynolds);
+            var cd = 24.0 / r * (1 + 0.15 * Math.Pow(r, 0.687));
+            var velocity = Math.Sqrt(4.0 * Gravity * d * (rhoS - rhoW) / (3.0 * cd * rhoW));
+            reynolds = rhoW * velocity * d / viscosity;
+        }
+        var rFinal = Math.Max(1e-6, reynolds);
+        var cdFinal = 24.0 / rFinal * (1 + 0.15 * Math.Pow(rFinal, 0.687));
+        return Math.Sqrt(4.0 * Gravity * d * (rhoS - rhoW) / (3.0 * cdFinal * rhoW));
+    }
+
+    /// <summary>河曲最快增长波长 λ* = 2π√(2B/A) ≈ 10.88·W（B = 1.5·A·W²，见 MeanderPhysics）。</summary>
+    public static double MeanderDominantWavelengthMeters(double channelWidthMeters) =>
+        2.0 * Math.PI * Math.Sqrt(3.0) * Math.Max(0.0, channelWidthMeters);
+
+    /// <summary>
     /// 湖泊年水位变化（米）：净入流体积与湖面蒸发体积之差除以湖面面积，受当前水深约束。
     /// 返回值 &gt; 0 表示水位上升，&lt; 0 表示下降；蒸发超过入流时湖泊趋于干涸。
     /// </summary>

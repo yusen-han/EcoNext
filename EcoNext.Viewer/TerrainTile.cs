@@ -179,7 +179,7 @@ public static class TerrainTileBuilder
             // 地表水以连续的水深/水面场为准（而非体素流体计数）：粗精度世界水深不足一个体素时，
             // 体素列里可能没有水层格心，直接用连续场着色可避免湖泊/河流呈现点阵或斜线斑。
             var surfaceSample = columnSamples[column];
-            if (surfaceSample.WaterDepthMeters > 0.05)
+            if (surfaceSample.WaterDepthMeters > 0.03)
             {
                 topIds[column] = surfaceSample.ElevationMeters > settings.SeaLevelMeters
                     ? VoxelMaterials.FreshWater
@@ -218,9 +218,8 @@ public static class TerrainTileBuilder
         for (var x = 0; x < size; x++)
         {
             var column = x + y * size;
-            if (columnSamples[column].WaterDepthMeters > 0.05) continue;
             var groundId = groundTopIds[column] != 0 ? groundTopIds[column] : topIds[column];
-            if (groundId == 0) continue;
+            if (groundId == 0 || fluid[groundId]) groundId = VoxelMaterials.Soil;
             var materialColor = MaterialColor(groundId);
             var sample = columnSamples[column];
             var worldX = definition.GetWorldX((long)chunkX * size + x);
@@ -236,7 +235,11 @@ public static class TerrainTileBuilder
             var vegR = 126 + (52 - 126) * tree;
             var vegG = 148 + (84 - 148) * tree;
             var vegB = 88 + (50 - 88) * tree;
-            var blend = cover * 0.86;
+            // 裸露冲积/洪积/三角洲沉积区与砂砾滩涂减少植被绿染，保留沙/砾/冲积物/洪积物本色分带。
+            var bareSediment = sample.ProluviumFraction * 0.9 + Smooth01((sample.SedimentDepositFraction - 0.42) / 0.35) * 0.6;
+            var bareMaterial = groundId == VoxelMaterials.Gravel || groundId == VoxelMaterials.Proluvium ? 0.8
+                : groundId == VoxelMaterials.Sand && sample.ChannelDischargeMetersPerSecond > 0.05 ? 0.55 : 0.0;
+            var blend = cover * 0.86 * (1.0 - Math.Clamp(Math.Max(bareSediment, bareMaterial), 0, 0.9));
             var r = (byte)Math.Clamp(materialColor.R + (vegR - materialColor.R) * blend, 0, 255);
             var g = (byte)Math.Clamp(materialColor.G + (vegG - materialColor.G) * blend, 0, 255);
             var b = (byte)Math.Clamp(materialColor.B + (vegB - materialColor.B) * blend, 0, 255);
@@ -259,7 +262,7 @@ public static class TerrainTileBuilder
                 var fresh = topId == VoxelMaterials.FreshWater;
                 var shallow = fresh ? (r: 104, g: 160, b: 198) : (r: 78, g: 130, b: 174);
                 var deep = fresh ? (r: 28, g: 76, b: 136) : (r: 16, g: 48, b: 100);
-                var t = Math.Clamp(waterVoxels[column] * (float)definition.VoxelSizeMeters / 40f, 0f, 1f);
+                var t = Math.Clamp(waterVoxels[column] * (float)definition.VoxelSizeMeters / (fresh ? 10f : 40f), 0f, 1f);
                 columnColor[column] = Pack(
                     (byte)(shallow.r + (deep.r - shallow.r) * t),
                     (byte)(shallow.g + (deep.g - shallow.g) * t),
@@ -277,6 +280,7 @@ public static class TerrainTileBuilder
         var pixels = new int[pixelSize * pixelSize];
         var groundElevation = new float[length];
         var waterDepth = new float[length];
+        var surfaceDepthMeters = new float[length];
         for (var y = 0; y < size; y++)
         for (var x = 0; x < size; x++)
         {
@@ -286,6 +290,22 @@ public static class TerrainTileBuilder
                 ? (float)(settings.MinimumElevationMeters + groundZ[column] * definition.VoxelSizeMeters)
                 : float.NaN;
             waterDepth[column] = waterVoxels[column] * (float)definition.VoxelSizeMeters;
+            surfaceDepthMeters[column] = (float)columnSamples[column].WaterDepthMeters;
+        }
+
+        static int BilerpLandColor(int[] colors, int i00, int i10, int i01, int i11, float tx, float ty, int fallback)
+        {
+            var c00 = colors[i00] != 0 ? colors[i00] : fallback;
+            var c10 = colors[i10] != 0 ? colors[i10] : fallback;
+            var c01 = colors[i01] != 0 ? colors[i01] : fallback;
+            var c11 = colors[i11] != 0 ? colors[i11] : fallback;
+            var r = (c00 >> 16 & 0xFF) * (1 - tx) + (c10 >> 16 & 0xFF) * tx;
+            var g = (c00 >> 8 & 0xFF) * (1 - tx) + (c10 >> 8 & 0xFF) * tx;
+            var b = (c00 & 0xFF) * (1 - tx) + (c10 & 0xFF) * tx;
+            var r2 = (c01 >> 16 & 0xFF) * (1 - tx) + (c11 >> 16 & 0xFF) * tx;
+            var g2 = (c01 >> 8 & 0xFF) * (1 - tx) + (c11 >> 8 & 0xFF) * tx;
+            var b2 = (c01 & 0xFF) * (1 - tx) + (c11 & 0xFF) * tx;
+            return (int)(r * (1 - ty) + r2 * ty) << 16 | (int)(g * (1 - ty) + g2 * ty) << 8 | (int)(b * (1 - ty) + b2 * ty);
         }
 
         float SampleHeight(float sx, float sy)
@@ -321,32 +341,44 @@ public static class TerrainTileBuilder
                 continue;
             }
 
-            // 水体按连续水深场做亚像素双线性采样并平滑着色，消除河道/湖岸的锯齿与点阵。
+            // 水体按连续水深（米）场做亚像素双线性插值，并以平滑覆盖率与陆地色混合：无任何硬水深阈值，细河连续不断。
             var fx = sx - 0.5f;
             var fy = sy - 0.5f;
             var wx0 = (int)MathF.Floor(fx);
             var wy0 = (int)MathF.Floor(fy);
-            var wtx = fx - wx0;
-            var wty = fy - wy0;
+            var wtx = (float)(fx - wx0);
+            var wty = (float)(fy - wy0);
             if (wx0 < 0) { wx0 = 0; wtx = 0f; }
             else if (wx0 > size - 2) { wx0 = size - 2; wtx = 1f; }
             if (wy0 < 0) { wy0 = 0; wty = 0f; }
             else if (wy0 > size - 2) { wy0 = size - 2; wty = 1f; }
             var wx1 = wx0 + 1;
             var wy1 = wy0 + 1;
-            var d = (waterVoxels[wx0 + wy0 * size] * (1 - wtx) + waterVoxels[wx1 + wy0 * size] * wtx) * (1 - wty) +
-                    (waterVoxels[wx0 + wy1 * size] * (1 - wtx) + waterVoxels[wx1 + wy1 * size] * wtx) * wty;
-            if (d > 0.02f)
+            var i00 = wx0 + wy0 * size;
+            var i10 = wx1 + wy0 * size;
+            var i01 = wx0 + wy1 * size;
+            var i11 = wx1 + wy1 * size;
+            float BilerpFloats(float[] arr) =>
+                (arr[i00] * (1 - wtx) + arr[i10] * wtx) * (1 - wty) + (arr[i01] * (1 - wtx) + arr[i11] * wtx) * wty;
+            var dMeters = BilerpFloats(surfaceDepthMeters);
+            if (dMeters > 0.0005f)
             {
+                var coverage = Smooth01(dMeters / 0.07f);
                 var fresh = columnSamples[cx + cy * size].ElevationMeters > settings.SeaLevelMeters;
-                var shallow = fresh ? (r: 104, g: 160, b: 198) : (r: 78, g: 130, b: 174);
-                var deep = fresh ? (r: 28, g: 76, b: 136) : (r: 16, g: 48, b: 100);
-                var t = Math.Clamp(d * (float)definition.VoxelSizeMeters / 40f, 0f, 1f);
+                var shallow = fresh ? (r: 96, g: 160, b: 204) : (r: 70, g: 124, b: 174);
+                var deep = fresh ? (r: 26, g: 78, b: 140) : (r: 20, g: 52, b: 110);
+                var t = Math.Clamp(dMeters / (fresh ? 10f : 40f), 0f, 1f);
+                var landColor = BilerpLandColor(landColors, i00, i10, i01, i11, wtx, wty, color);
+                var wr = landColor >> 16 & 0xFF;
+                var wg = landColor >> 8 & 0xFF;
+                var wb = landColor & 0xFF;
+                var tr = shallow.r + (deep.r - shallow.r) * t;
+                var tg = shallow.g + (deep.g - shallow.g) * t;
+                var tb = shallow.b + (deep.b - shallow.b) * t;
                 pixels[px + py * pixelSize] = Pack(
-                    (byte)(shallow.r + (deep.r - shallow.r) * t),
-                    (byte)(shallow.g + (deep.g - shallow.g) * t),
-                    (byte)(shallow.b + (deep.b - shallow.b) * t),
-                    1f);
+                    (byte)(wr + (tr - wr) * coverage),
+                    (byte)(wg + (tg - wg) * coverage),
+                    (byte)(wb + (tb - wb) * coverage), 1f) | unchecked((int)0xFF000000);
                 continue;
             }
 

@@ -1,5 +1,18 @@
 ﻿# 变更日志
 
+## 0.17.0 - 2026-12-26
+
+### 新增与变更
+
+- **河道分级宽深（Strahler + 水力几何）**：L0 构建无环单向接收树，河网起始按临界集水面积 `A_crit ∝ Q_ref·R^(-0.5)` 随局地比径流调节；Strahler 分级按上游支链最大两级计算。满槽流量取 `Q_bf = 2·Q_mean`，河宽按下游水力几何 `W ∝ Q_bf^0.5` 并受坡度峡谷约束，河深由 Manning 正常水深与 Leopold–Maddock 标度 `D ∝ Q_bf^0.4` 融合。
+- **平滑河曲中心线与解析横断面**：河道不再以 32 m 粗格圆盘刻蚀，而是在 L0 内提取「主支流延续长链」（干流穿汇流点连续不断链），采用沿局部法向的曲率迁移 `v_n ∝ κ`（曲率平滑、位移限幅、曲线拉普拉斯扩散与定弧长重采样）消除格点折角并避免弦线回折；查询时按解析中心线抛物线横断面求值，多段采用 C1 平滑最大刻蚀与权重水面/水深合成（概率并集横断面覆盖），中心水深为水力深度、水边趋于 0；水面锚定平滑中心线局部地面并限制最大槽深，避免深槽峡谷；解析河槽不做瓦片边界 taper，跨边界合并相邻瓦片河网段。`FlowDirection` 在河道内平滑切换为中心线切向。
+- **像素足迹抗锯齿与单一水面语义**：L0 背景高程用 Catmull-Rom 插值，河道按像素足迹做断面积守恒（`D·W`）低通展开，细精度还原真实河宽、粗精度不断流；`RegionSampler` 在精确世界坐标应用 L0 河槽，区域高程增量细节在 `ChannelValleyInfluence`（30–60 m 宽谷平滑过渡权重）下自然衰减到河槽为 0，避免窄河边缘切出陡坎护城河。水深无硬阈值截断，查看器按连续水深场双线性插值并以平滑覆盖率与水色混合。
+- **产流物理修正（Budyko–Fu）**：L0 不再用潜在蒸发全额扣光降水（原做法在 `PET ≥ P` 的湿润区算出全年零径流、河网只剩干流），改用 Fu 方程（ω=2.6）估算受供水约束的实际蒸散发，剩余水量进入产流；L0 对外 `Flow` 改为沿单向下游树的汇流比径流（m/yr），沿 `receiver` 单调不减，纵剖面凹度与 Hack 标度检验稳定通过。
+- **冲积扇与河口三角洲泥沙沉积**：冲积扇由坡脚输沙能力跌落触发，粗粒推移与细粒悬移两组分按不同迁移/沉降速率搬运分选并归一为地质时间堆积厚度；三角洲从追踪到真实海/湖岸线的河口射流出发，做有限体积对称面通量平流—湍流扩散—按 Stokes/Schiller–Naumann 沉降速度沉降的两类粒径羽流模拟，再按相对供给份额填充水深容积水体形成三角洲平原与前缘。体素材料按连续沉积覆盖权重与分选粒径 D50 区分 `Gravel/Proluvium`（洪积粗粒）、`Sand`（砂质河口坝/边滩）、`Alluvium/Clay`（河漫滩与三角洲泥滩）。
+- **查看器、概览与 API 同步**：`OverviewSampler` 的概览不再退回纯宏观高程，直接采样 L0 水深、流量与连续水面，并按像素足迹叠加冲积扇/三角洲沉积色调；概览逐像素绘制（Viewer 概览位图线性插值），地块按整数对齐拼接。修复 Headless `RenderTiles` 把每块采样数当米换算视口导致地块偏移数倍的 bug，以及河曲初始条件微扰（尺度随河宽）避免直线谷底死板直河。
+- **新增公开成员**（Core/Viewer/Headless/Tests 已同步）：`CoarseHydrologySample` 新增 `ChannelInfluence`、`ChannelDischargeMetersPerSecond`、`ChannelWidthMeters`、`ChannelOrder`、`SedimentDepositFraction`、`ProluviumFraction`、`DepositedGrainSizeMeters`；`RegionSample` 新增前 5 项对应水文/沉积字段中的 `ChannelDischargeMetersPerSecond`、`ChannelWidthMeters`、`ChannelOrder`、`SedimentDepositFraction`、`ProluviumFraction`；`TerrainWorld.SampleCoarseHydrology(x, y, footprintMeters)` 重载；`HydrologyPhysics.SettlingVelocityMetersPerSecond` 与 `MeanderDominantWavelengthMeters`。
+- **版本与测试**：`SurfaceHydrologyProcess` 升至 v19，`VoxelMaterialProcess` 升至 v14；新增 `RiverChannelTests` 与公开字段缓存/并行逐位一致性断言；L0 瓦片内存布局压缩至约 68 B/节点 + 解析段索引；黄金快照更新。
+
 ## 0.15.0 - 2026-12-25
 
 ### 变更

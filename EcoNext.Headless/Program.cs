@@ -1,4 +1,4 @@
-using System.Drawing;
+﻿using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Globalization;
@@ -199,14 +199,13 @@ internal static class Program
         double scale, int width, int height, double section, double densityMin, double densityMax)
     {
         var definition = world.Definition;
-        var settings = definition.Settings;
-        var size = definition.SamplesPerChunk;
+        var chunkMeters = WorldDefinition.ChunkPhysicalSizeMeters;
         var left = centerX - width / 2.0 / scale;
         var top = centerY - height / 2.0 / scale;
-        var tx0 = (int)Math.Floor(left / size);
-        var tx1 = (int)Math.Floor((left + width / scale) / size);
-        var ty0 = (int)Math.Floor(top / size);
-        var ty1 = (int)Math.Floor((top + height / scale) / size);
+        var tx0 = (int)Math.Floor(left / chunkMeters);
+        var tx1 = (int)Math.Floor((left + width / scale) / chunkMeters);
+        var ty0 = (int)Math.Floor(top / chunkMeters);
+        var ty1 = (int)Math.Floor((top + height / scale) / chunkMeters);
 
         var keys = new List<(int X, int Y)>();
         for (var ty = ty0; ty <= ty1; ty++)
@@ -238,12 +237,12 @@ internal static class Program
             g.PixelOffsetMode = PixelOffsetMode.Half;
             foreach (var tile in tiles.Values)
             {
-                var originX = (tile.ChunkX * (double)size - left) * scale;
-                var originY = (tile.ChunkY * (double)size - top) * scale;
+                var originX = (tile.ChunkX * (double)chunkMeters - left) * scale;
+                var originY = (tile.ChunkY * (double)chunkMeters - top) * scale;
                 var destLeft = (int)Math.Round(originX);
                 var destTop = (int)Math.Round(originY);
-                var destRight = (int)Math.Round(originX + size * scale);
-                var destBottom = (int)Math.Round(originY + size * scale);
+                var destRight = (int)Math.Round(originX + chunkMeters * scale);
+                var destBottom = (int)Math.Round(originY + chunkMeters * scale);
                 g.DrawImage(tile.Bitmap, new Rectangle(destLeft, destTop, destRight - destLeft, destBottom - destTop),
                     0, 0, tile.Bitmap.Width, tile.Bitmap.Height, GraphicsUnit.Pixel);
             }
@@ -256,57 +255,32 @@ internal static class Program
     private static Bitmap RenderOverview(TerrainWorld world, MapLayer layer, double centerX, double centerY,
         double scale, int width, int height, double densityMin, double densityMax)
     {
-        var definition = world.Definition;
-        var cellSize = world.Definition.SamplesPerChunk;
+        // 概览逐屏幕像素直接采样解析/L0 场（像素足迹 = 1/scale 米），窄河按覆盖率抗锯齿显示，不产生粗格放大马赛克。
         var left = centerX - width / 2.0 / scale;
         var top = centerY - height / 2.0 / scale;
-        var cellX0 = (int)Math.Floor(left / cellSize);
-        var cellY0 = (int)Math.Floor(top / cellSize);
-        var cols = (int)Math.Floor((left + width / scale) / cellSize) - cellX0 + 1;
-        var rows = (int)Math.Floor((top + height / scale) / cellSize) - cellY0 + 1;
+        var pixels = new int[width * height];
+        var footprint = 1.0 / scale;
+        Parallel.For(0, height, j =>
+        {
+            var worldY = top + (j + 0.5) / scale;
+            for (var i = 0; i < width; i++)
+            {
+                var worldX = left + (i + 0.5) / scale;
+                var color = OverviewSampler.SampleColor(world, layer, worldX, worldY, densityMin, densityMax, footprint);
+                pixels[i + j * width] = color.R << 16 | color.G << 8 | color.B;
+            }
+        });
 
-        using var overview = new Bitmap(cols, rows, PixelFormat.Format32bppRgb);
-        var data = overview.LockBits(new Rectangle(0, 0, cols, rows), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+        var bitmap = new Bitmap(width, height, PixelFormat.Format32bppRgb);
+        var data = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
         try
         {
-            var pixels = new int[cols * rows];
-            for (var j = 0; j < rows; j++)
-            {
-                var worldY = definition.GetWorldY((long)(cellY0 + j) * cellSize + cellSize / 2);
-                for (var i = 0; i < cols; i++)
-                {
-                    var worldX = definition.GetWorldX((long)(cellX0 + i) * cellSize + cellSize / 2);
-                    var color = OverviewSampler.SampleColor(world, layer, worldX, worldY, densityMin, densityMax);
-                    pixels[i + j * cols] = color.R << 16 | color.G << 8 | color.B;
-                }
-            }
-
             System.Runtime.InteropServices.Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
         }
         finally
         {
-            overview.UnlockBits(data);
+            bitmap.UnlockBits(data);
         }
-
-        var bitmap = new Bitmap(width, height, PixelFormat.Format32bppRgb);
-        using (var g = Graphics.FromImage(bitmap))
-        {
-            g.InterpolationMode = InterpolationMode.NearestNeighbor;
-            g.PixelOffsetMode = PixelOffsetMode.Half;
-            for (var j = 0; j < rows; j++)
-            for (var i = 0; i < cols; i++)
-            {
-                var originX = ((cellX0 + i) * (double)cellSize - left) * scale;
-                var originY = ((cellY0 + j) * (double)cellSize - top) * scale;
-                var destLeft = (int)Math.Round(originX);
-                var destTop = (int)Math.Round(originY);
-                var destRight = (int)Math.Round(originX + cellSize * scale) + 1;
-                var destBottom = (int)Math.Round(originY + cellSize * scale) + 1;
-                g.DrawImage(overview, new Rectangle(destLeft, destTop, destRight - destLeft, destBottom - destTop),
-                    i, j, 1, 1, GraphicsUnit.Pixel);
-            }
-        }
-
         return bitmap;
     }
 }

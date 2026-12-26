@@ -42,7 +42,7 @@
 - `WorldDefinition`：由 `WorldSettings` 与管线指纹生成的不可变定义。区块物理边长恒为 64 m，`SamplesPerChunk = round(64 / VoxelSizeMeters)`，`VerticalChunkCount` 由垂直范围除以 64 m 推导。
 - 输出精度与区域求解解耦：`SimulationVoxelSizeMeters`、`RegionSizeMeters` 和 `RegionHaloMeters` 决定模拟网格；`RegionSize` 是模拟采样数而非输出体素数。
 - `WorldScaleContext`：世界层服务聚合点，向区域/体素过程提供 `SampleMacro`、`SampleMacroGradient`、`SampleTectonics`、`SampleClimate`、`SampleAtmosphere`、`SampleOceanCurrent`。
-- `WorldTileSolver`：L0 惰性粗层瓦片求解器（填洼、D-∞ 汇流、湖泊与河槽刻蚀），仅内存 LRU 缓存；旧 `CoarseDrainageModel` 已删除。
+- `WorldTileSolver`：L0 惰性粗层瓦片求解器（Budyko–Fu 产流、填洼、D-∞ 汇流、Strahler 分级河网、解析河槽与三角洲/冲积扇沉积、湖泊），仅内存 LRU 缓存；旧 `CoarseDrainageModel` 已删除。
 
 ### 2.2 区域层
 
@@ -120,7 +120,7 @@
 
 1. **无随机数生成器**：所有随机性来自 `Noise.Hash(x, y, z, seed)` 与由其派生的 `Hash01`，种子参与哈希与坐标偏移。
 2. **纯函数模型**：宏观地形、板块构造、气候、大气、洋流、地下水解析模型都是 `(position, definition) -> sample` 的纯函数（宏观地形另提供解析梯度）；区域过程只依赖当前模拟区网格与粗尺度边界；体素过程只依赖区域采样与世界层解析模型。
-   **惰性分层瓦片（重构中）**：`WorldTileSolver` 以 `(seed, level, tileX, tileY)` 纯函数按需求解 L0 粗层瓦片，`TileCache` 仅内存 LRU；L0 已承载填洼、D-∞ 汇流、湖泊与河槽刻蚀，边界带细节按解析基线归零；`RegionSampler` 的水位/水深/流量读 L0，区域解只保留在边界带内收敛到 L0 的局部高程细节。L0 侵蚀与均衡、旧区域水文路径删除见 `docs/REFACTOR_PLAN.md` Phase 3/4。
+   **惰性分层瓦片（重构中）**：`WorldTileSolver` 以 `(seed, level, tileX, tileY)` 纯函数按需求解 L0 粗层瓦片，`TileCache` 仅内存 LRU；L0 已承载 Budyko–Fu 产流、填洼、单树汇流、湖泊、解析中心线河槽（Strahler 分级宽深与曲率迁移平滑）与三角洲/冲积扇沉积，边界带 512 m 细节按解析基线归零；`RegionSampler` 的水位/水深/流量读 L0，区域解只保留在边界带内收敛到 L0 的局部高程细节。L0 侵蚀与均衡、旧区域水文路径删除见 `docs/REFACTOR_PLAN.md` Phase 3/4。
 3. **迭代顺序固定**：所有数组遍历顺序固定，排序使用显式确定性比较器（按高程降序，平局按索引升序）。
 4. **并行无共享写**：每个模拟区、每个区块在独立对象上构建；`Lazy` 保证同一键只计算一次。
 5. **缓存键包含指纹**：配置指纹（所有 `WorldSettings` 字段的 SHA-256）与管线指纹（按 Id 排序的 `Id:Version` 列表 + 材料调色板属性，SHA-256）组合，任何参数或过程版本变化都会使旧缓存失效。
@@ -162,8 +162,8 @@
 ## 7. 模拟区边界一致性
 
 - 每个模拟区带 `RegionHaloSize`（默认 24）格 halo，区域过程在完整网格（核心 + halo）上计算；`TerrainRegionData` 输出核心区。
-- 非局部场（填洼、D-∞ 汇流、湖泊、河槽刻蚀、侵蚀、挠曲均衡）由 L0 惰性粗层瓦片 `WorldTileSolver` 唯一求解（默认 32 m 格距 / 16 km 瓦片、1024 m 边界带细节归零、仅内存 LRU 缓存）；`WorldScaleContext.SampleCoarseHydrology` 对外提供 L0 连续场（高程双三次插值、湖面/水深/流量/流向双线性）。
-- 区域水文 `SurfaceHydrologyProcess`（v18）只读取 L0 水位/水深/流量并同步到区域网格（供河曲/土壤/环境使用）；`RegionSampler` 以 L0 高程为基底叠加在区域边界带内收敛到 0 的局部细节，湖泊按 L0 湖面与地形求交生成自然湖岸、河道按 L0 河道水深叠加于局部地形；不再有区域级填洼/汇流或结果混合。
+- 非局部场（填洼、D-∞ 汇流、湖泊、河槽刻蚀、侵蚀、挠曲均衡）由 L0 惰性粗层瓦片 `WorldTileSolver` 唯一求解（默认 32 m 格距 / 16 km 瓦片、512 m 边界带细节归零、仅内存 LRU 缓存，单瓦片基础数组约 68 B/节点 + 解析段索引）；`SampleCoarseHydrology` 对外提供 L0 连续场（背景高程双三次插值、湖格恒水面延拓插值、最近河段解析抛物线横断面与像素足迹低通、流向在河道内取中心线切向）。
+- 区域水文 `SurfaceHydrologyProcess`（v19）只读取 L0 水面/水深/流量并同步到区域网格；`RegionSampler` 在精确世界坐标读取 L0 解析河槽与独立水面，局部高程细节在区域边界带收敛到 0 且在河槽/湖床核心归零，避免区域噪声刺穿水面；河道与湖泊水深平滑到水边、不做硬阈值截断；不再有区域级填洼/汇流或结果混合。
 - `MassWastingProcess` 在最后对核心区做边界混合：边缘 `transition` 格内将高程向 `BaseElevation` 平滑拉回，使侵蚀位移在模拟区边缘连续归零，并把调整量记入 `MassBalance.BoundaryAdjustment`。
 - 区域过程从 `TerrainRegionData` 输出时只保留核心区，`RegionSampler` 对任意全局采样坐标映射到对应模拟区的核心区，因此负坐标与跨区采样一致。
 

@@ -113,6 +113,16 @@ public readonly record struct RegionSample(
     public double SaltLeachingRate { get; init; }
     /// <summary>环境因子：SaltStorageChangeRate。</summary>
     public double SaltStorageChangeRate { get; init; }
+    /// <summary>河道满槽断面流量（m³/s），非河道格为 0。</summary>
+    public double ChannelDischargeMetersPerSecond { get; init; }
+    /// <summary>满槽河宽（米），非河道格为 0。</summary>
+    public double ChannelWidthMeters { get; init; }
+    /// <summary>Strahler 河道分级（河源为 1），非河道格为 0。</summary>
+    public int ChannelOrder { get; init; }
+    /// <summary>冲积、洪积或三角洲沉积物覆盖权重（0..1）。</summary>
+    public double SedimentDepositFraction { get; init; }
+    /// <summary>洪积粗粒组分占比（0..1），冲积扇近端较高。</summary>
+    public double ProluviumFraction { get; init; }
 }
 
 internal sealed class TerrainRegionData

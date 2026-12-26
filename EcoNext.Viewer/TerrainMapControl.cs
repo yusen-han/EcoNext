@@ -628,7 +628,8 @@ public sealed class TerrainMapControl : Control
             var destTop = (int)Math.Round(origin.Y);
             var destRight = (int)Math.Round(origin.X + existing.Cols * ChunkMeters * existing.Step * _scale);
             var destBottom = (int)Math.Round(origin.Y + existing.Rows * ChunkMeters * existing.Step * _scale);
-            surface.DrawBitmap(existing.Bitmap, destLeft, destTop, destRight - destLeft, destBottom - destTop);
+            surface.DrawBitmap(existing.Bitmap, destLeft, destTop, destRight - destLeft, destBottom - destTop,
+                nearestNeighbor: false);
             if (tileX0 >= existing.CellX0 && tileY0 >= existing.CellY0 &&
                 tileX1 < existing.CellX0 + existing.Cols * existing.Step &&
                 tileY1 < existing.CellY0 + existing.Rows * existing.Step)
@@ -662,7 +663,7 @@ public sealed class TerrainMapControl : Control
                 for (var i = 0; i < cols; i++)
                 {
                     var worldX = cellX0 * ChunkMeters + i * span + half;
-                    var color = OverviewSampler.SampleColor(world, layer, worldX, worldY, _densityMinZ, _densityMaxZ);
+                    var color = OverviewSampler.SampleColor(world, layer, worldX, worldY, _densityMinZ, _densityMaxZ, span);
                     pixels[i + j * cols] = color.R << 16 | color.G << 8 | color.B;
                 }
             }

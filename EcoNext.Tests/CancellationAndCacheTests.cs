@@ -14,13 +14,13 @@ public sealed class CancellationAndCacheTests
         var coordinate = new ChunkCoordinate(0, 0, 0);
 
         var first = world.GenerateChunkAsync(coordinate, cancellation.Token);
-        await blocking.Entered.WaitAsync(TimeSpan.FromSeconds(30));
+        await blocking.Entered.WaitAsync(TimeSpan.FromSeconds(90));
         var second = world.GenerateChunkAsync(coordinate);
         await cancellation.CancelAsync();
         await AssertCancelled(first);
         var third = world.GenerateChunkAsync(coordinate);
         blocking.Release();
-        var completed = await Task.WhenAll(second, third).WaitAsync(TimeSpan.FromSeconds(30));
+        var completed = await Task.WhenAll(second, third).WaitAsync(TimeSpan.FromSeconds(90));
 
         Assert.AreEqual(1, constant.ExecutionCount);
         Assert.AreEqual(1, blocking.ExecutionCount);

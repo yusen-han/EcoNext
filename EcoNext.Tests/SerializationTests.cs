@@ -45,7 +45,7 @@ public sealed class SerializationTests
         Assert.AreEqual(settings.MaximumElevationMeters, snapshot.MaximumElevationMeters);
         Assert.AreEqual(world.Definition.VerticalChunkCount, snapshot.VerticalChunkCount);
         Assert.AreEqual(vegetation.SpeciesFingerprint, snapshot.SpeciesFingerprint);
-        Assert.AreEqual(18, snapshot.ProcessVersions["terrain.hydrology.surface"]);
+        Assert.AreEqual(19, snapshot.ProcessVersions["terrain.hydrology.surface"]);
         Assert.AreEqual(6, snapshot.ProcessVersions["terrain.voxel.density"]);
         CollectionAssert.AreEqual(
             coordinates.Distinct().OrderBy(c => c.X).ThenBy(c => c.Y).ThenBy(c => c.Z).ToArray(),

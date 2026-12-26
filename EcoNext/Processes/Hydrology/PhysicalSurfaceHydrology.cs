@@ -44,10 +44,11 @@ internal static class PhysicalSurfaceHydrology
                 }
                 else
                 {
-                    depth = Math.Max(0.0, coarse.WaterDepthMeters);
+                    depth = Math.Max(0.0, coarse.WaterSurfaceElevationMeters - elevation);
                 }
                 if (depth < minimumWaterDepth) depth = 0.0;
-                grid.ChannelDepth[index] = coarse.LakeFraction <= 0.01 ? Math.Max(0.0, coarse.WaterDepthMeters) : 0.0;
+                grid.ChannelDepth[index] = coarse.LakeFraction <= 0.01 && coarse.ChannelDischargeMetersPerSecond > 1e-4
+                    ? depth : 0.0;
                 grid.WaterDepth[index] = depth;
                 grid.WaterSurface[index] = elevation + depth;
                 grid.Flow[index] = elevation > seaLevel && coarse.LakeFraction <= 0.01

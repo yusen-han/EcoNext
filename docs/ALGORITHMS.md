@@ -175,7 +175,7 @@
 
 **输入**：世界坐标 `(x, y)`、`WorldDefinition`、可选 `ITectonicModel`。
 
-**L0 粗层水文（`WorldTileSolver`）**：在 L0 瓦片（默认 16 km / 32 m，瓦片原点偏移半块使默认视野不落在瓦片边界）节点上采样解析宏观高程（逐节点；梯度由高程网格中心差分）与隔点采样的气候/岩性，依次执行产流（降水 − 实际蒸发，海洋不产流）、3 步 D-∞ 汇流驱动的流功率侵蚀 + 输沙能力淤积（Exner 守恒）、整块瓦片 FFT 岩石圈挠曲均衡、优先队列填洼（边界节点为开放出口）、封闭洼地湖泊过滤（4 连通 ≥ 4 粗格）与按连通湖统一水位/收支、D-∞ 连续流向汇流（同时输出流向）、滞回阈值河道掩码与 1 粗格宽河槽刻蚀（3×3 平滑圆化折角）；随后在距瓦片边界 1024 m 带内把侵蚀增量、河槽刻蚀、均衡挠曲与流量细节平滑收敛到解析基线，使相邻瓦片共享边界值严格一致。输出高程（Catmull-Rom 双三次插值保证细精度晕渲无粗格面片）、湖面、湖深、河道水深、流量、湖泊比例与流向。区域级 `SurfaceHydrologyProcess`（v18）只把 L0 水位/水深/流量同步到区域网格；`RegionSampler` 直接使用 L0 高程/湖面/流量并叠加在区域边界带内收敛到 0 的局部细节，不再有区域级填洼/汇流或结果混合。
+**L0 粗层水文与河道（`WorldTileSolver` + `ChannelNetworkBuilder`）**：在 L0 瓦片（默认 16 km / 32 m，原点偏移半块）节点上采样解析高程与隔点气候/岩性，依次执行 **Budyko–Fu 产流**（Fu 方程 ω=2.6 估算受供水限制的实际蒸散发，剩余形成产流；海洋不产流）、3 步 D-∞ 流功率侵蚀 + Exner 淤积、FFT 挠曲均衡（边界带 512 m 平滑收敛到解析基线以保证纯函数跨瓦片无缝）、优先洪泛填洼与连通湖统一水位。河网在单向下游接收树上按临界集水面积 `A_crit = clamp(6e5·(0.35/R)^0.5, 0.22e6, 2.8e6) m²` 提取并做 Strahler 分级；河槽为查询时精确求值的解析中心线横断面，背景高程 Catmull-Rom 插值。`SurfaceHydrologyProcess`（v19）只把 L0 水面/水深/流量同步到区域网格。
 
 **解析梯度**：`SampleGradient` 用前向自动微分 `Dual2`（值 + 对世界 X/Y 的一阶偏导）重算同一公式：`Noise.Simplex2WithGradient/Fbm2WithGradient/Ridged2WithGradient` 给出各倍频旋转/缩放链式传播后的解析导数；`SmoothStep`、`Pow`、`Abs`、`Clamp` 均带精确导数；板块构造场按局部常量处理（其变化尺度远大于宏观细节）。高程值与 `Sample` 逐位一致，与中心差分最大相对误差约 `1.27e-3`（折点附近）。
 
@@ -536,37 +536,18 @@
    - 边界格与海洋格保持初值。
 5. **输出**：重新计算 `T = K·max(2, elevation − water)`；对陆地格在 8 邻域中取最大水位降深梯度 `max((water − water_neighbor)/dist)`（对角距离 `√2·spacing`）；达西比流量 `q = K·|∇h|`（m/yr）写入 `GroundwaterFlow`；`WaterTable`、`Infiltration` 写回网格。
 
-### 3.10 地表水文 `SurfaceHydrologyProcess`
+### 3.10 地表水文 `SurfaceHydrologyProcess` 与 L0 河道子模型
 
-**位置**：`EcoNext/Processes/Hydrology/SurfaceHydrologyProcess.cs`；`Id = terrain.hydrology.surface`，`Version = 14`，依赖滑塌、海岸、冰川、地下水
+**位置**：`EcoNext/Processes/Hydrology/SurfaceHydrologyProcess.cs`、`PhysicalSurfaceHydrology.cs`、`EcoNext/World/ChannelNetwork.cs`  
+`Id = terrain.hydrology.surface`，`Version = 19`；L0 河道物理在 L0 瓦片内求解，区域过程只读 L0，不做区域填洼/汇流或结果混合。
 
-**参数**：填洼增量 `5e-4 m`，蒸发损失系数 `0.55`，最小产流 `0.05 m`，河道阈值 `7e5 m³/yr`，湖泊阈值 `24 m`，最小水深与河道水深 `16 m`，基流回归比例 `0.6`，河岸过渡宽度 `48 m`。曲流经验偏移（`LegacyMeanderOffsetEnabled`）与旧版非物理地表水文分支已删除。宽度/深度经验幂律与 D8 河道提取为已声明的能力缺口，将在 v0.5/v0.6 替换为 Manning/浅水方程与弯道环流。
-
-**算法**：
-
-1. **优先队列填洼（含海平面）**：四边格点入队，初始 `filled = max(elevation, seaLevel)`；出队后对 4 邻域未访问格 `filled[next] = max(elevation[next], seaLevel, filled[current] + 5e-4)`，并记录溢流父指针 `parent[next] = current` 与“通向求解域边界”标记 `openToBoundary`（被填高格继承父格，未填高格自身即内部溢流口）。这样所有洼地与海洋都有一条通往边界的溢流路径。
-2. **初始流量**：
-   - 地表有效径流 `surfaceWater = max(0, P − 0.55·E)·0.001`（m/yr）；
-   - 融水 `melt = max(0, GlacierMelt)`；
-   - 入渗 `infiltration = min(surfaceWater + melt, max(0, Infiltration))`；
-   - 基流回归 `baseflow = 0.6·infiltration`；
-   - 本地产流 `runoff = max(0, surfaceWater + melt − infiltration) + baseflow`（m/yr）；`discharge = runoff·cellArea`（m³/yr）；
-   - 不再在区域边界单点注入邻区边界入流（旧做法在边界形成非物理直线河道与流量尖峰，并使相邻区域水文场突变）；跨界水量由 halo 汇流与采样端边界带淡入处理。
-3. **汇流累积（D-∞）**：按 `filled` 降序排序；湖泊仅保留 `elevation ≥ seaLevel`、`!openToBoundary`（溢流口在域内）、`filled − elevation > 2 m`、`runoff > 0.05 m` 且 4 连通面积 ≥ 4 格的封闭洼地（剔除碎片化噪声坑）。对每格：
-   - 若为**静水**（`elevation < seaLevel` 或属于保留湖泊）且有父指针，则把流量交给 `parent`；
-   - 否则在 8 个相邻扇区中按 Tarboton 面法求最陡下降扇区（`s1 = (z0 − z_cardinal)/spacing`，`s2 = (z_cardinal − z_diagonal)/spacing`，`angle = atan2(s2, s1)`，夹在 `[0, π/4]`），坡度 `√(s1²+s2²)`，流量按 `angle/(π/4)` 分配给扇区两侧相邻格；无下降方向则交给 `parent`（或流出区域）。连续流向角使河道不再沿 8 个离散方向呈直线折线。
-4. **河网提取与河道刻蚀**：
-   - 跳过海洋与湖泊格；`discharge < 7e5 m³/yr` 不形成河道；在整块求解域（含 halo）刻蚀，保证跨区域一致；
-   - 河宽 `width = clamp(9.92·(Q/1e5)^0.42, 22.4, 88) m`，再除以模拟网格间距换算为采样半径；
-   - 河深 `depth = clamp(0.25 + 0.55·√(Q/7e5), 0.3, 2.4)·16 m`；
-   - 河岸过渡宽度 `48 m`；横向权重按物理距离平滑衰减，并记录最高水面（默认无曲流偏移；仅旧版兼容管线启用 `9.6 m`、`304 m` 噪声偏移）。
-5. **写回整块求解域（含 halo，供区域边界淡入使用；湖泊收支只统计核心区）**：
-   - 静水格：水面 = `filled`；若现有水深不足 `1·垂直体素`，下切到 `filled − 垂直体素` 保证至少一个体素水深（浅海、湖泊）；干洼地（`filled − elevation` 不够或产流不足）保持干地；
-   - 有河道刻蚀的格：`carved = newElevation − carve`：
-     - 静水中：河槽下切但水面不低于原湖面（`surface = max(surface, riverSurface)`）；
-     - 陆地且 `riverSurface − carved ≥ 1·垂直体素`：形成有水面的河槽，`surface = riverSurface`；
-     - 否则为河岸过渡带：仅下切成干谷，`surface = carved`；
-   - 写 `Elevation`、`WaterSurface = max(surface, newElevation)`、`WaterDepth = max(0, surface − newElevation)`、`Flow = discharge/cellArea`（等效产流深度，m/yr 量纲；查看器乘 1024 显示为 m³/yr 等效值）。
+1. **区域同步（L1）**：对每个区域格采样 `SampleCoarseHydrology`，把海洋水深（`seaLevel − elevation`）、湖水深（`L0 湖面 − elevation`）或河道水深（`L0 水面 − elevation`）写入 `WaterDepth`/`ChannelDepth`/`WaterSurface = elevation + depth`；`Flow` 取 L0 单树汇流比径流换算到模拟格面积（湖/海静水格为 0），并汇总区域水量收支诊断。
+2. **单一流向树与 Strahler 分级**：在填充高程上选最陡严格下降邻格作为 `receiver`（平地/湖泊用优先洪泛 `parent`），保证无环且 `order`（`filled` 降序）即拓扑序。单树汇流水量 `streamDischarge` 沿 `receiver` 累加、单调不减。临界集水面积 `A_crit` 由局地平均比径流 `R` 调节，面积超过 `A_crit` 且高于海平面的非湖格为常年河道；Strahler 级按两个最大上游同级支链升级规则计算。
+3. **水力分级宽深**：满槽流量 `Q_bf = 2·(streamDischarge / SecondsPerYear)`；河谷坡度 `S` 取中心线前后约 ±220 m 窗口高差比（夹在 `[5e-4, 0.25]`）；满槽河宽 `W = clamp(6.2·√Q_bf / √(1+18S), 1.2, 180) m`；水深由 Manning 正常水深（糙率 n=0.035）与下游水力几何标度 `0.62·Q_bf^0.42` 按 0.35/0.65 权重融合并限幅。
+4. **平滑河曲（曲率迁移，无形状模板）**：河道沿主支流延续长链（汇流点只让最大流量支链延续为主干）提取并定弧长重采样（步长 20–40 m）。横向迁移速度沿局部法向 `v_n = k_m·κ`（`k_m` 与河宽、√Qbf 成正比、与河岸硬度成反比，曲率经尺度约 2.5W 的高斯滤波，与 `MeanderPhysics` 同源），单步位移限幅在 `0.28·ds` 和局部曲率半径比例以内，随后拉普拉斯曲线扩散与重采样——陡坡窄溪受谷壁约束低弯曲度，缓坡宽谷河段自然发育平滑河曲且永不回折。链内水面线经 PAVA 保序回归单调不增，入湖/入海端向静水位平滑衔接。
+5. **解析横断面与像素足迹**：查询点对所有覆盖该点的河段（跨瓦片时合并相邻瓦片河网场，边界链端自然衔接）计算各自自洽的抛物线目标床面 `bed_i = ws_i − D_eff_i·(1−u_i²)`，刻蚀量用 C1 平滑最大（smooth-max）合成，水面与水深按 `bankWeight²` 加权平均，横断面覆盖率按概率并集 `1−Π(1−cov_i)` 合成——避免单段切换产生的折坎/黑刺。水面锚定平滑后的中心线局部地面并限制最大槽深（不低于地面以下 2.2D+2 m），保证水深为横断面自身水深、不向岸坡低地外溢。河槽刻蚀与水深不做瓦片边界 taper。区域高程增量通过宽谷过渡权重 `ChannelValleyInfluence`（30–60 m 尺度 C1 衰减）在河谷带平滑归零，避免在窄河两侧切出护城河式陡坎。像素足迹按支撑半径 `hw + footprint/2` 与断面积守恒（`D_eff` 缩放）低通展开，使亚像素细河在粗精度连续、细精度还原物理河宽；对外恒等 `WaterSurface = Elevation + WaterDepth`。
+6. **冲积扇（洪积）分选**：坡脚（集水坡度 >0.10 且局地坡度显著放缓）输沙能力跌落产生泥沙通量亏缺；粗粒（初始 68%）与细粒两组分在 30 步固定顺序迁移—沉降中分离（粗粒迁移慢、沉降快，近端富集），堆积厚度归一到地质时间标定尺度，输出连续洪积覆盖权重、洪积占比与 D50（粗端约 10–20 mm 砾）。
+7. **河口三角洲羽流**：河口沿 `receiver` 链追踪至真实海/湖水面节点；射流速度由连续性 `U0 = Q/A` 与湍流卷吸衰减 `b(r) ∝ 0.12·s` 计算，叠加湍流扩散（扩散数 0.14）与由 `SettlingVelocityMetersPerSecond` 给出的砂（0.4 mm）/粉黏土（8 µm）沉降速度做 72 步对称面通量有限体积平流—扩散—沉降（内部边通量等量反向施加，质量守恒）。后段测量期平均沉降速率归一为相对供给份额，按局部水深容积水体填充至基准面上有限超高（海 +0.9 m、湖缘 +0.4 m）形成三角洲平原与前缘，并按砂/泥沉降比例给出 D50（粉黏土至中粗砂连续分选）。
 
 ### 3.11 均衡过程 `IsostasyProcess`
 
@@ -661,7 +642,7 @@
 ### 4.2 体素材料与土壤 `VoxelMaterialProcess`
 
 **位置**：`EcoNext/Voxels/VoxelMaterialProcess.cs`  
-**接口**：`ISoilFormationProcess`；`Id = terrain.voxel.material`，`Version = 13`，依赖 `terrain.voxel.density`
+**接口**：`ISoilFormationProcess`；`Id = terrain.voxel.material`，`Version = 14`，依赖 `terrain.voxel.density`
 
 **算法**（逐列）：
 
@@ -681,6 +662,8 @@
        3. 土壤带：`depth = elevation − worldZ ≤ soilDepth` 时用 `SelectSurfaceMaterial`；
        4. 否则为 `bedrock`（岩性选择结果）。
    - 校验材料 ID 在调色板内。
+**泥沙沉降与河曲波长（`HydrologyPhysics`）**：`SettlingVelocityMetersPerSecond(d)` 用 Schiller–Naumann 阻力系数迭代修正 Stokes 初值 `w = √[4gd(ρs−ρw)/(3C_dρw)]`（粒径越大沉降越快）；`MeanderDominantWavelengthMeters(W) = 2π√(2B/A)·W = 2π√3·W ≈ 10.88W`（B = 1.5·A·W²）。
+
 3. **地表覆盖材料** `SelectSurfaceMaterial`（以多尺度噪声 `wobble = Fbm2(x/1.4km, y/1.4km, seed+701, 4)·0.20 + Fbm2(x/260, y/260, seed+709, 3)·0.07` 扰动各阈值，使覆盖边界呈自然斑块）：
    - 积雪：`snow = SmoothStep(2, −7, T)`，`> 0.55` 时 `T < −22 °C` 为 `Ice`，否则 `Snow`；
    - 滨海/干旱沙：`shore = (1 − SmoothStep(1.5, 9, |elevation − seaLevel|))·(1 − SmoothStep(0.15, 0.45, slope))`；`aridity = SmoothStep(550, 120, P)·SmoothStep(8, 28, T)`；`shore > 0.5+0.4·wobble` 或 `aridity > 0.62+wobble` → `Sand`；
